@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Proof behind deny.toml's exception for the zip advisories, and its cure.
 
-RustSec published four advisories against zip below 9.0.0 in October and
-November 2026 (RUSTSEC-2026-0367, -0368, -0369, -0429). All four are in
-``ZipArchive::extract`` and ``ZipStreamReader::extract``, which velopack
-does not call: it reads
-entries with ``by_index`` and writes each file itself, so it creates no links
-and applies no permission bits. velopack, the app's updater, needs
+RustSec published eight advisories against zip below 9.0.0 in October and
+November 2026 (RUSTSEC-2026-0548 below 9.0.5). Six (RUSTSEC-2026-0367,
+-0368, -0369, -0429, -0546, -0548) are in ``ZipArchive::extract``,
+``ZipStreamReader`` and ``read_zipfile_from_stream``, which velopack does
+not call: it opens ``ZipArchive::new``, reads entries with ``by_index`` and
+writes each file itself, so it creates no links and applies no permission
+bits. The other two need zip features velopack does not enable (it enables
+``deflate`` only): RUSTSEC-2026-0545 is in AES decryption (``aes-crypto``)
+and RUSTSEC-2026-0547 in the legacy decoders (``legacy-zip``). velopack,
+the app's updater, needs
 ``zip ^8.6``, so Cargo.lock keeps zip 8.6.0 and cargo-deny fails. deny.toml
 excuses exactly those advisories, and the excuse holds only while it is true
 that the newest velopack cannot be built with a patched zip.
@@ -14,9 +18,9 @@ that the newest velopack cannot be built with a patched zip.
 ``check`` proves it with cargo's own resolver: a scratch crate that depends on
 the newest stable velopack only, ``cargo generate-lockfile``.
 
-* the scratch lock still has a zip below 9.0.0, or  -> exit 0, the exception
+* the scratch lock still has a zip below 9.0.5, or  -> exit 0, the exception
   cargo cannot pick any zip for velopack               stands
-* every zip in the scratch lock is 9.0.0 or later   -> exit 3, velopack can
+* every zip in the scratch lock is 9.0.5 or later   -> exit 3, velopack can
                                                        now leave 8.6.0 behind
 * Cargo.lock or deny.toml no longer match the       -> exit 1, the exception
   exception                                            is stale
@@ -46,8 +50,18 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-ADVISORIES = ("RUSTSEC-2026-0367", "RUSTSEC-2026-0368", "RUSTSEC-2026-0369", "RUSTSEC-2026-0429")
-PATCHED = (9, 0, 0)
+ADVISORIES = (
+    "RUSTSEC-2026-0367",
+    "RUSTSEC-2026-0368",
+    "RUSTSEC-2026-0369",
+    "RUSTSEC-2026-0429",
+    "RUSTSEC-2026-0545",
+    "RUSTSEC-2026-0546",
+    "RUSTSEC-2026-0547",
+    "RUSTSEC-2026-0548",
+)
+# RUSTSEC-2026-0548 is patched in 9.0.5, the other seven in 9.0.0.
+PATCHED = (9, 0, 5)
 INDEX = "https://index.crates.io/ve/lo/velopack"
 BEGIN = "velopack-zip-guard: begin"
 END = "velopack-zip-guard: end"
@@ -84,8 +98,8 @@ def newest_stable(index_lines: list[str]) -> str:
 
 
 def patched(version: str) -> bool:
-    """zip ``version`` is past the advisories: 9.0.0 or later, and not one of
-    9.0.0's prereleases (the advisories name 9.0.0-pre2)."""
+    """zip ``version`` is past the advisories: 9.0.5 or later, and not one of
+    9.0.5's prereleases."""
     match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(-.+)?(\+.+)?", version)
     if match is None:
         raise ValueError(f"not a version: {version}")
@@ -161,7 +175,7 @@ def check() -> int:
     lock = (ROOT / "Cargo.lock").read_text()
     deny = (ROOT / "deny.toml").read_text()
     if all(patched(version) for version in locked_versions(lock, "zip")):
-        print("Cargo.lock has no zip below 9.0.0: remove the exception from deny.toml.")
+        print("Cargo.lock has no zip below 9.0.5: remove the exception from deny.toml.")
         return STALE
     missing = [advisory for advisory in ADVISORIES if f'id = "{advisory}"' not in deny]
     if missing:
@@ -192,7 +206,7 @@ def check() -> int:
     if not all(patched(version) for version in zips):
         print(
             f"velopack {velopack} (the newest) still resolves with zip {', '.join(zips)}, "
-            "below 9.0.0, so the exception for the zip advisories stands."
+            "below 9.0.5, so the exception for the zip advisories stands."
         )
         return HOLDS
     print(

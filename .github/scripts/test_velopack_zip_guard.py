@@ -44,10 +44,10 @@ class LockTest(unittest.TestCase):
 
 
 class PatchedTest(unittest.TestCase):
-    def test_nine_and_later_are_patched_but_not_nines_prereleases(self):
-        for version in ["9.0.0", "9.0.4", "9.1.0", "10.0.0", "9.0.0+build"]:
+    def test_nine_zero_five_and_later_are_patched_but_not_its_prereleases(self):
+        for version in ["9.0.5", "9.1.0", "10.0.0", "9.0.5+build"]:
             self.assertTrue(g.patched(version), version)
-        for version in ["8.6.0", "8.99.0", "2.4.2", "9.0.0-pre2"]:
+        for version in ["8.6.0", "8.99.0", "2.4.2", "9.0.0", "9.0.4", "9.0.0-pre2", "9.0.5-pre1"]:
             self.assertFalse(g.patched(version), version)
 
     def test_garbage_is_an_error(self):
@@ -137,12 +137,13 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.verdict(resolved=blocked), g.HOLDS)
 
     def test_a_velopack_still_on_zip_8_keeps_the_exception(self):
-        for zip in ["8.6.0", "9.0.0-pre2"]:
+        # 9.0.3 has seven of the fixes but not RUSTSEC-2026-0548's (9.0.5).
+        for zip in ["8.6.0", "9.0.0-pre2", "9.0.3"]:
             lock = f'[[package]]\nname = "zip"\nversion = "{zip}"\n'
             self.assertEqual(self.verdict(resolved=self.cargo(0, stdout=lock)), g.HOLDS, zip)
 
     def test_a_velopack_on_a_patched_zip_asks_for_the_update(self):
-        lock = '[[package]]\nname = "zip"\nversion = "9.0.3"\n'
+        lock = '[[package]]\nname = "zip"\nversion = "9.0.5"\n'
         self.assertEqual(self.verdict(resolved=self.cargo(0, stdout=lock)), g.BROKEN)
 
     def test_other_failures_give_no_verdict(self):
@@ -151,7 +152,7 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.verdict(resolved=network), g.NO_VERDICT)
 
     def test_an_exception_that_matches_nothing_is_stale(self):
-        moved = '[[package]]\nname = "zip"\nversion = "9.0.3"\n'
+        moved = '[[package]]\nname = "zip"\nversion = "9.0.5"\n'
         self.assertEqual(self.verdict(lock=moved), g.STALE)
         self.assertEqual(self.verdict(deny="ignore = []\n"), g.STALE)
         one_missing = self.DENY.replace(g.ADVISORIES[-1], "RUSTSEC-0000-0000")
