@@ -80,3 +80,18 @@ master에 push할 때마다 `release.yml`이 출하 파일의 변경 여부를 �
 ## 라이선스
 
 사용자 모드의 소스는 [MIT](LICENSE)입니다. ASIO SDK에 닿는 `asio-sys`의 파일만 GPL이고(우리가 쓴 파일은 GPL-3.0-or-later, SDK 정의를 손으로 옮긴 `sdk.rs`는 GPL-3.0-only), ASIO 입구(`ssrasio.dll`)가 들어간 릴리스부터는 사용자 모드 프로그램 전체를 GPLv3 조건으로 냅니다([ADR 0025](docs/adr/0025-asio-entrance.md)). 설치 폴더와 도구 묶음에는 GPLv3 전문(`LICENSE-GPL-3.0.txt`)이 함께 들어 있고, 소스는 이 저장소의 릴리스 태그에 있습니다. 드라이버(M3)는 SysVAD에서 출발한 MS-PL로 두고 별개 프로그램으로 함께 배포합니다.
+
+## 구걸
+
+개발자는 돈이 필요합니다.\
+이 프로그램이 좋다고 생각하시면 한 푼만 주십시오...
+
+**지금 모으는 돈:** EV 인증서, 딱 한 번 $359. 이 앱의 드라이버가 Microsoft 서명을 받으려면 먼저 있어야 하는 인증서입니다. 증명 서명이든 WHCP 인증이든 EV 인증서 없이는 시작할 수 없고, 서명된 드라이버가 있어야 시험서명을 켜거나 Secure Boot를 끄지 않고 설치할 수 있습니다. (현재 $15 / $359)
+
+**초과분은 이렇게 사용합니다:**
+
+- AI 구독료
+- AI 개발사들이 요구하는 하드웨어 키 비용
+- 개발자의 집값 대출 상환에 보탬
+
+[GitHub Sponsors](https://github.com/sponsors/115dkk)
