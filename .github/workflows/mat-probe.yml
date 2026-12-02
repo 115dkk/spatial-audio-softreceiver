@@ -149,11 +149,11 @@ jobs:
       # on PASS (2026-12-02), so neither exclusive mode nor TrueHD decides it
       # and our own trace cannot say what does. This one listens to Windows'
       # side: the providers of the audio services and of the spatial sound
-      # API, while the formats are chosen.
-      - name: Start the audio stack's ETW trace for the format choice (tools/ci/audio-etw.ps1)
+      # API, while the home theater format is chosen and nothing else.
+      - name: Start the audio stack's ETW trace for the home theater choice (tools/ci/audio-etw.ps1)
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: ./tools/ci/audio-etw.ps1 -Start -Label spatial
+        run: ./tools/ci/audio-etw.ps1 -Start -Label hometheater
 
       - name: Spatial sound after Dolby Access; choose Dolby Atmos for home theater
         id: spatial
@@ -164,10 +164,20 @@ jobs:
           $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-after.json')
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "After Dolby Access, choosing home theater: ``$json```n"
-          $state = $json | ConvertFrom-Json
+
+      - name: What Windows' audio stack logged while home theater was chosen (tools/ci/audio-etw.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/audio-etw.ps1 -Stop -Label hometheater
+
+      # The probe still runs, on Windows Sonic, so the spatial stream path of
+      # mat-probe is checked even where MAT cannot be had.
+      - name: Windows Sonic for the probe where home theater is not active
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $state = Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'spatial-after.json') | ConvertFrom-Json
           if ($state.active -ne 'DolbyAtmosForHomeTheater') {
-            # The probe still runs, on Windows Sonic, so the spatial stream
-            # path of mat-probe is checked even where MAT cannot be had.
             $sonic = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set WindowsSonic
             Add-Content $env:GITHUB_STEP_SUMMARY "Dolby Atmos for home theater is not active; the probe runs on Windows Sonic instead: ``$sonic```n"
           }
@@ -187,18 +197,22 @@ jobs:
           Add-Content $env:GITHUB_STEP_SUMMARY "Choosing home theater on endpoint 2 (PASS): ``$json```n"
 
       # Whether Dolby's formats answer at all on this runner. Nobody bought a
-      # licence here, so where Dolby's encoder is in place the headphones
-      # format should end in a licence status (or succeed on a trial); the
-      # same NotSupportedOnAudioEndpoint would say the refusal is not about
-      # home theater or MAT. Windows Sonic is chosen again afterwards, as the
-      # probe expects; nothing is touched once home theater is active.
+      # licence here, and the headphones format ends in a licence status
+      # (LicenseNotValidForAudioEndpoint, 2026-12-02): Dolby's side answers,
+      # and the refusal is about home theater. The same trace around this
+      # choice shows how far the two go the same way. Nothing is touched once
+      # home theater is active.
+      - name: Start the audio stack's ETW trace for the headphones choice (tools/ci/audio-etw.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/audio-etw.ps1 -Start -Label headphones
+
       - name: Choose Dolby Atmos for Headphones on endpoint 0 (control)
         if: ${{ !cancelled() }}
         shell: powershell
         run: |
-          Start-Sleep -Seconds 3
-          $now = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0
-          if (($now | ConvertFrom-Json).active -eq 'DolbyAtmosForHomeTheater') {
+          $state = Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'spatial-after.json') | ConvertFrom-Json
+          if ($state.active -eq 'DolbyAtmosForHomeTheater') {
             Add-Content $env:GITHUB_STEP_SUMMARY "Dolby Atmos for Headphones (control): skipped, home theater is active`n"
             exit 0
           }
@@ -206,19 +220,25 @@ jobs:
           $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-headphones.json')
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "Choosing Dolby Atmos for Headphones on endpoint 0 (control): ``$json```n"
-          Start-Sleep -Seconds 3
-          $sonic = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set WindowsSonic
-          $sonic
 
-      - name: What Windows' audio stack logged while the formats were chosen (tools/ci/audio-etw.ps1)
+      - name: What Windows' audio stack logged while headphones was chosen (tools/ci/audio-etw.ps1)
         if: ${{ !cancelled() }}
         shell: pwsh
-        run: ./tools/ci/audio-etw.ps1 -Stop -Label spatial
+        run: ./tools/ci/audio-etw.ps1 -Stop -Label headphones
+
+      # As the probe expects, whatever the control left.
+      - name: Windows Sonic again after the control
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $state = Get-Content -Raw -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP 'spatial-after.json') | ConvertFrom-Json
+          if ($state.active -ne 'DolbyAtmosForHomeTheater') {
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set WindowsSonic
+          }
 
       # Stopped before mat-probe opens the stream, so the trace holds only the
-      # format choices (and the Windows Sonic fallback after endpoint 0's).
-      # Three seconds separate endpoint 0's choice from endpoint 2's, and the
-      # trace names the filter each request went to.
+      # format choices above (and the returns to Windows Sonic). The trace
+      # names the filter each request went to.
       - name: What choosing the format asked our filters (tools/ci/ks-trace.ps1)
         if: ${{ !cancelled() }}
         shell: pwsh

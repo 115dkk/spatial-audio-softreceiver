@@ -16,18 +16,26 @@ param(
     [switch] $Stop,
     # Names the session and its files, so one job can keep several traces.
     [string] $Label = 'spatial',
-    # Events whose name, message or fields match are printed whole.
-    [string] $Match = 'spatial|encod|atmos|dolby|licen|unsupported|not.?supported|fail|error|denied|0x8[0-9a-f]{7}|0xc[0-9a-f]{7}',
-    # At most this many whole events.
-    [int] $Details = 250
+    # Events of these providers are printed whole,
+    [string] $Providers = 'Audio|Spatial|MMDev|Media|WinRT-Error|Combase|Dolby|AppModel|AppX|Licens|Store|ClipSvc|FeatureConfiguration',
+    # and so are other providers' events whose name, message or fields match.
+    [string] $Match = 'spatial|encod|atmos|dolby|licen|unsupported|not.?supported|fail|denied|0x8[0-9a-f]{7}|0xc[0-9a-f]{7}',
+    # At most this many whole events, and this many of one provider and name.
+    [int] $Details = 700,
+    [int] $PerEvent = 40
 )
 $ErrorActionPreference = 'Continue'
 $Session = "SpatialSoftReceiverAudio-$Label"
 $etl = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.etl"
 $list = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.providers.txt"
 # Providers every process registers that say nothing about audio and would
-# fill the buffers.
-$Skip = 'Kernel|RPC|COMRuntime|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry'
+# fill the buffers (the first run: 613,111 events in 20 s, 270,000 of them
+# COM activations).
+$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality'
+# Providers without a name in the process list, so not skipped at the start;
+# counted, never printed whole. "Unknown" is tracerpt's name for events in
+# Microsoft's private formats.
+$Noise = '^Unknown$|EtwUserModeDiagnostic|InputCore|TlgAggregate|BCrypt|Shell|COM-Perf|User-Diagnostic|Networking-Correlation|AsynchronousCausality|^\{9E814AAD-'
 
 if ($Start) {
     Remove-Item -LiteralPath $etl, $list -ErrorAction SilentlyContinue
@@ -117,6 +125,7 @@ function Attr($element, [string] $name) {
 Add-Type -AssemblyName System.Xml.Linq
 $ns = [System.Xml.Linq.XNamespace]'http://schemas.microsoft.com/win/2004/08/events/event'
 $tally = @{}
+$printed = @{}
 $whole = New-Object System.Collections.Generic.List[string]
 $matched = 0
 $total = 0
@@ -157,10 +166,12 @@ try {
                 }
             }
             $message = if ($rendering) { Text $rendering.Element($ns + 'Message') } else { '' }
+            if ($providerName -match $Noise) { continue }
             $text = "$eventName $message $($fields -join ' ')"
-            if ($text -match $Match) {
+            if ($providerName -match $Providers -or $text -match $Match) {
                 $matched++
-                if ($whole.Count -lt $Details) {
+                $printed[$key] = 1 + [int]$printed[$key]
+                if ($whole.Count -lt $Details -and $printed[$key] -le $PerEvent) {
                     $stamp = Attr $system.Element($ns + 'TimeCreated') 'SystemTime'
                     $time = ([datetime]::Parse($stamp, [Globalization.CultureInfo]::InvariantCulture,
                         [Globalization.DateTimeStyles]::AdjustToUniversal)).ToString('HH:mm:ss.fff')
@@ -178,10 +189,14 @@ try {
 } finally { $reader.Close() }
 
 Write-Host "::group::Audio stack ETW, $Label ($total events, $undecoded not decoded; counts by provider and event)"
-$tally.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Name |
-    Select-Object -First 120 | ForEach-Object { Write-Host ('{0,7}  {1}' -f $_.Value, $_.Key) }
+$quiet = 0
+$tally.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object {
+    if (($_.Key -split ' / ', 2)[0] -match $Noise) { $quiet += $_.Value }
+    else { Write-Host ('{0,7}  {1}' -f $_.Value, $_.Key) }
+}
+Write-Host ('{0,7}  (providers that say nothing about audio)' -f $quiet)
 Write-Host '::endgroup::'
-Write-Host "::group::Audio stack ETW, $Label ($matched events match; the first $($whole.Count) whole)"
+Write-Host "::group::Audio stack ETW, $Label ($matched events of interest; $($whole.Count) whole, at most $PerEvent of one kind)"
 $whole | ForEach-Object { Write-Host $_ }
 Write-Host '::endgroup::'
 exit 0
