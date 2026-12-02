@@ -55,7 +55,7 @@ jobs:
           retention-days: 3
 
   probe:
-    name: MAT probe (${{ matrix.os }})
+    name: MAT probe (${{ matrix.os }}, exclusive mode ${{ matrix.exclusive }})
     needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -65,6 +65,16 @@ jobs:
         # windows-2022 answers AccessDenied to choosing any spatial format,
         # Windows Sonic included (first runs, 2026-10-30).
         os: [windows-2025]
+        # install.ps1 turns exclusive mode off on endpoints 0 and 1 (ADR
+        # 0028), and the refusal of the home theater format is decided from
+        # what the endpoint stores, without a request to our filters. "off"
+        # is the product's setting; "allowed" leaves Windows' own default on
+        # every endpoint, to see whether that setting is what refuses it.
+        exclusive: ['off', allowed]
+    env:
+      # The product's leg keeps the artifact name the owner's decrypt script
+      # asks for; the other leg adds this.
+      LEG: ${{ matrix.exclusive == 'allowed' && '-exclusive-allowed' || '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -78,7 +88,7 @@ jobs:
       - name: Test-sign, stage and install (tools/ci/install-driver-test.ps1)
         timeout-minutes: 5
         shell: pwsh
-        run: ./tools/ci/install-driver-test.ps1 -Package (Join-Path $env:RUNNER_TEMP 'package')
+        run: ./tools/ci/install-driver-test.ps1 -Package (Join-Path $env:RUNNER_TEMP 'package') -SkipExclusivePolicy:('${{ matrix.exclusive }}' -eq 'allowed')
 
       - uses: ./.github/actions/rust-toolchain
 
@@ -93,7 +103,7 @@ jobs:
           $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0
           $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-before.json')
           $json
-          Add-Content $env:GITHUB_STEP_SUMMARY "## MAT probe (${{ matrix.os }})`n`nBefore Dolby Access: ``$json```n"
+          Add-Content $env:GITHUB_STEP_SUMMARY "## MAT probe (${{ matrix.os }}, exclusive mode ${{ matrix.exclusive }})`n`nBefore Dolby Access: ``$json```n"
 
       # Whether choosing a format works at all here: Windows Sonic ships
       # with Windows, so a refusal of it is about the runner, not Dolby.
@@ -152,8 +162,24 @@ jobs:
             Add-Content $env:GITHUB_STEP_SUMMARY "Dolby Atmos for home theater is not active; the probe runs on Windows Sonic instead: ``$sonic```n"
           }
 
+      # Endpoint 2 (PASS) differs from endpoint 0 in two stored things: it
+      # keeps exclusive mode in both legs, and its codecs include TrueHD. The
+      # answer here, next to endpoint 0's in the two legs, tells which of the
+      # two the refusal follows. The probe itself stays on endpoint 0.
+      - name: Choose Dolby Atmos for home theater on endpoint 2 (PASS) for comparison
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          Start-Sleep -Seconds 3
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 2 -Set DolbyAtmosForHomeTheater
+          $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-pass.json')
+          $json
+          Add-Content $env:GITHUB_STEP_SUMMARY "Choosing home theater on endpoint 2 (PASS): ``$json```n"
+
       # Stopped before mat-probe opens the stream, so the trace holds only the
-      # format choice (and the Windows Sonic fallback after it).
+      # format choices (and the Windows Sonic fallback after endpoint 0's).
+      # Three seconds separate endpoint 0's choice from endpoint 2's, and the
+      # trace names the filter each request went to.
       - name: What choosing the format asked our filters (tools/ci/ks-trace.ps1)
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -280,15 +306,15 @@ jobs:
           tar -C "$temp" -cf "$temp/mat-probe.tar" mat
           mkdir -p "$temp/encrypted"
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass env:KEY \
-            -in "$temp/mat-probe.tar" -out "$temp/encrypted/mat-probe-${{ matrix.os }}.tar.enc"
+            -in "$temp/mat-probe.tar" -out "$temp/encrypted/mat-probe-${{ matrix.os }}${{ env.LEG }}.tar.enc"
           rm -f "$temp/mat-probe.tar"
           ls -l "$temp/encrypted"
-          echo "Encrypted artifact: mat-probe-${{ matrix.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Encrypted artifact: mat-probe-${{ matrix.os }}${{ env.LEG }}" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: mat-probe-${{ matrix.os }}
+          name: mat-probe-${{ matrix.os }}${{ env.LEG }}
           path: ${{ runner.temp }}/encrypted
           if-no-files-found: ignore
           retention-days: 14
