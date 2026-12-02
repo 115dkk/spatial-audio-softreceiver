@@ -64,29 +64,29 @@ Start-Sleep -Seconds 15
     Start-Sleep -Seconds 5
     if ($helper -and -not $helper.HasExited) { $processes += $helper.Id }
 
-    $providers = [ordered]@{}
+    $found = [ordered]@{}
     foreach ($id in $processes | Select-Object -Unique) {
         foreach ($line in & logman.exe query providers -pid $id 2>$null) {
             if ($line -match '^(.*?)\s+(\{[0-9A-Fa-f-]{36}\})\s*$') {
                 $name = $Matches[1].Trim(); $guid = $Matches[2].ToUpperInvariant()
-                if ($name -notmatch $Skip -and -not $providers.Contains($guid)) { $providers[$guid] = $name }
+                if ($name -notmatch $Skip -and -not $found.Contains($guid)) { $found[$guid] = $name }
             }
         }
     }
     if ($helper -and -not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
-    $providers.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" } | Set-Content -Encoding UTF8 -LiteralPath $list
-    Write-Host "audio-etw: $($providers.Count) providers from processes $($processes -join ', ')"
-    if (-not $providers.Count) { exit 0 }
+    $found.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" } | Set-Content -Encoding UTF8 -LiteralPath $list
+    Write-Host "audio-etw: $($found.Count) providers from processes $($processes -join ', ')"
+    if (-not $found.Count) { exit 0 }
 
     $first = $true
-    foreach ($guid in $providers.Keys) {
+    foreach ($guid in $found.Keys) {
         if ($first) {
             & logman.exe start $Session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 32 256 2>&1 |
                 Select-Object -Last 1 | Write-Host
             $first = $false
         } else {
             $out = & logman.exe update trace $Session -p $guid 0xffffffffffffffff 0xff -ets 2>&1
-            if ($LASTEXITCODE -ne 0) { Write-Host "audio-etw: $guid $($providers[$guid]): $(($out | Select-Object -Last 1))" }
+            if ($LASTEXITCODE -ne 0) { Write-Host "audio-etw: $guid $($found[$guid]): $(($out | Select-Object -Last 1))" }
         }
     }
     exit 0
