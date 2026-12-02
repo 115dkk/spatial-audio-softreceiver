@@ -22,6 +22,8 @@ on:
     paths:
       - .github/workflows/mat-probe.yml
       - tools/ci/spatial-format.ps1
+      - tools/ci/audio-etw.ps1
+      - tools/ci/property-reads.ps1
 
 permissions:
   contents: read
@@ -155,15 +157,30 @@ jobs:
         shell: pwsh
         run: ./tools/ci/audio-etw.ps1 -Start -Label hometheater
 
+      # The process that asks opens the endpoint's property store 31 times and
+      # is refused; nothing in the audio services answers it (2026-12-02). So
+      # the stored properties decide, and the store's own events do not name
+      # them. The kernel's registry trace does: every property read, in
+      # order, with its status.
+      - name: Start the registry trace for the home theater choice (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/property-reads.ps1 -Start -Label hometheater
+
       - name: Spatial sound after Dolby Access; choose Dolby Atmos for home theater
         id: spatial
         if: ${{ !cancelled() }}
         shell: powershell
         run: |
-          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHomeTheater
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHomeTheater -Mark
           $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-after.json')
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "After Dolby Access, choosing home theater: ``$json```n"
+
+      - name: Which endpoint properties were read while home theater was chosen (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/property-reads.ps1 -Stop -Label hometheater
 
       - name: What Windows' audio stack logged while home theater was chosen (tools/ci/audio-etw.ps1)
         if: ${{ !cancelled() }}
@@ -207,6 +224,11 @@ jobs:
         shell: pwsh
         run: ./tools/ci/audio-etw.ps1 -Start -Label headphones
 
+      - name: Start the registry trace for the headphones choice (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/property-reads.ps1 -Start -Label headphones
+
       - name: Choose Dolby Atmos for Headphones on endpoint 0 (control)
         if: ${{ !cancelled() }}
         shell: powershell
@@ -216,10 +238,15 @@ jobs:
             Add-Content $env:GITHUB_STEP_SUMMARY "Dolby Atmos for Headphones (control): skipped, home theater is active`n"
             exit 0
           }
-          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHeadphones
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHeadphones -Mark
           $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-headphones.json')
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "Choosing Dolby Atmos for Headphones on endpoint 0 (control): ``$json```n"
+
+      - name: Which endpoint properties were read while headphones was chosen (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/property-reads.ps1 -Stop -Label headphones
 
       - name: What Windows' audio stack logged while headphones was chosen (tools/ci/audio-etw.ps1)
         if: ${{ !cancelled() }}

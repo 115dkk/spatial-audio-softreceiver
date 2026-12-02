@@ -130,7 +130,10 @@ $whole = New-Object System.Collections.Generic.List[string]
 $matched = 0
 $total = 0
 $undecoded = 0
-$reader = [System.Xml.XmlReader]::Create($xml)
+# Captured data can hold characters XML does not allow.
+$settings = New-Object System.Xml.XmlReaderSettings
+$settings.CheckCharacters = $false
+$reader = [System.Xml.XmlReader]::Create($xml, $settings)
 try {
     while (-not $reader.EOF) {
         if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element -or $reader.LocalName -ne 'Event') {
