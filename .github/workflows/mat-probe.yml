@@ -145,6 +145,16 @@ jobs:
         shell: pwsh
         run: ./tools/ci/ks-trace.ps1 -Start -Label spatial
 
+      # The refusal reaches no filter of ours in either leg, on endpoint 0 or
+      # on PASS (2026-12-02), so neither exclusive mode nor TrueHD decides it
+      # and our own trace cannot say what does. This one listens to Windows'
+      # side: the providers of the audio services and of the spatial sound
+      # API, while the formats are chosen.
+      - name: Start the audio stack's ETW trace for the format choice (tools/ci/audio-etw.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/audio-etw.ps1 -Start -Label spatial
+
       - name: Spatial sound after Dolby Access; choose Dolby Atmos for home theater
         id: spatial
         if: ${{ !cancelled() }}
@@ -175,6 +185,35 @@ jobs:
           $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-pass.json')
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "Choosing home theater on endpoint 2 (PASS): ``$json```n"
+
+      # Whether Dolby's formats answer at all on this runner. Nobody bought a
+      # licence here, so where Dolby's encoder is in place the headphones
+      # format should end in a licence status (or succeed on a trial); the
+      # same NotSupportedOnAudioEndpoint would say the refusal is not about
+      # home theater or MAT. Windows Sonic is chosen again afterwards, as the
+      # probe expects; nothing is touched once home theater is active.
+      - name: Choose Dolby Atmos for Headphones on endpoint 0 (control)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          Start-Sleep -Seconds 3
+          $now = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0
+          if (($now | ConvertFrom-Json).active -eq 'DolbyAtmosForHomeTheater') {
+            Add-Content $env:GITHUB_STEP_SUMMARY "Dolby Atmos for Headphones (control): skipped, home theater is active`n"
+            exit 0
+          }
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHeadphones
+          $json | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'spatial-headphones.json')
+          $json
+          Add-Content $env:GITHUB_STEP_SUMMARY "Choosing Dolby Atmos for Headphones on endpoint 0 (control): ``$json```n"
+          Start-Sleep -Seconds 3
+          $sonic = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set WindowsSonic
+          $sonic
+
+      - name: What Windows' audio stack logged while the formats were chosen (tools/ci/audio-etw.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/audio-etw.ps1 -Stop -Label spatial
 
       # Stopped before mat-probe opens the stream, so the trace holds only the
       # format choices (and the Windows Sonic fallback after endpoint 0's).
