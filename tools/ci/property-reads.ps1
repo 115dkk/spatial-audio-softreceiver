@@ -1,11 +1,13 @@
 # Starts, or stops and prints, an ETW session on the kernel's registry provider
-# (key opens and value queries only), and lists which audio endpoint
-# properties each process read meanwhile: in order, with the status of every
-# read. Windows refuses "Dolby Atmos for home theater" on our endpoints from
-# the endpoint's property store alone (mat-probe.yml: the process that asks
-# opens that store and nothing else answers), and the store's own events do
-# not name the properties. A read that fails, or the last one before the two
-# choices part ways, names what decides. Diagnosis only; never fails; CI only.
+# (key opens and value queries only). Windows refuses "Dolby Atmos for home
+# theater" on our endpoints without a request to our filters (mat-probe.yml),
+# so what it reads instead is the evidence there is. Two listings:
+# * the audio endpoint properties each process read, each distinct read once
+#   with its status and count;
+# * between the two marks of spatial-format.ps1 -Mark, every key open and
+#   value read of every process: the request is answered outside the process
+#   that asks, and this shows who was at work and on what.
+# Diagnosis only; never fails; CI only.
 #
 #   ./tools/ci/property-reads.ps1 -Start
 #   ... the thing to observe ...
@@ -67,6 +69,11 @@ $property = '^\{[0-9A-Fa-f-]{36}\},\d+$'
 # Key object to path, as the opens told it; an address is reused after a close,
 # and the latest open is the one a later query means.
 $keys = @{}
+# Every open and value query, of every process, between spatial-format.ps1's
+# two marks: the request itself is answered by another process (the asking
+# one reads nothing between them, 2026-12-02).
+$during = New-Object System.Collections.Generic.List[string]
+$marked = 0
 $byProcess = @{}
 $touched = @{}
 $total = 0
@@ -96,24 +103,25 @@ try {
                 $path = $keys[[string]$data['KeyObject']]
                 if (-not $path) { $path = [string]$data['KeyName'] }
                 $value = [string]$data['ValueName']
+                if ($value -eq 'ssr-mark-before-set') { $marked = 1 }
+                elseif ($value -eq 'ssr-mark-after-set') { $marked = 2 }
+                elseif ($marked -eq 1) { $during.Add("$id read  $path | $value -> $status ($(([string]$data['DataSize']).Trim()) bytes)") }
                 if ($value -notmatch $property -and $path -notmatch $Paths) { continue }
                 if ($path -match '\\MMDevices\\Audio\\(Render|Capture)\\(\{[0-9A-Fa-f-]{36}\})\\Properties') {
                     $touched[$id] = $true
                     $path = "$($Matches[1]) $($Matches[2].ToLowerInvariant())"
                 }
-                $line = "read  $path | $value -> $status ($([string]$data['DataSize']) bytes)"
+                $line = "read  $path | $value -> $status ($(([string]$data['DataSize']).Trim()) bytes)"
             } else {
                 $path = ("$([string]$data['BaseName'])\$([string]$data['RelativeName'])").Trim('\')
+                if ($marked -eq 1) { $during.Add("$id open  $path -> $status") }
                 if ($status -match '^0x0+$|^0$') { $keys[[string]$data['KeyObject']] = $path }
                 # A key that is not there is as telling as a value that is not.
                 elseif ($path -match $Paths) { $line = "open  $path -> $status" }
             }
             if ($line) {
                 if (-not $byProcess[$id]) { $byProcess[$id] = New-Object System.Collections.Generic.List[string] }
-                $stamp = Attr $system.Element($ns + 'TimeCreated') 'SystemTime'
-                $time = ([datetime]::Parse($stamp, [Globalization.CultureInfo]::InvariantCulture,
-                    [Globalization.DateTimeStyles]::AdjustToUniversal)).ToString('HH:mm:ss.fff')
-                $byProcess[$id].Add("$time $line")
+                $byProcess[$id].Add($line)
             }
         } catch { $undecoded++ }
     }
@@ -125,19 +133,35 @@ foreach ($id in $byProcess.Keys | Sort-Object { [int]$_ }) {
     if (-not $touched[$id]) { continue }
     $who = if ($processNames[$id]) { "$($processNames[$id])[$id]" } else { "pid $id" }
     $list = $byProcess[$id]
-    Write-Host "::group::Endpoint properties read, $Label, $who ($($list.Count) reads and failed opens)"
+    # The same few reads come round for every question the script asks, so
+    # each distinct one is printed once, in the order first seen, with its count.
+    $counts = [ordered]@{}
+    foreach ($entry in $list) { $counts[$entry] = 1 + [int]$counts[$entry] }
+    Write-Host "::group::Endpoint properties read, $Label, $who ($($list.Count) reads and failed opens, $($counts.Count) distinct)"
+    $shown = 0
+    foreach ($entry in $counts.Keys) {
+        if ($shown++ -ge $Lines) { Write-Host "       (cut at $Lines lines)"; break }
+        Write-Host ('{0,5}x {1}' -f $counts[$entry], $entry)
+    }
+    Write-Host '::endgroup::'
+}
+if ($marked) {
+    Write-Host "::group::Registry activity of every process during the request, $Label ($($during.Count) opens and reads)"
     $shown = 0
     $previous = ''; $repeats = 0
-    foreach ($entry in $list) {
-        $text = $entry.Substring(13)
-        if ($text -eq $previous) { $repeats++; continue }
-        if ($repeats) { Write-Host "             (the same $repeats more times)"; $repeats = 0 }
-        $previous = $text
-        if ($shown++ -ge $Lines) { Write-Host "             (cut at $Lines lines)"; break }
-        Write-Host $entry
+    foreach ($entry in $during) {
+        if ($entry -eq $previous) { $repeats++; continue }
+        if ($repeats) { Write-Host "    (the same $repeats more times)"; $repeats = 0 }
+        $previous = $entry
+        if ($shown++ -ge 2 * $Lines) { Write-Host "    (cut at $(2 * $Lines) lines)"; break }
+        $id, $rest = $entry -split ' ', 2
+        $who = if ($processNames[$id]) { "$($processNames[$id])[$id]" } else { "pid $id" }
+        Write-Host "$who $rest"
     }
-    if ($repeats) { Write-Host "             (the same $repeats more times)" }
+    if ($repeats) { Write-Host "    (the same $repeats more times)" }
     Write-Host '::endgroup::'
+} else {
+    Write-Host 'property-reads: no marks in the trace (spatial-format.ps1 -Mark), so no listing of the request itself'
 }
 Write-Host "::group::Endpoint names"
 foreach ($guid in $endpointNames.Keys | Sort-Object) { Write-Host "$guid $($endpointNames[$guid])" }
