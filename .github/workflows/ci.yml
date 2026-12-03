@@ -223,19 +223,24 @@ jobs:
         timeout-minutes: 10
         run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90
 
-      # TEMPORARY (removed before merge): the same smoke with a WebView2
-      # runtime that cannot start, to see the capture at work and what such a
-      # runtime looks like to the app.
-      - name: TEMPORARY smoke with a WebView2 runtime that cannot start
+      # TEMPORARY (removed before merge): the capture at work. A runtime that
+      # cannot be found is not the failure seen (the app ends at once with
+      # "Could not find the webview runtime", first run of this PR), so the
+      # first run here dumps an app that is doing fine, as soon as it appears,
+      # and the second makes a screen whose script cannot run, which waits out
+      # the limit.
+      - name: TEMPORARY the capture on a running app, then on a screen without script
         if: runner.os == 'Windows' && matrix.profile == 'debug'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 6
         shell: pwsh
-        env:
-          WEBVIEW2_BROWSER_EXECUTABLE_FOLDER: ${{ runner.temp }}/no-webview2
         run: |
-          New-Item -ItemType Directory -Force $env:WEBVIEW2_BROWSER_EXECUTABLE_FOLDER | Out-Null
+          ./tools/ci/app-smoke.ps1 -Build debug -Features spatial-softreceiver/updater -Seconds 40 -DumpAfter 0
+          Write-Host "exit code of the first run: $LASTEXITCODE"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--blink-settings=scriptEnabled=false'
           ./tools/ci/app-smoke.ps1 -Build debug -Features spatial-softreceiver/updater -Seconds 40 -DumpAfter 10
+          Write-Host "exit code of the second run: $LASTEXITCODE"
+          exit 0
 
       - name: Driver header compiles as C89, C11 and C++17 (MSVC)
         if: runner.os == 'Windows' && runner.arch == 'X64' && matrix.profile == 'debug'
