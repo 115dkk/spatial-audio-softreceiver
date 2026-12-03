@@ -212,7 +212,7 @@ jobs:
       #
       # app-smoke.ps1 runs `cargo run ... -- --smoke 90` and ends with its
       # exit code; it adds nothing to the test. A failed smoke says only that
-      # no snapshot was asked for in 90 s, which happened in 3 of 78
+      # no snapshot was asked for in 90 s, which happened in 3 of 76
       # windows-2022 jobs between 2026-10-29 and 2026-12-03 and in none of 161
       # on the other Windows images. So when the app is still waiting after
       # 20 s the script prints the app's processes and the WebView2 runtime's

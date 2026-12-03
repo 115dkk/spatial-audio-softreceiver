@@ -7,7 +7,7 @@
 #   ./tools/ci/app-smoke.ps1 -Build release -Features spatial-softreceiver/updater
 #
 # A smoke that passes has its snapshot request 0.1 to 0.6 s after the window
-# is up. Between 2026-10-29 and 2026-12-03 three windows-2022 jobs out of 78
+# is up. Between 2026-10-29 and 2026-12-03 three windows-2022 jobs out of 76
 # got none in 90 s (and none of 161 on the other Windows images), and the log
 # held nothing but that sentence: no runtime version, no process list, no app
 # log. What is printed here is what could tell why the next time: whether the
@@ -155,4 +155,6 @@ if ($code -ne 0) {
     Show 'After the failed smoke: user data folder, Edge Update, Application log' { Show-Aftermath }
     Show 'app.log after the failed smoke' { Show-AppLog }
 }
+# A pwsh step reports any failure of this script as exit code 1 (pwsh -Command
+# does that to codes other than 0); cargo's own line above has the real one.
 exit $code
