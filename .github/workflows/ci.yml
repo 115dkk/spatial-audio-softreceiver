@@ -212,14 +212,17 @@ jobs:
       #
       # app-smoke.ps1 runs `cargo run ... -- --smoke 90` and ends with its
       # exit code; it adds nothing to the test. A failed smoke says only that
-      # no snapshot was asked for in 90 s, which happened in 3 of 76
-      # windows-2022 jobs between 2026-10-29 and 2026-12-03 and in none of 161
-      # on the other Windows images. So when the app is still waiting after
+      # no snapshot was asked for in 90 s. Between 2026-10-29 and the morning
+      # of 2026-12-03 that happened in 3 of 76 windows-2022 jobs and in none
+      # of 161 on the other Windows images; that evening it happened once on
+      # windows-11-arm (release, image 20261123.225.2, PR #129's run), before
+      # this script was on master. So when the app is still waiting after
       # 20 s the script prints the app's processes and the WebView2 runtime's
       # state, and after a failure the app's log and Edge Update's. What is
       # known so far (PR #127):
       # * windows-2022 (image 20261123.376.1) has WebView2 runtime
-      #   131.0.2903.86 where windows-latest and windows-11-arm have 158.
+      #   131.0.2903.86 where windows-latest and windows-11-arm have 158. The
+      #   windows-11-arm failure says the old runtime is not what it takes.
       # * The runners' Edge Update is disabled, so the runtime does not change
       #   during a job.
       # * A runtime that cannot be found ends the app at once with an error,
