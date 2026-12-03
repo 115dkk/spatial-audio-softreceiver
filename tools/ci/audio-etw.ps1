@@ -45,12 +45,14 @@ $etl = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.etl"
 $list = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.providers.txt"
 # Providers every process registers that say nothing about audio and would
 # fill the buffers (the first run: 613,111 events in 20 s, 270,000 of them
-# COM activations). The .NET runtime's providers are among them: they log
-# the runtime's own work (allocations, stack walks, loading, JIT) in every
-# .NET process, the job's PowerShell included, and the private one
+# COM activations). The .NET runtime's and PowerShell's own providers are
+# among them, there only because the helper below is a PowerShell: they log
+# the runtime's work (allocations, stack walks, loading, JIT) in every .NET
+# process, the job's PowerShell included, and the runtime's private one
 # ({763FD754-...}, no name in the list) gave 870,000 of one trace's 1,149,954
-# events. Matched against the name and the GUID.
-$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|\{763FD754-'
+# events. Matched against the name and the GUID; the four GUIDs are the
+# runtime's (public, rundown, stress, private).
+$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|PowerShell|\{E13C0D23-|\{A669021C-|\{CC2BCBBA-|\{763FD754-'
 # Providers without a name in the process list, so not skipped at the start;
 # counted, never printed whole. "Unknown" is tracerpt's name for events in
 # Microsoft's private formats.
@@ -84,17 +86,25 @@ Start-Sleep -Seconds 15
     if ($helper -and -not $helper.HasExited) { $processes += $helper.Id }
 
     $found = [ordered]@{}
+    $skipped = [ordered]@{}
     foreach ($id in $processes | Select-Object -Unique) {
         foreach ($line in & logman.exe query providers -pid $id 2>$null) {
             if ($line -match '^(.*?)\s+(\{[0-9A-Fa-f-]{36}\})\s*$') {
                 $name = $Matches[1].Trim(); $guid = $Matches[2].ToUpperInvariant()
-                if ("$name $guid" -notmatch $Skip -and -not $found.Contains($guid)) { $found[$guid] = $name }
+                if ("$name $guid" -match $Skip) { $skipped[$guid] = $name }
+                elseif (-not $found.Contains($guid)) { $found[$guid] = $name }
             }
         }
     }
     if ($helper -and -not $helper.HasExited) { Stop-Process -Id $helper.Id -Force -ErrorAction SilentlyContinue }
     $found.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" } | Set-Content -Encoding UTF8 -LiteralPath $list
     Write-Host "audio-etw: $($found.Count) providers from processes $($processes -join ', ')"
+    # The list differs from run to run (83 to 115 providers so far), and what
+    # is on it decides what the trace holds.
+    Write-Host "::group::Audio stack ETW providers, $Label ($($found.Count) enabled, $($skipped.Count) skipped)"
+    $found.GetEnumerator() | ForEach-Object { Write-Host "$($_.Key) $($_.Value)" }
+    $skipped.GetEnumerator() | ForEach-Object { Write-Host "skipped: $($_.Key) $($_.Value)" }
+    Write-Host '::endgroup::'
     if (-not $found.Count) { exit 0 }
 
     $first = $true
