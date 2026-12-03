@@ -8,11 +8,23 @@
 # manifest events decode; events that need Microsoft's private formats show
 # only as counts. Diagnosis only; never fails; CI only.
 #
+# The providers are enabled for every process, so the trace also holds what
+# the job's own tools do while the session runs. The file is circular with a
+# size limit, and the session ends (-End) before anything is summarized: on
+# 2026-12-03 it recorded the six minutes another trace's summary took, and
+# its own summary (about 15,000 events a second) was still running half an
+# hour later.
+#
 #   ./tools/ci/audio-etw.ps1 -Start
 #   ... the thing to observe ...
+#   ./tools/ci/audio-etw.ps1 -End
 #   ./tools/ci/audio-etw.ps1 -Stop
 param(
     [switch] $Start,
+    # Ends the session and prints nothing more. -Stop does it too, but a job
+    # with several traces ends all of them first: summarizing one is work the
+    # others would record.
+    [switch] $End,
     [switch] $Stop,
     # Names the session and its files, so one job can keep several traces.
     [string] $Label = 'spatial',
@@ -22,7 +34,10 @@ param(
     [string] $Match = 'spatial|encod|atmos|dolby|licen|unsupported|not.?supported|fail|denied|0x8[0-9a-f]{7}|0xc[0-9a-f]{7}',
     # At most this many whole events, and this many of one provider and name.
     [int] $Details = 700,
-    [int] $PerEvent = 40
+    [int] $PerEvent = 40,
+    # The trace file keeps the newest events up to this size: the choice is
+    # the last thing before the session ends.
+    [int] $MaxMB = 64
 )
 $ErrorActionPreference = 'Continue'
 $Session = "SpatialSoftReceiverAudio-$Label"
@@ -30,12 +45,16 @@ $etl = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.etl"
 $list = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.providers.txt"
 # Providers every process registers that say nothing about audio and would
 # fill the buffers (the first run: 613,111 events in 20 s, 270,000 of them
-# COM activations).
-$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality'
+# COM activations). The .NET runtime's providers are among them: they log
+# the runtime's own work (allocations, stack walks, loading, JIT) in every
+# .NET process, the job's PowerShell included, and the private one
+# ({763FD754-...}, no name in the list) gave 870,000 of one trace's 1,149,954
+# events. Matched against the name and the GUID.
+$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|\{763FD754-'
 # Providers without a name in the process list, so not skipped at the start;
 # counted, never printed whole. "Unknown" is tracerpt's name for events in
 # Microsoft's private formats.
-$Noise = '^Unknown$|EtwUserModeDiagnostic|InputCore|TlgAggregate|BCrypt|Shell|COM-Perf|User-Diagnostic|Networking-Correlation|AsynchronousCausality|^\{9E814AAD-'
+$Noise = '^Unknown$|EtwUserModeDiagnostic|InputCore|TlgAggregate|BCrypt|Shell|COM-Perf|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|^\{9E814AAD-|^\{763FD754-'
 
 if ($Start) {
     Remove-Item -LiteralPath $etl, $list -ErrorAction SilentlyContinue
@@ -69,7 +88,7 @@ Start-Sleep -Seconds 15
         foreach ($line in & logman.exe query providers -pid $id 2>$null) {
             if ($line -match '^(.*?)\s+(\{[0-9A-Fa-f-]{36}\})\s*$') {
                 $name = $Matches[1].Trim(); $guid = $Matches[2].ToUpperInvariant()
-                if ($name -notmatch $Skip -and -not $found.Contains($guid)) { $found[$guid] = $name }
+                if ("$name $guid" -notmatch $Skip -and -not $found.Contains($guid)) { $found[$guid] = $name }
             }
         }
     }
@@ -81,23 +100,46 @@ Start-Sleep -Seconds 15
     $first = $true
     foreach ($guid in $found.Keys) {
         if ($first) {
-            & logman.exe start $Session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 32 256 2>&1 |
-                Select-Object -Last 1 | Write-Host
+            & logman.exe start $Session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 32 256 `
+                -mode Circular -f bincirc -max $MaxMB 2>&1 | Select-Object -Last 1 | Write-Host
             $first = $false
         } else {
             $out = & logman.exe update trace $Session -p $guid 0xffffffffffffffff 0xff -ets 2>&1
             if ($LASTEXITCODE -ne 0) { Write-Host "audio-etw: $guid $($found[$guid]): $(($out | Select-Object -Last 1))" }
         }
     }
+    # What the session really got: its file mode and size limit.
+    & logman.exe query $Session -ets 2>&1 | Where-Object { $_ -match 'Circular|Max|Mode|Buffer Size' } |
+        ForEach-Object { Write-Host "  $(([string]$_).Trim())" }
     exit 0
 }
-if (-not $Stop) { Write-Host 'audio-etw.ps1: pass -Start or -Stop'; exit 0 }
 
-& logman.exe stop $Session -ets 2>&1 | Select-Object -Last 1 | Write-Host
+# Ends the session if it is still recording, and prints what it says it lost.
+function EndSession {
+    $state = & logman.exe query $Session -ets 2>&1
+    if ($LASTEXITCODE -ne 0) { return }
+    $state | Where-Object { $_ -match 'Lost' } | ForEach-Object { Write-Host "  $(([string]$_).Trim())" }
+    & logman.exe stop $Session -ets 2>&1 | Select-Object -Last 1 | Write-Host
+}
+if ($End) { EndSession; exit 0 }
+if (-not $Stop) { Write-Host 'audio-etw.ps1: pass -Start, -End or -Stop'; exit 0 }
+
+EndSession
 if (-not (Test-Path -LiteralPath $etl)) { Write-Host "no trace file at $etl"; exit 0 }
+$size = (Get-Item -LiteralPath $etl).Length
+# The file grows a buffer (1 MB) at a time; at its limit the oldest go.
+$full = $size -ge ($MaxMB - 1) * 1MB
+Write-Host ('audio-etw: trace file {0:n1} MB, limit {1} MB' -f ($size / 1MB), $MaxMB)
+if ($full) { Write-Host 'audio-etw: the trace file is at its limit, so its oldest events may be gone and the trace may start late' }
 $xml = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.xml"
-Remove-Item -LiteralPath $xml -ErrorAction SilentlyContinue
-& tracerpt.exe $etl -o $xml -of XML -y 2>&1 | Select-Object -Last 3 | Write-Host
+$report = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.summary.txt"
+Remove-Item -LiteralPath $xml, $report -ErrorAction SilentlyContinue
+& tracerpt.exe $etl -o $xml -of XML -summary $report -y 2>&1 | Select-Object -Last 3 | Write-Host
+# Events the session could not write (its buffers were full) are counted here.
+if (Test-Path -LiteralPath $report) {
+    Get-Content -LiteralPath $report | Where-Object { $_ -match '^\s*(Total|Elapsed)' } |
+        ForEach-Object { Write-Host "  $(($_ -replace '\s+', ' ').Trim())" }
+}
 if (-not (Test-Path -LiteralPath $xml)) { Write-Host 'tracerpt wrote no XML'; exit 0 }
 
 $names = @{}
@@ -125,6 +167,9 @@ function Attr($element, [string] $name) {
 Add-Type -AssemblyName System.Xml.Linq
 $ns = [System.Xml.Linq.XNamespace]'http://schemas.microsoft.com/win/2004/08/events/event'
 $tally = @{}
+# The providers counted but never printed, each by GUID: the ones to skip at
+# the start when a trace comes out large.
+$quietBy = @{}
 $printed = @{}
 $whole = New-Object System.Collections.Generic.List[string]
 $matched = 0
@@ -169,7 +214,10 @@ try {
                 }
             }
             $message = if ($rendering) { Text $rendering.Element($ns + 'Message') } else { '' }
-            if ($providerName -match $Noise) { continue }
+            if ($providerName -match $Noise) {
+                $quietBy["$guid $providerName"] = 1 + [int]$quietBy["$guid $providerName"]
+                continue
+            }
             $text = "$eventName $message $($fields -join ' ')"
             if ($providerName -match $Providers -or $text -match $Match) {
                 $matched++
@@ -197,7 +245,9 @@ $tally.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descendi
     if (($_.Key -split ' / ', 2)[0] -match $Noise) { $quiet += $_.Value }
     else { Write-Host ('{0,7}  {1}' -f $_.Value, $_.Key) }
 }
-Write-Host ('{0,7}  (providers that say nothing about audio)' -f $quiet)
+Write-Host ('{0,7}  (providers that say nothing about audio; the largest follow)' -f $quiet)
+$quietBy.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Name | Select-Object -First 8 |
+    ForEach-Object { Write-Host ('{0,7}      {1}' -f $_.Value, $_.Key) }
 Write-Host '::endgroup::'
 Write-Host "::group::Audio stack ETW, $Label ($matched events of interest; $($whole.Count) whole, at most $PerEvent of one kind)"
 $whole | ForEach-Object { Write-Host $_ }

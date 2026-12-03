@@ -185,13 +185,34 @@ jobs:
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "After Dolby Access, choosing home theater: ``$json```n"
 
+      # Both sessions end before either is summarized. They trace every
+      # process, the summarizing one included, and a summary reads its trace
+      # one event at a time: on 2026-12-03 the registry summary took six
+      # minutes in one leg (eight seconds otherwise), the audio session
+      # recorded all of it, and the audio summary was still running half an
+      # hour later. So the trace files have a size limit too (the scripts'
+      # -MaxMB), and a summary that overruns is given up, not the job: these
+      # steps explain a refusal and decide nothing.
+      - name: End both traces of the home theater choice
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./tools/ci/property-reads.ps1 -End -Label hometheater
+          ./tools/ci/audio-etw.ps1 -End -Label hometheater
+
       - name: Which endpoint properties were read while home theater was chosen (tools/ci/property-reads.ps1)
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        continue-on-error: true
         shell: pwsh
         run: ./tools/ci/property-reads.ps1 -Stop -Label hometheater
 
       - name: What Windows' audio stack logged while home theater was chosen (tools/ci/audio-etw.ps1)
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        continue-on-error: true
         shell: pwsh
         run: ./tools/ci/audio-etw.ps1 -Stop -Label hometheater
 
@@ -251,13 +272,26 @@ jobs:
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "Choosing Dolby Atmos for Headphones on endpoint 0 (control): ``$json```n"
 
+      - name: End both traces of the headphones choice
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./tools/ci/property-reads.ps1 -End -Label headphones
+          ./tools/ci/audio-etw.ps1 -End -Label headphones
+
       - name: Which endpoint properties were read while headphones was chosen (tools/ci/property-reads.ps1)
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        continue-on-error: true
         shell: pwsh
         run: ./tools/ci/property-reads.ps1 -Stop -Label headphones
 
       - name: What Windows' audio stack logged while headphones was chosen (tools/ci/audio-etw.ps1)
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        continue-on-error: true
         shell: pwsh
         run: ./tools/ci/audio-etw.ps1 -Stop -Label headphones
 
