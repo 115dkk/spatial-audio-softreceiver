@@ -196,9 +196,12 @@ bool FormatAccepted(const SSR_ENDPOINT_FORMATS& enabled, const void* subformat,
     if (GuidIs(guid, kPcm, kWaveFamily) || GuidIs(guid, kFloat, kWaveFamily))
         return PcmAllowed(enabled.pcm, wfx, bytes);
     for (const auto& carrier : kCodecCarriers) {
+        // E-AC-3 senders can describe the stereo IEC transport or either 5.1 layout.
+        const bool mask_matches = !mask || mask == carrier.channel_mask ||
+            (carrier.bit == SSR_FORMAT_EAC3 && (mask == 0x03 || mask == 0x3f));
         if ((enabled.codecs & carrier.bit) && GuidIs(guid, carrier.subtype_id, carrier.subtype_family) &&
             channels == carrier.channels && rate == carrier.rate && bits == carrier.bits &&
-            valid == carrier.valid_bits && (!mask || mask == carrier.channel_mask)) return true;
+            valid == carrier.valid_bits && mask_matches) return true;
     }
     return false;
 }

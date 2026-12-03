@@ -929,6 +929,21 @@ void CodecCarrierAcceptance() {
         CHECK(ssr::CodecBit(wave, sizeof(wave)) == carrier.bit);
         Put32(wave, 20, 0);
         CHECK(ssr::FormatAccepted(enabled, wave + 24, wave, sizeof(wave)));
+        // Exercise the unextended and extended forms used by DD+ players.
+        const uint32_t alternate_masks[] = {0x03, 0x3f};
+        for (const uint32_t mask : alternate_masks) {
+            uint8_t alternate[52]{};
+            CarrierWave(alternate, carrier);
+            Put32(alternate, 20, mask);
+            const bool accepted = carrier.bit == SSR_FORMAT_EAC3 || mask == carrier.channel_mask;
+            CHECK(ssr::FormatAccepted(enabled, alternate + 24, alternate, 40) == accepted);
+            Put16(alternate, 16, 34);
+            Put32(alternate, 40, 48000);
+            Put32(alternate, 44, 6);
+            CHECK(ssr::FormatAccepted(enabled, alternate + 24, alternate, sizeof(alternate)) == accepted);
+            CHECK(!ssr::FormatAccepted(enabled, alternate + 24, alternate, 40));
+            CHECK(!ssr::FormatAccepted({}, alternate + 24, alternate, sizeof(alternate)));
+        }
         // Rebuild between mutations. These values cannot describe another carrier.
         for (uint32_t mutation = 0; mutation < 8; ++mutation) {
             CarrierWave(wave, carrier);
