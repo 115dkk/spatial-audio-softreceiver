@@ -144,55 +144,6 @@ jobs:
           Add-Content $env:GITHUB_STEP_SUMMARY "winget install Dolby Access: exit $code"
           if ($code -ne 0) { throw "winget exited $code" }
 
-      # TEMPORARY (removed before merge): how fast the same PowerShell work
-      # goes while an ETW session has one provider enabled for every process.
-      - name: TEMPORARY PowerShell speed under one provider at a time
-        if: ${{ !cancelled() && matrix.exclusive == 'allowed' }}
-        timeout-minutes: 8
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $work = @'
-          $until = [DateTime]::UtcNow.AddSeconds(5); $n = 0
-          $list = New-Object System.Collections.Generic.List[string]
-          while ([DateTime]::UtcNow -lt $until) {
-            $h = @{ a = "$n"; b = [string]($n * 2) }
-            $list.Add("$($h.a) $($h.b)")
-            if ($list.Count -gt 50000) { $list.Clear() }
-            $n++
-          }
-          "$n"
-          '@
-          $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($work))
-          function Rate { [int](pwsh -NoProfile -NonInteractive -EncodedCommand $encoded | Select-Object -Last 1) }
-          $base = Rate
-          "no session: $base iterations in 5 s"
-          $candidates = [ordered]@{
-            '.NET runtime'                   = @('{E13C0D23-CCBC-4E12-931B-D9CC2EEE27E4}')
-            '.NET runtime private'           = @('{763FD754-7086-4DFE-95EB-C01A46FAF4CA}')
-            '.NET runtime rundown'           = @('{A669021C-C450-4609-A035-5AF59AF4DF18}')
-            '.NET runtime stress'            = @('{CC2BCBBA-16B6-4CF3-8990-D74C2E8AF500}')
-            'PowerShellCore'                 = @('{F90714A8-5509-434A-BF6D-B1624C8A19A2}')
-            'Tpl event source'               = @('{2E5DBA47-A3D2-4D16-8EE0-6671FFDCD7B5}')
-            'Framework event source'         = @('{8E9F5090-2D75-4D03-8A81-E5AFBF85DAF1}')
-            'all of the above'               = @('{E13C0D23-CCBC-4E12-931B-D9CC2EEE27E4}', '{763FD754-7086-4DFE-95EB-C01A46FAF4CA}', '{A669021C-C450-4609-A035-5AF59AF4DF18}', '{CC2BCBBA-16B6-4CF3-8990-D74C2E8AF500}', '{F90714A8-5509-434A-BF6D-B1624C8A19A2}', '{2E5DBA47-A3D2-4D16-8EE0-6671FFDCD7B5}', '{8E9F5090-2D75-4D03-8A81-E5AFBF85DAF1}')
-          }
-          $index = 0
-          foreach ($name in $candidates.Keys) {
-            $index++
-            $etl = Join-Path $env:RUNNER_TEMP "speed-$index.etl"
-            $first = $true
-            foreach ($guid in $candidates[$name]) {
-              if ($first) { $out = logman start ssr-speed -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 32 256 -mode Circular -f bincirc -max 64 2>&1; $first = $false }
-              else { $out = logman update trace ssr-speed -p $guid 0xffffffffffffffff 0xff -ets 2>&1 }
-              if ($LASTEXITCODE -ne 0) { "  ${guid}: $($out | Select-Object -Last 1)" }
-            }
-            $rate = Rate
-            $null = logman stop ssr-speed -ets 2>&1
-            $size = if (Test-Path $etl) { (Get-Item $etl).Length / 1MB } else { 0 }
-            '{0}: {1} iterations in 5 s, {2:n1} times slower; trace file {3:n1} MB' -f $name, $rate, ($base / [Math]::Max($rate, 1)), $size
-          }
-
       # windows-2025 refuses the home theater format for our endpoint 0
       # (NotSupportedOnAudioEndpoint) although it reports the format supported.
       # The trace shows whether choosing it asks our filters anything (which
