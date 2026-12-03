@@ -80,6 +80,11 @@ function Range([byte[]] $b, [int] $at) {
     } elseif ($b.Length -ge $at + 82 -and $size -ge 82) {
         $tag = [BitConverter]::ToUInt16($b, $at + 64); $ch = [BitConverter]::ToUInt16($b, $at + 66)
         $tail = " tag=0x$('{0:x4}' -f $tag) ch=$ch rate=$(U32 $b ($at + 68)) align=$([BitConverter]::ToUInt16($b, $at + 76)) bits=$([BitConverter]::ToUInt16($b, $at + 78))"
+        # WAVEFORMATEXTENSIBLE: valid bits and the speaker mask the client
+        # asked with (a carrier is accepted by mask, core/ssr_format.cpp).
+        if ($tag -eq 0xfffe -and $b.Length -ge $at + 88) {
+            $tail += " valid=$([BitConverter]::ToUInt16($b, $at + 82)) mask=0x$('{0:x}' -f (U32 $b ($at + 84)))"
+        }
     }
     $flags = U32 $b ($at + 4)
     "size=$size flags=0x$('{0:x}' -f $flags) sub=$sub spec=$spec$tail"

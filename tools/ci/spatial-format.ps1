@@ -16,7 +16,11 @@ param(
     [string] $Set = '',
     # Another render endpoint's MMDevice id instead of ours (trying the script
     # on a PC without the driver).
-    [string] $MmDeviceId = ''
+    [string] $MmDeviceId = '',
+    # Reads two registry values that do not exist, one before and one after
+    # the -Set request, so a registry trace of this process
+    # (property-reads.ps1) shows which reads belong to the request.
+    [switch] $Mark
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
@@ -88,7 +92,10 @@ try {
         $subtype = [string]$subtypeType::$Set
         if (-not $subtype) { throw "unknown spatial format $Set" }
         $resultType = Resolve-WinRtType 'Windows.Media.Audio.SetDefaultSpatialAudioFormatResult'
+        $marks = if ($Mark) { [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices') }
+        if ($marks) { $null = $marks.GetValue('ssr-mark-before-set') }
         $outcome = Wait-Operation ($config.SetDefaultSpatialAudioFormatAsync($subtype)) $resultType
+        if ($marks) { $null = $marks.GetValue('ssr-mark-after-set'); $marks.Close() }
         $result.set = [ordered]@{ format = $Set; status = [string]$outcome.Status }
         $result.active = & $named ([string]$config.ActiveSpatialAudioFormat)
         $result.default = & $named ([string]$config.DefaultSpatialAudioFormat)
