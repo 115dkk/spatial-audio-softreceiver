@@ -215,6 +215,40 @@ jobs:
         timeout-minutes: 10
         run: cargo run --locked -p spatial-softreceiver $PROFILE_FLAG $UPDATER_FLAG -- --smoke 90
 
+      # TEMPORARY (removed before merge): the engine's runtime tests 25 times
+      # with this branch's wait and 25 times with master's, on the one job
+      # where stop_interrupts_output_reconnect_backoff_promptly fails (6 of 38
+      # runs). The test's message says how many reopen attempts it saw.
+      - name: TEMPORARY runtime tests 25 times with each wait
+        if: ${{ !cancelled() && matrix.os == 'windows-2022' && matrix.profile == 'debug' }}
+        continue-on-error: true
+        timeout-minutes: 50
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Loop([string] $label, [int] $times) {
+            $failed = 0
+            $notes = New-Object System.Collections.Generic.List[string]
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            for ($i = 1; $i -le $times; $i++) {
+              $out = cargo test --locked -p engine --test runtime 2>&1 | ForEach-Object { "$_" }
+              if ($LASTEXITCODE -ne 0) {
+                $failed++
+                $out | Where-Object { $_ -match 'FAILED|panicked at|reopen attempts|left:|right:|stop took|^error' } |
+                  Select-Object -First 8 | ForEach-Object { $notes.Add("  run ${i}: $_") }
+              }
+            }
+            Write-Host "${label}: $failed of $times runs failed in $([int]$watch.Elapsed.TotalMinutes) min"
+            $notes | ForEach-Object { Write-Host $_ }
+          }
+          Loop 'this branch (the wait ends at a deadline)' 25
+          git fetch --quiet --depth 1 origin master
+          git checkout --quiet FETCH_HEAD -- crates/engine/src/runtime/mod.rs
+          git diff --stat HEAD -- crates/engine/src/runtime/mod.rs
+          Loop "master's runtime (the wait counts its sleeps)" 25
+          git checkout --quiet HEAD -- crates/engine/src/runtime/mod.rs
+          exit 0
+
       - name: Driver header compiles as C89, C11 and C++17 (MSVC)
         if: runner.os == 'Windows' && runner.arch == 'X64' && matrix.profile == 'debug'
         shell: pwsh
