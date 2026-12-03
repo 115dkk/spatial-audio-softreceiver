@@ -1,5 +1,5 @@
 # Starts, or stops and prints, an ETW session on the kernel's registry provider
-# (key opens and value queries only). Windows refuses "Dolby Atmos for home
+# (key opens, value reads and listings; no writes). Windows refuses "Dolby Atmos for home
 # theater" on our endpoints without a request to our filters (mat-probe.yml),
 # so what it reads instead is the evidence there is. Two listings:
 # * the audio endpoint properties each process read, each distinct read once
@@ -29,8 +29,11 @@ $etl = Join-Path $env:RUNNER_TEMP "property-reads-$Label.etl"
 
 if ($Start) {
     Remove-Item -LiteralPath $etl -ErrorAction SilentlyContinue
-    # 0x2000 OpenKey, 0x1000 CreateKey, 0x400 QueryValueKey.
-    & logman.exe start $Session -p Microsoft-Windows-Kernel-Registry 0x3400 0xff -o $etl -ets -bs 1024 -nb 32 256 2>&1 |
+    # Every way to read: 0x2000 OpenKey, 0x1000 CreateKey, 0x400 QueryValueKey,
+    # 0x20 QueryMultipleValueKey, 0x10 EnumerateValueKey, 0x800 EnumerateKey,
+    # 0x8000 QueryKey. A process that lists a key's values instead of asking
+    # for them by name would otherwise look as if it read nothing.
+    & logman.exe start $Session -p Microsoft-Windows-Kernel-Registry 0xbc30 0xff -o $etl -ets -bs 1024 -nb 32 256 2>&1 |
         Select-Object -Last 1 | Write-Host
     exit 0
 }
@@ -66,6 +69,7 @@ function Attr($element, [string] $name) {
     ''
 }
 $property = '^\{[0-9A-Fa-f-]{36}\},\d+$'
+$kinds = @{ '1' = 'open'; '2' = 'open'; '4' = 'query-key'; '7' = 'read'; '8' = 'list-keys'; '9' = 'list-values'; '10' = 'read-many' }
 # Key object to path, as the opens told it; an address is reused after a close,
 # and the latest open is the one a later query means.
 $keys = @{}
@@ -92,7 +96,9 @@ try {
         try {
             $system = $event.Element($ns + 'System')
             $kind = Text $system.Element($ns + 'EventID')
-            if ($kind -ne '1' -and $kind -ne '2' -and $kind -ne '7') { continue }
+            # 1 CreateKey, 2 OpenKey, 4 QueryKey, 7 QueryValueKey, 8 EnumerateKey,
+            # 9 EnumerateValueKey, 10 QueryMultipleValueKey.
+            if (-not $kinds.ContainsKey($kind)) { continue }
             $data = @{}
             $eventData = $event.Element($ns + 'EventData')
             if ($eventData) { foreach ($d in $eventData.Elements()) { $data[(Attr $d 'Name')] = $d.Value } }
@@ -112,6 +118,14 @@ try {
                     $path = "$($Matches[1]) $($Matches[2].ToLowerInvariant())"
                 }
                 $line = "read  $path | $value -> $status ($(([string]$data['DataSize']).Trim()) bytes)"
+            } elseif ($kinds[$kind] -ne 'open') {
+                # Listing a key's values or subkeys, or asking about the key itself.
+                $path = $keys[[string]$data['KeyObject']]
+                if (-not $path) { $path = [string]$data['KeyName'] }
+                if ($marked -eq 1) { $during.Add("$id $($kinds[$kind]) $path -> $status") }
+                if ($path -notmatch $Paths) { continue }
+                if ($path -match '\\MMDevices\\Audio\\(Render|Capture)\\\{[0-9A-Fa-f-]{36}\}') { $touched[$id] = $true }
+                $line = "$($kinds[$kind]) $path -> $status"
             } else {
                 $path = ("$([string]$data['BaseName'])\$([string]$data['RelativeName'])").Trim('\')
                 if ($marked -eq 1) { $during.Add("$id open  $path -> $status") }

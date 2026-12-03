@@ -164,11 +164,12 @@ jobs:
         shell: pwsh
         run: ./tools/ci/audio-etw.ps1 -Start -Label hometheater
 
-      # The process that asks opens the endpoint's property store 31 times and
-      # is refused; nothing in the audio services answers it (2026-12-02). So
-      # the stored properties decide, and the store's own events do not name
-      # them. The kernel's registry trace does: every property read, in
-      # order, with its status.
+      # The audio stack's own events name no reason (2026-12-02), so this trace
+      # shows what is read instead: which endpoint properties the asking
+      # process reads, and, between the two marks spatial-format.ps1 leaves
+      # around the request, every key open and read of every process. So far
+      # the request is answered by Audiosrv, which is seen opening the
+      # endpoint's key and nothing more.
       - name: Start the registry trace for the home theater choice (tools/ci/property-reads.ps1)
         if: ${{ !cancelled() }}
         shell: pwsh
