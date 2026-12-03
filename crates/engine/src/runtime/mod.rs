@@ -2409,7 +2409,8 @@ fn wait_for_stop(shared: &Shared, duration: Duration) -> bool {
 /// clock took 3,069 ms counted, with four busy threads to a core on a 16-core
 /// Windows PC. `tests/runtime.rs` gives the same three 10 s, and that ran out
 /// in 6 of 38 CI runs of the windows-2022 debug job (2026-11-02 to
-/// 2026-12-03).
+/// 2026-12-03). Run 25 times each on that job, the counted wait ran out in 5
+/// (two of the three reopen attempts made by then) and this one in none.
 fn wait_until(
     deadline: Instant,
     stopped: impl Fn() -> bool,
