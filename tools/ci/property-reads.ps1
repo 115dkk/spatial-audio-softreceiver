@@ -11,10 +11,10 @@
 #
 # The trace file is circular with a size limit, and the session ends (-End)
 # before anything is summarized. Every process is traced, so what the runner
-# happens to be doing decides the size, and the summary reads it one event at
-# a time (about 6,000 a second). On 2026-12-03 one leg's summary took six
-# minutes where 50,000 events take eight seconds, and the audio trace kept
-# recording meanwhile (audio-etw.ps1).
+# happens to be doing decides the size: a choice alone is about 45,000 events
+# (9 MB), and a process that walks the registry for 20 s fills the 64 MB
+# (400,000 events, 54 s to summarize, measured in PR #126). The summary must
+# not run while another session records either (audio-etw.ps1).
 #
 #   ./tools/ci/property-reads.ps1 -Start
 #   ... the thing to observe ...

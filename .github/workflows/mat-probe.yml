@@ -186,13 +186,14 @@ jobs:
           Add-Content $env:GITHUB_STEP_SUMMARY "After Dolby Access, choosing home theater: ``$json```n"
 
       # Both sessions end before either is summarized. They trace every
-      # process, the summarizing one included, and a summary reads its trace
-      # one event at a time: on 2026-12-03 the registry summary took six
-      # minutes in one leg (eight seconds otherwise), the audio session
-      # recorded all of it, and the audio summary was still running half an
-      # hour later. So the trace files have a size limit too (the scripts'
-      # -MaxMB), and a summary that overruns is given up, not the job: these
-      # steps explain a refusal and decide nothing.
+      # process, the summarizing PowerShell included: on 2026-12-03, in a
+      # leg where the audio session had 115 providers enabled (83 to 91
+      # otherwise), the registry summary took six minutes where it takes
+      # eight seconds, the audio session recorded all of it, and the audio
+      # summary ran until the job's 60 minutes were up (audio-etw.ps1 has
+      # what was measured since). The trace files have a size limit too (the
+      # scripts' -MaxMB), and a summary that overruns is given up, not the
+      # job: these steps explain a refusal and decide nothing.
       - name: End both traces of the home theater choice
         if: ${{ !cancelled() }}
         timeout-minutes: 2

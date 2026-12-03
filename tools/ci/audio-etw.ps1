@@ -8,12 +8,17 @@
 # manifest events decode; events that need Microsoft's private formats show
 # only as counts. Diagnosis only; never fails; CI only.
 #
-# The providers are enabled for every process, so the trace also holds what
-# the job's own tools do while the session runs. The file is circular with a
-# size limit, and the session ends (-End) before anything is summarized: on
-# 2026-12-03 it recorded the six minutes another trace's summary took, and
-# its own summary (about 15,000 events a second) was still running half an
-# hour later.
+# The providers are enabled for every process, the job's own PowerShell
+# included, and one of them can slow the process it logs. On 2026-12-03 one
+# leg's list came to 115 providers (83 to 91 otherwise); the registry trace's
+# summary, 54,000 events, took six minutes in PowerShell where it takes six
+# seconds, this session recorded all of it, and its own summary ran until the
+# job's 60 minutes were up. That leg's log does not name the extra providers,
+# but the .NET runtime's provider alone makes PowerShell 95 times slower
+# (measured on the runner, PR #126). So such providers are skipped ($Skip),
+# the session ends (-End) before anything is summarized, and the file is
+# circular with a size limit (a full one, 800,000 events, takes about 70 s to
+# summarize).
 #
 #   ./tools/ci/audio-etw.ps1 -Start
 #   ... the thing to observe ...
@@ -45,17 +50,21 @@ $etl = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.etl"
 $list = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.providers.txt"
 # Providers every process registers that say nothing about audio and would
 # fill the buffers (the first run: 613,111 events in 20 s, 270,000 of them
-# COM activations). The .NET runtime's and PowerShell's own providers are
-# among them, there only because the helper below is a PowerShell: they log
-# the runtime's work (allocations, stack walks, loading, JIT) in every .NET
-# process, the job's PowerShell included, and the runtime's private one
-# ({763FD754-...}, no name in the list) gave 870,000 of one trace's 1,149,954
-# events. Matched against the name and the GUID; the four GUIDs are the
-# runtime's (public, rundown, stress, private).
-$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|PowerShell|\{E13C0D23-|\{A669021C-|\{CC2BCBBA-|\{763FD754-'
-# Providers without a name in the process list, so not skipped at the start;
-# counted, never printed whole. "Unknown" is tracerpt's name for events in
-# Microsoft's private formats.
+# COM activations). Matched against the name and the GUID.
+# * The .NET runtime's and PowerShell's own providers come with the helper
+#   below, which is a PowerShell, and not in every run. Under the runtime's
+#   provider ({E13C0D23-...}) PowerShell ran 95 times slower on the runner;
+#   its private one ({763FD754-...}, no name in the list) gave 870,000 of one
+#   trace's 1,149,954 events. The other two GUIDs are its rundown and stress
+#   providers.
+# * {DAF2C08D-...} is EtwUserModeDiagnosticProvider, also without a name in
+#   the list: about 9,200 events from every process, 170,000 of a trace's
+#   199,000.
+$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|PowerShell|\{E13C0D23-|\{A669021C-|\{CC2BCBBA-|\{763FD754-|\{DAF2C08D-'
+# Providers that are recorded all the same (no name in the process list, and
+# not yet in $Skip by GUID); counted, never printed whole. "Unknown" is
+# tracerpt's name for software trace messages whose format files Microsoft
+# keeps: they carry a message GUID, not their provider's.
 $Noise = '^Unknown$|EtwUserModeDiagnostic|InputCore|TlgAggregate|BCrypt|Shell|COM-Perf|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|^\{9E814AAD-|^\{763FD754-'
 
 if ($Start) {
