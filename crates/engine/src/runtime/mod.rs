@@ -2391,16 +2391,42 @@ fn wait_for_stop(shared: &Shared, duration: Duration) -> bool {
     // Reopening and its backoff are outside the real-time processing loop: the
     // output thread owns no live device and processes no audio here, so adapter
     // allocation is allowed. Short waits keep Engine::stop prompt.
-    let mut remaining = duration;
-    while !remaining.is_zero() {
-        if shared.stop.load(Ordering::Acquire) {
+    wait_until(
+        Instant::now() + duration,
+        || shared.stop.load(Ordering::Acquire),
+        Instant::now,
+        std::thread::sleep,
+    )
+}
+
+/// Waits until `deadline` in sleeps of at most 10 ms and returns whether
+/// `stopped` said so first.
+///
+/// The wait ends by the clock, not after a count of sleeps: a 10 ms sleep
+/// lasts longer than 10 ms, and much longer on a machine whose cores are all
+/// busy, so counting them stretched the backoff past the intervals ADR 0019
+/// gives (250 ms doubling up to 5 s). Three backoffs that are 1,750 ms by the
+/// clock took 3,069 ms counted, with four busy threads to a core on a 16-core
+/// Windows PC. `tests/runtime.rs` gives the same three 10 s, and that ran out
+/// in 6 of 38 CI runs of the windows-2022 debug job (2026-11-02 to
+/// 2026-12-03). Run 25 times each on that job, the counted wait ran out in 5
+/// (two of the three reopen attempts made by then) and this one in none.
+fn wait_until(
+    deadline: Instant,
+    stopped: impl Fn() -> bool,
+    now: impl Fn() -> Instant,
+    mut sleep: impl FnMut(Duration),
+) -> bool {
+    loop {
+        if stopped() {
             return true;
         }
-        let step = remaining.min(Duration::from_millis(10));
-        std::thread::sleep(step);
-        remaining = remaining.saturating_sub(step);
+        let remaining = deadline.saturating_duration_since(now());
+        if remaining.is_zero() {
+            return false;
+        }
+        sleep(remaining.min(Duration::from_millis(10)));
     }
-    shared.stop.load(Ordering::Acquire)
 }
 
 #[derive(Clone, Copy, Debug)]

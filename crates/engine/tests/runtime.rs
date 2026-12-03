@@ -3954,7 +3954,7 @@ fn stop_interrupts_output_reconnect_backoff_promptly() {
         }
         assert!(
             waiting.elapsed() < Duration::from_secs(10),
-            "the output stopped trying to reopen"
+            "the output made {attempts} of 3 reopen attempts in 10 s"
         );
         std::thread::sleep(Duration::from_millis(5));
     };
