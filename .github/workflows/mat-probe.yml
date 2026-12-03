@@ -14,6 +14,13 @@
 # not published as is (test-signed-pc.md): it is encrypted with the
 # repository secret MAT_DUMP_KEY before it becomes an artifact, and nothing
 # is uploaded when the secret is missing.
+#
+# No runner turns the home theater format on so far: windows-2025 answers
+# NotSupportedOnAudioEndpoint (what is known is in test-signed-pc.md section
+# 3). Until one does, this job is where that refusal is studied: two legs for
+# the exclusive mode setting, the same choice on PASS, Dolby Atmos for
+# Headphones as a control, and three traces around the choices (the KS
+# requests to our filters, the audio stack's ETW providers, the registry).
 name: MAT probe
 
 on:

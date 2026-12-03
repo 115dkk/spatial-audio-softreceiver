@@ -377,6 +377,14 @@ CI 러너로는 이 질문에 답할 수 없어 시험서명 PC에서 확인해�
 
 Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든 형식을 `AccessDenied`로 거부합니다.
 
+같은 잡으로 더 확인한 것은 다음과 같습니다(2026-12-03).
+- 독점 모드는 원인이 아닙니다. 설치할 때 독점 정책을 적용하지 않아 Windows 기본값(독점 허용)으로 둔 엔드포인트 0도 똑같이 거부됩니다.
+- 코덱 목록의 TrueHD도 원인이 아닙니다. 독점 모드가 켜져 있고 TrueHD를 받는 `Spatial SoftReceiver PASS`도 똑같이 거부됩니다.
+- Dolby의 형식은 러너에서 작동합니다. 같은 엔드포인트에서 "Dolby Atmos for Headphones"를 고르면 `LicenseNotValidForAudioEndpoint`(라이선스 없음)로 답합니다. 거부는 홈 시어터 형식에만 나옵니다.
+- 요청에는 오디오 서비스(Audiosrv)가 답합니다. 답하는 동안 Audiosrv는 엔드포인트의 레지스트리 키를 열기만 하고 값을 읽지 않으며, 우리 필터에도 아무것도 묻지 않습니다. 엔드포인트가 생길 때 알아 둔 것으로 정합니다.
+
+러너가 거부하는 까닭이 Windows Server이기 때문인지 우리 엔드포인트에 빠진 것이 있기 때문인지는 클라이언트 Windows(10, 11)의 결과가 있어야 알 수 있습니다. 아래 확인이 그 결과입니다.
+
 `Spatial SoftReceiver`(엔드포인트 0)와 `Spatial SoftReceiver Music`(엔드포인트 1)에 대해 각각:
 
 1. 설정 → 시스템 → 소리 → 해당 출력 → **공간 오디오**의 목록에 무엇이 있는지 적고 화면을 캡처합니다. 예: 끔, Windows Sonic for Headphones, Dolby Atmos for Headphones, Dolby Atmos for home theater.
@@ -395,7 +403,7 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 - 켠 뒤 재생 중의 형식(`formats[].name`)이 `IEC 61937 MAT 2.0` 또는 `IEC 61937 MAT 2.1` (8채널 192 kHz 컨테이너)
 - 그 엔드포인트의 `byte_pos_discontinuities`, `overrun_records`, `lost_bytes`가 모두 0. 새 핸들은 알려진 FormatChange와 현재 StreamStart를 repeat로 재진술하고 다음 data를 discontinuity로 표시하며, 오버런 뒤에는 Overrun → 반복 FormatChange → 반복 현재 StreamStart/Stop 순서여야 합니다.
 
-목록에 없으면 그 자체가 중요한 결과입니다. 스크린샷과 `collect.ps1` 결과를 보내 주십시오.
+목록에 없으면 그 자체가 중요한 결과입니다. 스크린샷과 `collect.ps1` 결과를 보내 주십시오. 목록에는 있는데 고르면 오류가 나거나 다른 형식으로 되돌아가는 경우도 같습니다. 화면에 나온 문구를 그대로 적어 주십시오.
 
 ## 3-1. MAT 안의 PCM 배치 관찰 (블랙박스, ADR 0005)
 
