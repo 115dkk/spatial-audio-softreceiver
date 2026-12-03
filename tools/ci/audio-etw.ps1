@@ -13,12 +13,13 @@
 # leg's list came to 115 providers (82 to 91 otherwise); the registry trace's
 # summary, 54,000 events, took six minutes in PowerShell where it takes six
 # seconds, this session recorded all of it, and its own summary ran until the
-# job's 60 minutes were up. Which providers that leg had is not in its log,
-# so what slowed PowerShell there is not known. The .NET runtime's provider
-# does it alone (95 times slower, measured on the runner in PR #126), but it
-# has not been seen in a list. So the list is printed now, the session ends
-# (-End) before anything is summarized, and the file is circular with a size
-# limit (a full one, 800,000 events, takes 70 to 95 s to summarize).
+# job's 60 minutes were up. That leg's log does not name its providers. A
+# later leg with such a list (113 enabled, 19 skipped) had the .NET runtime's
+# provider in it, which alone makes PowerShell 95 times slower (measured on
+# the runner); with it skipped that leg ran as fast as any (PR #126). So such
+# providers are skipped ($Skip), the list is printed, the session ends (-End)
+# before anything is summarized, and the file is circular with a size limit
+# (a full one, 800,000 events, takes 70 to 95 s to summarize).
 #
 #   ./tools/ci/audio-etw.ps1 -Start
 #   ... the thing to observe ...
@@ -51,17 +52,19 @@ $list = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.providers.txt"
 # Providers every process registers that say nothing about audio and would
 # fill the buffers (the first run: 613,111 events in 20 s, 270,000 of them
 # COM activations). Matched against the name and the GUID.
-# * {763FD754-...} is the .NET runtime's private provider, without a name in
-#   the list and in it only in some runs (the helper below is a PowerShell):
-#   870,000 of one trace's 1,149,954 events. PowerShell is no slower under it.
-# * The runtime's public provider ({E13C0D23-...}), its rundown and stress
-#   providers and PowerShell's own have not been seen in a list. They are
-#   skipped in case they come the same way: under the public one alone
-#   PowerShell ran 95 times slower on the runner.
+# * The .NET runtime's and PowerShell's own providers come with the helper
+#   below, which is a PowerShell, and only in some runs: the list then has
+#   about 30 more providers. Under the runtime's provider ({E13C0D23-...},
+#   ".NET Common Language Runtime" in the list) alone PowerShell ran 95 times
+#   slower on the runner. Its private one ({763FD754-...}, no name in the
+#   list) gave 870,000 of one trace's 1,149,954 events, and its two event
+#   sources ({2E5DBA47-...} Tpl, {8E9F5090-...} Framework, no names either)
+#   33,514 of another's 71,875; PowerShell is no slower under those. The
+#   other two GUIDs are the runtime's rundown and stress providers.
 # * {DAF2C08D-...} is EtwUserModeDiagnosticProvider, also without a name in
 #   the list: about 9,200 events from every process, 170,000 of a trace's
 #   199,000.
-$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|PowerShell|\{E13C0D23-|\{A669021C-|\{CC2BCBBA-|\{763FD754-|\{DAF2C08D-'
+$Skip = 'Kernel|RPC|COMRuntime|COM-Perf|Heap|Threadpool|Win32k|Winsock|TCPIP|WinHttp|WinINet|DNS|Crypt|Schannel|CAPI|Loader|Registry|User-Diagnostic|Networking-Correlation|AsynchronousCausality|DotNETRuntime|\.NET Common Language Runtime|PowerShell|\{E13C0D23-|\{A669021C-|\{CC2BCBBA-|\{763FD754-|\{2E5DBA47-|\{8E9F5090-|\{DAF2C08D-'
 # Providers that are recorded all the same (no name in the process list, and
 # not yet in $Skip by GUID); counted, never printed whole. "Unknown" is
 # tracerpt's name for software trace messages whose format files Microsoft
