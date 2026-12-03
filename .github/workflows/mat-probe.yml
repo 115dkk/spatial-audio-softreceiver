@@ -175,6 +175,29 @@ jobs:
         shell: pwsh
         run: ./tools/ci/property-reads.ps1 -Start -Label hometheater
 
+      # TEMPORARY (removed before merge): shows the size limit at work.
+      - name: TEMPORARY registry burst before the home theater choice
+        if: ${{ !cancelled() && matrix.exclusive == 'allowed' }}
+        shell: pwsh
+        run: |
+          $until = [DateTime]::UtcNow.AddSeconds(20)
+          $n = 0
+          while ([DateTime]::UtcNow -lt $until) {
+            $stack = New-Object System.Collections.Stack
+            $stack.Push([Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey('CLSID'))
+            while ($stack.Count -and [DateTime]::UtcNow -lt $until) {
+              $key = $stack.Pop()
+              try {
+                foreach ($name in $key.GetSubKeyNames()) {
+                  $sub = $key.OpenSubKey($name)
+                  if ($sub) { foreach ($v in $sub.GetValueNames()) { $null = $sub.GetValue($v) }; $stack.Push($sub); $n++ }
+                }
+              } catch { }
+              $key.Close()
+            }
+          }
+          "opened $n keys in 20 s"
+
       - name: Spatial sound after Dolby Access; choose Dolby Atmos for home theater
         id: spatial
         if: ${{ !cancelled() }}
@@ -272,6 +295,29 @@ jobs:
           $json
           Add-Content $env:GITHUB_STEP_SUMMARY "Choosing Dolby Atmos for Headphones on endpoint 0 (control): ``$json```n"
 
+      # TEMPORARY (removed before merge): shows the size limit at work.
+      - name: TEMPORARY registry burst after the headphones choice
+        if: ${{ !cancelled() && matrix.exclusive == 'allowed' }}
+        shell: pwsh
+        run: |
+          $until = [DateTime]::UtcNow.AddSeconds(20)
+          $n = 0
+          while ([DateTime]::UtcNow -lt $until) {
+            $stack = New-Object System.Collections.Stack
+            $stack.Push([Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey('CLSID'))
+            while ($stack.Count -and [DateTime]::UtcNow -lt $until) {
+              $key = $stack.Pop()
+              try {
+                foreach ($name in $key.GetSubKeyNames()) {
+                  $sub = $key.OpenSubKey($name)
+                  if ($sub) { foreach ($v in $sub.GetValueNames()) { $null = $sub.GetValue($v) }; $stack.Push($sub); $n++ }
+                }
+              } catch { }
+              $key.Close()
+            }
+          }
+          "opened $n keys in 20 s"
+
       - name: End both traces of the headphones choice
         if: ${{ !cancelled() }}
         timeout-minutes: 2
@@ -294,6 +340,15 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: ./tools/ci/audio-etw.ps1 -Stop -Label headphones
+
+      # TEMPORARY (removed before merge): a step that overruns its time
+      # limit, set up like the summaries, to show the job goes on.
+      - name: TEMPORARY step that overruns its time limit
+        if: ${{ !cancelled() && matrix.exclusive == 'allowed' }}
+        timeout-minutes: 1
+        continue-on-error: true
+        shell: pwsh
+        run: Start-Sleep -Seconds 150
 
       # As the probe expects, whatever the control left.
       - name: Windows Sonic again after the control
