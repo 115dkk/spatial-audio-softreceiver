@@ -19,6 +19,53 @@ fn output_format(rate: u32) -> OutputFormat {
 }
 
 #[test]
+fn a_backoff_ends_by_the_clock_when_its_sleeps_overrun() {
+    // Every sleep lasts three times what was asked, as on a machine with no
+    // core to spare. A wait that counted its sleeps would take 25 of them and
+    // 750 ms for 250 ms.
+    let start = Instant::now();
+    let clock = std::cell::Cell::new(start);
+    let sleeps = std::cell::Cell::new(0_u32);
+    let stopped = wait_until(
+        start + Duration::from_millis(250),
+        || false,
+        || clock.get(),
+        |asked| {
+            sleeps.set(sleeps.get() + 1);
+            clock.set(clock.get() + asked * 3);
+        },
+    );
+    assert!(!stopped);
+    let elapsed = clock.get() - start;
+    assert!(elapsed >= Duration::from_millis(250), "{elapsed:?}");
+    // One overrunning sleep past the deadline at most.
+    assert!(elapsed < Duration::from_millis(280), "{elapsed:?}");
+    assert_eq!(sleeps.get(), 9);
+}
+
+#[test]
+fn a_backoff_stops_at_the_first_look_after_a_stop_request() {
+    let start = Instant::now();
+    let clock = std::cell::Cell::new(start);
+    let sleeps = std::cell::Cell::new(0_u32);
+    let stopped = wait_until(
+        start + Duration::from_secs(5),
+        || sleeps.get() == 3,
+        || clock.get(),
+        |asked| {
+            assert!(asked <= Duration::from_millis(10));
+            sleeps.set(sleeps.get() + 1);
+            clock.set(clock.get() + asked);
+        },
+    );
+    assert!(stopped);
+    assert_eq!(clock.get() - start, Duration::from_millis(30));
+    // A deadline already past is no wait, and still reports a stop.
+    assert!(!wait_until(start, || false, || start, |_| panic!("slept")));
+    assert!(wait_until(start, || true, || start, |_| panic!("slept")));
+}
+
+#[test]
 fn restart_storm_detects_only_three_recent_restarts_and_resets() {
     let mut storm = RestartStorm::new();
     assert!(!storm.record(0, 1, 1_000));
