@@ -108,18 +108,17 @@ Start-Sleep -Seconds 15
             if ($LASTEXITCODE -ne 0) { Write-Host "audio-etw: $guid $($found[$guid]): $(($out | Select-Object -Last 1))" }
         }
     }
-    # What the session really got: its file mode and size limit.
-    & logman.exe query $Session -ets 2>&1 | Where-Object { $_ -match 'Circular|Max|Mode|Buffer Size' } |
-        ForEach-Object { Write-Host "  $(([string]$_).Trim())" }
     exit 0
 }
 
-# Ends the session if it is still recording, and prints what it says it lost.
+# Ends the session if it is still recording. Nothing is asked of it first:
+# logman query took six seconds on this session (twelve right after the
+# start), and the session recorded 800,000 events meanwhile, which pushed the
+# choice itself out of the file.
 function EndSession {
-    $state = & logman.exe query $Session -ets 2>&1
-    if ($LASTEXITCODE -ne 0) { return }
-    $state | Where-Object { $_ -match 'Lost' } | ForEach-Object { Write-Host "  $(([string]$_).Trim())" }
-    & logman.exe stop $Session -ets 2>&1 | Select-Object -Last 1 | Write-Host
+    $out = & logman.exe stop $Session -ets 2>&1
+    # After -End there is no session left for -Stop to end, which is no news.
+    if ($LASTEXITCODE -eq 0 -or $End) { $out | Select-Object -Last 1 | Write-Host }
 }
 if ($End) { EndSession; exit 0 }
 if (-not $Stop) { Write-Host 'audio-etw.ps1: pass -Start, -End or -Stop'; exit 0 }
@@ -131,6 +130,7 @@ $size = (Get-Item -LiteralPath $etl).Length
 $full = $size -ge ($MaxMB - 1) * 1MB
 Write-Host ('audio-etw: trace file {0:n1} MB, limit {1} MB' -f ($size / 1MB), $MaxMB)
 if ($full) { Write-Host 'audio-etw: the trace file is at its limit, so its oldest events may be gone and the trace may start late' }
+if ($size -gt ($MaxMB + 1) * 1MB) { Write-Host 'audio-etw: the trace file is larger than its limit: the session did not take the limit' }
 $xml = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.xml"
 $report = Join-Path $env:RUNNER_TEMP "audio-etw-$Label.summary.txt"
 Remove-Item -LiteralPath $xml, $report -ErrorAction SilentlyContinue
@@ -167,9 +167,11 @@ function Attr($element, [string] $name) {
 Add-Type -AssemblyName System.Xml.Linq
 $ns = [System.Xml.Linq.XNamespace]'http://schemas.microsoft.com/win/2004/08/events/event'
 $tally = @{}
-# The providers counted but never printed, each by GUID: the ones to skip at
-# the start when a trace comes out large.
+# The providers counted but never printed, each by GUID, and the processes
+# their events came from: what to skip at the start, or to stop doing, when a
+# trace comes out large.
 $quietBy = @{}
+$quietFrom = @{}
 $printed = @{}
 $whole = New-Object System.Collections.Generic.List[string]
 $matched = 0
@@ -216,6 +218,8 @@ try {
             $message = if ($rendering) { Text $rendering.Element($ns + 'Message') } else { '' }
             if ($providerName -match $Noise) {
                 $quietBy["$guid $providerName"] = 1 + [int]$quietBy["$guid $providerName"]
+                $id = Attr $system.Element($ns + 'Execution') 'ProcessID'
+                $quietFrom[$id] = 1 + [int]$quietFrom[$id]
                 continue
             }
             $text = "$eventName $message $($fields -join ' ')"
@@ -247,7 +251,10 @@ $tally.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descendi
 }
 Write-Host ('{0,7}  (providers that say nothing about audio; the largest follow)' -f $quiet)
 $quietBy.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Name | Select-Object -First 8 |
-    ForEach-Object { Write-Host ('{0,7}      {1}' -f $_.Value, $_.Key) }
+    ForEach-Object { Write-Host ('{0,7}      {1}' -f $_.Value, $_.Key.Trim()) }
+$from = $quietFrom.GetEnumerator() | Sort-Object -Property @{ Expression = 'Value'; Descending = $true }, Name | Select-Object -First 8 |
+    ForEach-Object { $who = if ($processNames[$_.Key]) { "$($processNames[$_.Key])[$($_.Key)]" } else { "pid $($_.Key)" }; "$who $($_.Value)" }
+Write-Host "         from: $(@($from) -join ', ')"
 Write-Host '::endgroup::'
 Write-Host "::group::Audio stack ETW, $Label ($matched events of interest; $($whole.Count) whole, at most $PerEvent of one kind)"
 $whole | ForEach-Object { Write-Host $_ }

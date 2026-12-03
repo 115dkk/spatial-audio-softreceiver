@@ -50,18 +50,16 @@ if ($Start) {
     # for them by name would otherwise look as if it read nothing.
     & logman.exe start $Session -p Microsoft-Windows-Kernel-Registry 0xbc30 0xff -o $etl -ets -bs 1024 -nb 32 256 `
         -mode Circular -f bincirc -max $MaxMB 2>&1 | Select-Object -Last 1 | Write-Host
-    # What the session really got: its file mode and size limit.
-    & logman.exe query $Session -ets 2>&1 | Where-Object { $_ -match 'Circular|Max|Mode|Buffer Size' } |
-        ForEach-Object { Write-Host "  $(([string]$_).Trim())" }
     exit 0
 }
 
-# Ends the session if it is still recording, and prints what it says it lost.
+# Ends the session if it is still recording. Nothing is asked of it first
+# (logman query): that is one more process whose reads the trace would hold,
+# and on the audio session it took six seconds (audio-etw.ps1).
 function EndSession {
-    $state = & logman.exe query $Session -ets 2>&1
-    if ($LASTEXITCODE -ne 0) { return }
-    $state | Where-Object { $_ -match 'Lost' } | ForEach-Object { Write-Host "  $(([string]$_).Trim())" }
-    & logman.exe stop $Session -ets 2>&1 | Select-Object -Last 1 | Write-Host
+    $out = & logman.exe stop $Session -ets 2>&1
+    # After -End there is no session left for -Stop to end, which is no news.
+    if ($LASTEXITCODE -eq 0 -or $End) { $out | Select-Object -Last 1 | Write-Host }
 }
 if ($End) { EndSession; exit 0 }
 if (-not $Stop) { Write-Host 'property-reads.ps1: pass -Start, -End or -Stop'; exit 0 }
@@ -73,6 +71,7 @@ $size = (Get-Item -LiteralPath $etl).Length
 $full = $size -ge ($MaxMB - 1) * 1MB
 Write-Host ('property-reads: trace file {0:n1} MB, limit {1} MB' -f ($size / 1MB), $MaxMB)
 if ($full) { Write-Host 'property-reads: the trace file is at its limit, so its oldest events may be gone and the listings below may start late' }
+if ($size -gt ($MaxMB + 1) * 1MB) { Write-Host 'property-reads: the trace file is larger than its limit: the session did not take the limit' }
 $xml = Join-Path $env:RUNNER_TEMP "property-reads-$Label.xml"
 $report = Join-Path $env:RUNNER_TEMP "property-reads-$Label.summary.txt"
 Remove-Item -LiteralPath $xml, $report -ErrorAction SilentlyContinue
