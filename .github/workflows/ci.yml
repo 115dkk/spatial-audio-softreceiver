@@ -216,31 +216,22 @@ jobs:
       # windows-2022 jobs between 2026-10-29 and 2026-12-03 and in none of 161
       # on the other Windows images. So when the app is still waiting after
       # 20 s the script prints the app's processes and the WebView2 runtime's
-      # state, and after a failure the app's log and Edge Update's.
+      # state, and after a failure the app's log and Edge Update's. What is
+      # known so far (PR #127):
+      # * windows-2022 (image 20261123.376.1) has WebView2 runtime
+      #   131.0.2903.86 where windows-latest and windows-11-arm have 158.
+      # * The runners' Edge Update is disabled, so the runtime does not change
+      #   during a job.
+      # * A runtime that cannot be found ends the app at once with an error,
+      #   not with this silence.
+      # * On runtime 131 a screen whose script is switched off
+      #   (--blink-settings=scriptEnabled=false) gives exactly this silence,
+      #   with the browser's processes up under the app and its window there.
       - name: The app starts, draws the screens and quits (--smoke)
         if: runner.os == 'Windows'
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90
-
-      # TEMPORARY (removed before merge): the capture at work. A runtime that
-      # cannot be found is not the failure seen (the app ends at once with
-      # "Could not find the webview runtime", first run of this PR), so the
-      # first run here dumps an app that is doing fine, as soon as it appears,
-      # and the second makes a screen whose script cannot run, which waits out
-      # the limit.
-      - name: TEMPORARY the capture on a running app, then on a screen without script
-        if: runner.os == 'Windows' && matrix.profile == 'debug'
-        continue-on-error: true
-        timeout-minutes: 6
-        shell: pwsh
-        run: |
-          ./tools/ci/app-smoke.ps1 -Build debug -Features spatial-softreceiver/updater -Seconds 40 -DumpAfter 0
-          Write-Host "exit code of the first run: $LASTEXITCODE"
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--blink-settings=scriptEnabled=false'
-          ./tools/ci/app-smoke.ps1 -Build debug -Features spatial-softreceiver/updater -Seconds 40 -DumpAfter 10
-          Write-Host "exit code of the second run: $LASTEXITCODE"
-          exit 0
 
       - name: Driver header compiles as C89, C11 and C++17 (MSVC)
         if: runner.os == 'Windows' && runner.arch == 'X64' && matrix.profile == 'debug'
