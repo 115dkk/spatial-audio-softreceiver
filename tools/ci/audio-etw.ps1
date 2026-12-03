@@ -227,6 +227,12 @@ try {
             }
             $message = if ($rendering) { Text $rendering.Element($ns + 'Message') } else { '' }
             if ($providerName -match $Noise) {
+                # TEMPORARY (removed before merge): what an event without a name looks like.
+                if ($providerName -eq 'Unknown' -and $samples -lt 3 -and ($total % 20000) -eq 1) {
+                    $samples++
+                    $raw = $event.ToString([System.Xml.Linq.SaveOptions]::DisableFormatting)
+                    Write-Host "SAMPLE: $($raw.Substring(0, [Math]::Min(1800, $raw.Length)))"
+                }
                 $quietBy["$guid $providerName"] = 1 + [int]$quietBy["$guid $providerName"]
                 $id = Attr $system.Element($ns + 'Execution') 'ProcessID'
                 $quietFrom[$id] = 1 + [int]$quietFrom[$id]
