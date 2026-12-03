@@ -437,6 +437,8 @@ py .\bitstream_check.py --ssr-live .\ssr-live.exe --ssr-replay .\ssr-replay.exe 
 
 `bitstream probe --json`은 JSON 문서 하나를 표준 출력에 씁니다. **합격 기준**은 0과 1이 모든 코덱의 독점 열기를 거절하고, 2는 `codec_mask`에 켜진 비트를 지원하여 `initialize_hr`가 `0x00000000`이며 꺼진 비트를 거절하는 것입니다. 종단 검사는 E-AC-3, 192000 Hz, 2채널을 기록하고 보낸 frame의 90% 이상을 바이트 단위·순서대로 되찾아야 합니다. 두 번째 시도에서 통과했다면 결과에 그 사실과 첫 시도의 `late_periods`를 함께 적어 주십시오.
 
+Kodi 등으로 공개 DD+ 자료를 PASS에 패스스루하는 경우에도 E-AC-3가 나와야 합니다. 192 kHz·2채널·16비트 E-AC-3는 5.1 옆 배치 형식 외에도 스테레오(0x03)와 5.1(0x3f) 채널 마스크 제안을 받습니다.
+
 사람이 시험서명 PC에서 더 확인할 것은 실제 플레이어와 디코더 조합의 장치 선택·fallback 표시, 재생 중 음질, 그리고 0의 시스템 소리와 1의 공유 음악이 함께 들리는지입니다. MPC-HC와 LAV Filters를 예로 듭니다.
 
 기본 `CodecMask2=0x7c`에서는 DD+, MAT, TrueHD를 받지만 AC-3와 DTS 계열은 꺼져 있습니다. PCM은 별도 규칙(`PcmRateMask2=0x3f`, `PcmShapeMask2=0x1f`, `PcmMaxMaskedChannels2=18`, `PcmDirectChannels2=0xffffffff`, `PcmDirectChannelsHigh2=0xffffffff`)으로 44.1~192 kHz의 여섯 표본율, 다섯 표본 모양, Windows 18개 스피커 비트의 배치 및 마스크 0의 1~64채널 직접 출력을 받습니다. 옛 `FormatMask2`는 읽지 않습니다. 기본으로 꺼진 코덱(AC-3, DTS 계열)의 협상은 지원 디코더에 맞춰 별도로 켠 시험 구성에서만 확인하며, 기본 구성에서 그 코덱이 거절되는 것은 드라이버 결함으로 보지 않습니다. 아래 재생과 함께 0으로 시스템 소리, 1로 공유 음악을 보내 둘이 끊기지 않는지도 확인합니다. PCM 형식의 범위는 4-1단계에서 봅니다.
