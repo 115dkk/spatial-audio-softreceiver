@@ -750,6 +750,88 @@ jobs:
             ${{ runner.temp }}/guard-state/guard-output/*.txt
           if-no-files-found: ignore
 
+      # TEMPORARY, reverted before merge. How often does `repair` right after
+      # `restart-device` ask for a reboot, and does it still when the endpoints
+      # are active again in between? The first arm waits for them, the second
+      # does not. Both stop at the first reboot request, because the node then
+      # waits for a reboot and later rounds would not be independent. After a
+      # hit: the evidence of that round, then one more `repair` once the
+      # endpoints are back, to see whether the request stays.
+      - name: (temporary) repair right after restart-device, repeated
+        id: repair-loop
+        if: ${{ !cancelled() && steps.setup-cycle.outcome == 'success' }}
+        timeout-minutes: 25
+        shell: pwsh
+        run: |
+          $kit = '${{ steps.install.outputs.kit }}'
+          $state = Join-Path $env:RUNNER_TEMP 'host-state'
+          $log = "$env:windir\INF\setupapi.dev.log"
+          $since = Get-Date
+          $offset = (Get-Item $log).Length
+          function Show-Evidence([string] $Label) {
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/setup-reboot-evidence.ps1 -Since $since.ToString('o') -LogOffset $offset -Out (Join-Path $env:RUNNER_TEMP 'setup-loop') -Label $Label
+          }
+          function Run-Setup([string[]] $Arguments) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $lines = & target/release/ssr-live.exe host setup @Arguments --package-dir $kit --state-dir $state
+            $text = $lines -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw "ssr-live host setup $($Arguments -join ' ') exited ${LASTEXITCODE}: $text" }
+            $result = $text | ConvertFrom-Json
+            if (-not $result.ok) { Show-Evidence 'loop-failed' | Out-Host; throw "setup $($Arguments -join ' ') failed: $text" }
+            $result | Add-Member -NotePropertyName seconds -NotePropertyValue ([math]::Round($clock.Elapsed.TotalSeconds, 2)) -PassThru
+          }
+          function Wait-Endpoints {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while ($clock.Elapsed.TotalSeconds -lt 30) {
+              $items = @(powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/endpoints.ps1 | ConvertFrom-Json)
+              if (@($items | Where-Object state -eq 1).Count -eq 3) { return [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+              Start-Sleep -Milliseconds 200
+            }
+            throw 'the three endpoints did not turn active in 30 s'
+          }
+          $install = Run-Setup @('install')
+          if ($install.reboot_required) { throw 'install asked for a reboot' }
+          Write-Host "install: $($install.message); endpoints active after $(Wait-Endpoints) s"
+          $hit = $null
+          $arms = @(@{ name = 'waited'; rounds = 40; wait = $true }, @{ name = 'bare'; rounds = 60; wait = $false })
+          foreach ($arm in $arms) {
+            if ($hit) { break }
+            $clean = 0
+            foreach ($round in 1..$arm.rounds) {
+              $since = Get-Date
+              $offset = (Get-Item $log).Length
+              $restart = Run-Setup @('restart-device')
+              if ($restart.reboot_required) { $hit = "$($arm.name) round ${round}: restart-device asked for a reboot"; break }
+              $waited = if ($arm.wait) { Wait-Endpoints } else { 0 }
+              $repair = Run-Setup @('repair')
+              Write-Host ("{0} {1,2}: restart {2} s, wait {3} s, repair {4} s: {5}" -f $arm.name, $round, $restart.seconds, $waited, $repair.seconds, $repair.message)
+              if ($repair.reboot_required) { $hit = "$($arm.name) round ${round}: repair asked for a reboot"; break }
+              $clean++
+            }
+            Write-Host "RESULT $($arm.name): $clean of $($arm.rounds) rounds clean"
+          }
+          if ($hit) {
+            Write-Host "RESULT hit: $hit"
+            Show-Evidence 'loop-hit'
+            try { Write-Host "endpoints active again after $(Wait-Endpoints) s" } catch { Write-Host "after the hit: $($_.Exception.Message)" }
+            $since = Get-Date
+            $offset = (Get-Item $log).Length
+            $again = Run-Setup @('repair')
+            Write-Host "RESULT a second repair after the hit: reboot_required=$($again.reboot_required): $($again.message)"
+            Show-Evidence 'loop-second'
+          } else {
+            Write-Host 'RESULT hit: none'
+          }
+          $lines = & (Join-Path $kit 'ssr-setup.exe') uninstall --result (Join-Path $env:RUNNER_TEMP 'setup-uninstall-loop.json')
+          Write-Host "uninstall exit ${LASTEXITCODE}: $($lines -join ' ')"
+
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.repair-loop.outcome != 'skipped'
+        with:
+          name: setup-loop-${{ matrix.os }}
+          path: ${{ runner.temp }}/setup-loop/*
+          if-no-files-found: ignore
+
       # Last: the tester's uninstaller must leave no device, driver package,
       # service or test certificate behind.
       - name: Uninstall as a tester would (tools/testkit/uninstall.ps1)
