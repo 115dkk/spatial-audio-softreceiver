@@ -65,7 +65,10 @@ async function start(host: HTMLElement) {
     },
     (error) => (app === null ? problems.push(error) : app.report(error)),
   );
-  const first = waiting ?? (await api.snapshot());
+  // Asked even when an event came first: the shell takes this call as the
+  // sign that the screen is up (its `--smoke` run waits for nothing else).
+  const reply = await api.snapshot();
+  const first = waiting ?? reply;
 
   // Over the mock a page asked for by `?skin=` tells the mock first, so the
   // snapshots it sends agree with the skin drawn.

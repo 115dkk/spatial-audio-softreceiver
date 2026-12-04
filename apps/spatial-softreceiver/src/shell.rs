@@ -46,6 +46,7 @@ use supervisor::machine::Config;
 use supervisor::restore_point::{self, RestorePoint};
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter as _, Manager as _, RunEvent, WindowEvent, Wry};
 use tauri_plugin_autostart::MacosLauncher;
 use tauri_plugin_opener::OpenerExt as _;
@@ -137,6 +138,21 @@ pub fn run(args: Args) -> Result<(), String> {
             apply_update
         ])
         .setup(move |app| setup(app, args, &setup_smoke, &setup_ending))
+        // Tauri builds the window in tauri.conf.json before it calls `setup`
+        // (its `setup` in app.rs, 2.12), so the page can be ahead of the
+        // supervisor. These lines and the two in `setup` and `snapshot` put
+        // the order in app.log, where a start whose screen stays empty can
+        // be read afterwards.
+        .on_page_load(|_webview, payload| {
+            let what = match payload.event() {
+                PageLoadEvent::Started => "starts loading",
+                PageLoadEvent::Finished => "finished loading",
+            };
+            log::line(&format!(
+                "shell: the screen's page {what} ({})",
+                payload.url()
+            ));
+        })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
@@ -186,7 +202,9 @@ fn dispatch(intent: Intent, bridge: tauri::State<'_, Bridge>) -> Result<(), User
 #[tauri::command(async)]
 fn snapshot(bridge: tauri::State<'_, Bridge>, smoke: tauri::State<'_, SmokeFlag>) -> Snapshot {
     let snapshot = bridge.snapshot();
-    smoke.0.store(true, Ordering::SeqCst);
+    if !smoke.0.swap(true, Ordering::SeqCst) {
+        log::line("shell: the screen asked for its first snapshot");
+    }
     snapshot
 }
 
@@ -365,6 +383,7 @@ fn setup(
             limit,
         );
     }
+    log::line("shell: setup is done");
     Ok(())
 }
 
