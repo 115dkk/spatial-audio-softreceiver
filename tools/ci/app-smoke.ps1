@@ -20,7 +20,11 @@ param(
     [int] $Seconds = 90,
     # The app is called stuck when it is still running this long after it
     # appeared.
-    [int] $DumpAfter = 20
+    [int] $DumpAfter = 20,
+    # A folder for two pictures taken when the app is called stuck: its window
+    # and the whole screen. None are taken without it. The screen's picture
+    # shows whatever is on the desktop, so this is for runners.
+    [string] $Pictures = ''
 )
 $ErrorActionPreference = 'Continue'
 $AppName = 'spatial-softreceiver'
@@ -77,6 +81,53 @@ function Show-Processes([int] $root) {
     if ($app) {
         Write-Host "  the app: responding=$($app.Responding) window handle=$($app.MainWindowHandle) title='$($app.MainWindowTitle)' threads=$($app.Threads.Count)"
     }
+}
+
+# The first capture of a stuck app (2026-12-03) had the browser's processes up
+# and the window answering, and could not say what the window showed: the
+# screen, its message that it got no snapshot, or nothing. PrintWindow asks
+# the window to draw itself (2: also what the GPU composes, which is where
+# WebView2 draws); the screen copy is there in case that comes back black.
+function Save-Pictures([int] $root, [string] $folder) {
+    $null = New-Item -ItemType Directory -Force -Path $folder
+    Add-Type -AssemblyName System.Drawing
+    if (-not ('SsrSmoke.Native' -as [type])) {
+        Add-Type -Namespace SsrSmoke -Name Native -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT rect);
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+[DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+[StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+'@
+    }
+    $window = (Get-Process -Id $root).MainWindowHandle
+    if ($window -eq [IntPtr]::Zero) {
+        Write-Host '  the app has no window to take a picture of'
+    } else {
+        $rect = New-Object SsrSmoke.Native+RECT
+        $null = [SsrSmoke.Native]::GetWindowRect($window, [ref]$rect)
+        $width = [Math]::Max(1, $rect.Right - $rect.Left)
+        $height = [Math]::Max(1, $rect.Bottom - $rect.Top)
+        $bitmap = New-Object System.Drawing.Bitmap $width, $height
+        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+        $dc = $graphics.GetHdc()
+        $printed = [SsrSmoke.Native]::PrintWindow($window, $dc, 2)
+        $graphics.ReleaseHdc($dc)
+        $graphics.Dispose()
+        $file = Join-Path $folder 'window.png'
+        $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Dispose()
+        Write-Host "  window ${width}x${height} at ($($rect.Left), $($rect.Top)), PrintWindow=$printed -> $file"
+    }
+    $width = [SsrSmoke.Native]::GetSystemMetrics(0)
+    $height = [SsrSmoke.Native]::GetSystemMetrics(1)
+    $bitmap = New-Object System.Drawing.Bitmap $width, $height
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+    $graphics.Dispose()
+    $file = Join-Path $folder 'screen.png'
+    $bitmap.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    Write-Host "  screen ${width}x${height} -> $file"
 }
 
 function Show-AppLog {
@@ -146,11 +197,16 @@ while (-not $cargo.WaitForExit(500)) {
         Show "The app is still running $DumpAfter s after it appeared: its processes and WebView2's" { Show-Processes $id }
         Show 'WebView2 runtime while the app waits' { Show-Runtime }
         Show 'app.log while the app waits' { Show-AppLog }
+        if ($Pictures) { Show 'Pictures of the waiting app' { Save-Pictures $id $Pictures } }
     }
 }
 $cargo.WaitForExit()
 $code = $cargo.ExitCode
-if ($code -ne 0) {
+if ($code -eq 0) {
+    # What a failed run's app.log is compared with: when the page loaded and
+    # when the screen asked, counted from the app's start.
+    Show 'app.log of the smoke that passed' { Show-AppLog }
+} else {
     Show 'WebView2 runtime after the failed smoke' { Show-Runtime }
     Show 'After the failed smoke: user data folder, Edge Update, Application log' { Show-Aftermath }
     Show 'app.log after the failed smoke' { Show-AppLog }
