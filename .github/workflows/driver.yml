@@ -674,6 +674,14 @@ jobs:
       # adapter reads the driver state after each. The kit's uninstall.ps1
       # below then finds nothing left, which is the proof that ssr-setup's
       # uninstall is complete.
+      #
+      # A command that fails or asks for a reboot prints and keeps what Windows
+      # recorded about the device since this step began
+      # (tools/ci/setup-reboot-evidence.ps1: the device installation log, the
+      # PnP events, the node's state). `repair` asked for a reboot in three
+      # runs on windows-2022, right after `restart-device`, and the log held
+      # nothing about why. The mark is taken once, here, so that nothing new
+      # runs between two commands.
       - name: ssr-setup through the host adapter (uninstall, install, set-formats, restart, repair, uninstall)
         id: setup-cycle
         if: ${{ !cancelled() && steps.host-build.outcome == 'success' && steps.install.outputs.kit != '' }}
@@ -683,14 +691,19 @@ jobs:
           $kit = '${{ steps.install.outputs.kit }}'
           $state = Join-Path $env:RUNNER_TEMP 'host-state'
           Copy-Item target/release/ssr-setup.exe (Join-Path $kit 'ssr-setup.exe') -Force
+          $since = Get-Date
+          $offset = (Get-Item "$env:windir\INF\setupapi.dev.log").Length
+          function Show-Evidence([string] $Label) {
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/setup-reboot-evidence.ps1 -Since $since.ToString('o') -LogOffset $offset -Out (Join-Path $env:RUNNER_TEMP 'setup-evidence') -Label $Label
+          }
           function Invoke-Setup([string[]] $Arguments) {
             $lines = & target/release/ssr-live.exe host setup @Arguments --package-dir $kit --state-dir $state
             $text = $lines -join "`n"
             if ($LASTEXITCODE -ne 0) { throw "ssr-live host setup $($Arguments -join ' ') exited ${LASTEXITCODE}: $text" }
             $result = $text | ConvertFrom-Json
             Write-Host "setup $($Arguments -join ' '): $($result.message)"
-            if (-not $result.ok) { throw "setup $($Arguments -join ' ') failed: $text" }
-            if ($result.reboot_required) { throw "setup $($Arguments -join ' ') asked for a reboot" }
+            if (-not $result.ok) { Show-Evidence $Arguments[0]; throw "setup $($Arguments -join ' ') failed: $text" }
+            if ($result.reboot_required) { Show-Evidence $Arguments[0]; throw "setup $($Arguments -join ' ') asked for a reboot" }
           }
           function Assert-Host([int] $Mask, [string] $Driver, [string] $Policy, [string] $Label) {
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/endpoints.ps1 | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP "endpoints-$Label.json")
@@ -730,6 +743,7 @@ jobs:
             ${{ runner.temp }}/endpoints*.json
             ${{ runner.temp }}/exclusive-policy-*.json
             ${{ runner.temp }}/setup-uninstall.json
+            ${{ runner.temp }}/setup-evidence/*
             ${{ runner.temp }}/guard-check.json
             ${{ runner.temp }}/guard-state/*.log
             ${{ runner.temp }}/guard-state/*.json
