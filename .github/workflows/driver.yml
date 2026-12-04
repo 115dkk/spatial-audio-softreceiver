@@ -751,22 +751,26 @@ jobs:
             ${{ runner.temp }}/guard-state/guard-output/*.txt
           if-no-files-found: ignore
 
-      # TEMPORARY, reverted before merge. Two things were seen right after the
-      # device comes back: `repair` asking for a reboot (three runs on master)
-      # and `restart-device` refused with CR_REMOVE_VETOED (this branch's first
-      # run, right after a `repair`). Three arms, each round `restart-device`
-      # then `repair`: `waited` rests 3 s before the round and waits for the
-      # endpoints between the two commands; `bare` rests 3 s and waits for
-      # nothing in between; `back-to-back` rests nowhere. A refused
-      # `restart-device` is counted and the round skipped (the device was not
-      # touched). A reboot request ends everything, because the node then waits
-      # for a reboot and later rounds would not be independent; after it, the
-      # evidence of that round and one more `repair` once the endpoints are
-      # back, to see whether the request stays.
+      # TEMPORARY, reverted before merge. Seen so far on this branch: with 3 s
+      # of rest after a `repair`, 160 rounds of `restart-device` then `repair`
+      # were clean on both images, with and without waiting for the endpoints
+      # in between. With no rest, `restart-device` was refused with
+      # CR_REMOVE_VETOED for about a second after a `repair` (15 of 20 rounds
+      # on windows-2022 in one run, none of 20 on windows-2025), and no PnP
+      # event named who refused. `repair` never asked for a reboot.
+      #
+      # Two arms now. `sequence` repeats what the step above does around the
+      # failing call, checks included: set-formats 3, set-formats 7,
+      # restart-device, repair. `traced` repeats restart-device and repair with
+      # no rest under the driver's KS request trace, to see which processes
+      # open our filters while `restart-device` is refused. A reboot request
+      # ends the first arm: the evidence, the round's KS trace, then (after
+      # 3 s) a `restart-device` and a second `repair`, to see whether a restart
+      # of our own takes the request away.
       - name: (temporary) repair right after restart-device, repeated
         id: repair-loop
         if: ${{ !cancelled() && steps.setup-cycle.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 30
         shell: pwsh
         run: |
           $kit = '${{ steps.install.outputs.kit }}'
@@ -775,6 +779,7 @@ jobs:
           $errors = Join-Path $env:RUNNER_TEMP 'setup-loop-stderr.txt'
           $since = Get-Date
           $offset = (Get-Item $log).Length
+          function Now { (Get-Date).ToUniversalTime().ToString('HH:mm:ss.fff') }
           function Show-Evidence([string] $Label, [int] $Lines = 400) {
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/setup-reboot-evidence.ps1 -Since $since.ToString('o') -LogOffset $offset -Out (Join-Path $env:RUNNER_TEMP 'setup-loop') -Label $Label -PrintLines $Lines | Out-Host
           }
@@ -789,6 +794,19 @@ jobs:
             }
             ($lines -join "`n") | ConvertFrom-Json | Add-Member -NotePropertyName seconds -NotePropertyValue $seconds -PassThru
           }
+          # What the step above does between two commands.
+          function Look([int] $Mask, [switch] $Policy) {
+            try {
+              powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/endpoints.ps1 | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'endpoints-loop.json')
+              & target/release/ssr-live.exe host show --state-dir $state | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP 'host-loop.json')
+              $said = python tools/ci/host_check.py --host (Join-Path $env:RUNNER_TEMP 'host-loop.json') --endpoints (Join-Path $env:RUNNER_TEMP 'endpoints-loop.json') --expect-mask $Mask --expect-driver installed --expect-policy applied --summary (Join-Path $env:RUNNER_TEMP 'host-check-loop.json') 2>&1
+              if ($LASTEXITCODE -ne 0) { Write-Host "  host_check.py exited ${LASTEXITCODE}: $($said -join ' ')" }
+              if ($Policy) {
+                $said = powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/ci/exclusive_policy_check.ps1 -ExpectMask $Mask -Summary (Join-Path $env:RUNNER_TEMP 'exclusive-policy-loop.json') 2>&1
+                if ($LASTEXITCODE -ne 0) { Write-Host "  exclusive_policy_check.ps1 exited ${LASTEXITCODE}: $($said -join ' ')" }
+              }
+            } catch { Write-Host "  look: $($_.Exception.Message)" }
+          }
           function Wait-Endpoints {
             $clock = [Diagnostics.Stopwatch]::StartNew()
             while ($clock.Elapsed.TotalSeconds -lt 30) {
@@ -798,6 +816,36 @@ jobs:
             }
             throw 'the three endpoints did not turn active in 30 s'
           }
+          # Stops a KS trace; printed, its creates come in full and the other
+          # requests as a count for each process and 100 ms.
+          function Stop-Trace([string] $Label, [switch] $Print) {
+            if (-not $Print) { & logman.exe stop "SpatialSoftReceiverKs-$Label" -ets *> $null; return }
+            $out = @(& ./tools/ci/ks-trace.ps1 -Stop -Label $Label 6>&1 | ForEach-Object { "$_" })
+            $events = @($out | Where-Object { $_ -match '^\d\d:\d\d:\d\d\.\d{3} ' })
+            Write-Host "::group::KS requests, $Label ($($events.Count) events)"
+            $last = $null
+            $count = 0
+            foreach ($line in $events) {
+              $who = ($line.Substring(13) -split ' ', 2)[0]
+              if ($line -match ' CREATE ') {
+                if ($count) { Write-Host "$last x$count" }
+                $count = 0
+                $last = $null
+                if ($line.Length -gt 220) { $line = $line.Substring(0, 220) }
+                Write-Host $line
+                continue
+              }
+              $key = "$($line.Substring(0, 10))00 $who requests"
+              if ($key -ne $last) {
+                if ($count) { Write-Host "$last x$count" }
+                $last = $key
+                $count = 0
+              }
+              $count++
+            }
+            if ($count) { Write-Host "$last x$count" }
+            Write-Host '::endgroup::'
+          }
           function Say([string] $Line) {
             Write-Host $Line
             Add-Content -Encoding UTF8 $env:GITHUB_STEP_SUMMARY "- repair loop (${{ matrix.os }}): $Line"
@@ -805,49 +853,84 @@ jobs:
           $install = Try-Setup @('install')
           if (-not $install.ok -or $install.reboot_required) { throw "install: $($install.message)" }
           Write-Host "install: $($install.message); endpoints active after $(Wait-Endpoints) s"
-          $arms = @(
-            @{ name = 'waited'; rounds = 30; rest = 3; wait = $true },
-            @{ name = 'bare'; rounds = 50; rest = 3; wait = $false },
-            @{ name = 'back-to-back'; rounds = 20; rest = 0; wait = $false }
-          )
+
           $hit = $null
-          foreach ($arm in $arms) {
-            if ($hit) { break }
-            $clean = 0
-            $refused = 0
-            foreach ($round in 1..$arm.rounds) {
-              if ($arm.rest) { Start-Sleep -Seconds $arm.rest }
-              $since = Get-Date
-              $offset = (Get-Item $log).Length
-              $restart = Try-Setup @('restart-device')
-              if (-not $restart.ok) {
-                $refused++
-                Write-Host ("{0} {1,2}: restart-device failed after {2} s: {3}" -f $arm.name, $round, $restart.seconds, $restart.message)
-                if ($refused -eq 1) { Show-Evidence "$($arm.name)-restart-refused" 150 }
-                continue
-              }
-              if ($restart.reboot_required) { $hit = "$($arm.name) round ${round}: restart-device asked for a reboot"; break }
-              $waited = if ($arm.wait) { Wait-Endpoints } else { 0 }
-              $repair = Try-Setup @('repair')
-              Write-Host ("{0} {1,2}: restart {2} s, wait {3} s, repair {4} s: {5}" -f $arm.name, $round, $restart.seconds, $waited, $repair.seconds, $repair.message)
-              if (-not $repair.ok) { $hit = "$($arm.name) round ${round}: repair failed"; break }
-              if ($repair.reboot_required) { $hit = "$($arm.name) round ${round}: repair asked for a reboot"; break }
-              $clean++
+          $clean = 0
+          $failed = 0
+          $rounds = 60
+          foreach ($round in 1..$rounds) {
+            ./tools/ci/ks-trace.ps1 -Start -Label sequence *> $null
+            $since = Get-Date
+            $offset = (Get-Item $log).Length
+            $narrow = Try-Setup @('set-formats', '--endpoint-mask', '3')
+            Look 3 -Policy
+            $wide = Try-Setup @('set-formats', '--endpoint-mask', '7')
+            $wideAt = Now
+            Look 7
+            $restartFrom = Now
+            $restart = Try-Setup @('restart-device')
+            $repairFrom = Now
+            $repair = if ($restart.ok) { Try-Setup @('repair') } else { $null }
+            $repairAt = Now
+            $bad = @($narrow, $wide, $restart, $repair | Where-Object { $_ -and -not $_.ok })
+            $reboot = @($narrow, $wide, $restart, $repair | Where-Object { $_ -and $_.reboot_required })
+            Write-Host ("sequence {0,2}: set-formats 7 back at {1}, restart-device from {2} ({3} s), repair from {4} to {5}: {6}" -f $round, $wideAt, $restartFrom, $restart.seconds, $repairFrom, $repairAt, $(if ($repair) { $repair.message } else { $restart.message }))
+            if ($reboot.Count) {
+              $hit = "sequence round ${round}: a reboot was asked for ($(($reboot | ForEach-Object message) -join ' | '))"
+              break
             }
-            Say "RESULT $($arm.name): $clean of $($arm.rounds) rounds clean, restart-device refused in $refused"
+            if ($bad.Count) {
+              $failed++
+              Write-Host "  failed: $(($bad | ForEach-Object message) -join ' | ')"
+              if ($failed -eq 1) { Show-Evidence 'sequence-failed' 150; Stop-Trace sequence -Print } else { Stop-Trace sequence }
+              Start-Sleep -Seconds 3
+              continue
+            }
+            Stop-Trace sequence
+            $clean++
+            Look 7 -Policy
           }
+          Say "RESULT sequence: $clean of $rounds rounds clean, $failed with a failed command"
           if ($hit) {
             Say "RESULT hit: $hit"
             Show-Evidence 'hit'
+            Stop-Trace sequence -Print
+            Start-Sleep -Seconds 3
+            $since = Get-Date
+            $offset = (Get-Item $log).Length
+            $again = Try-Setup @('restart-device')
+            Say "RESULT restart-device 3 s after the hit: ok=$($again.ok) reboot_required=$($again.reboot_required): $($again.message)"
+            Show-Evidence 'after-restart' 100
             try { Write-Host "endpoints active again after $(Wait-Endpoints) s" } catch { Write-Host "after the hit: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 3
             $since = Get-Date
             $offset = (Get-Item $log).Length
             $again = Try-Setup @('repair')
-            Say "RESULT a second repair after the hit: ok=$($again.ok) reboot_required=$($again.reboot_required): $($again.message)"
+            Say "RESULT a second repair after that: ok=$($again.ok) reboot_required=$($again.reboot_required): $($again.message)"
             Show-Evidence 'second' 200
           } else {
             Say 'RESULT hit: none'
           }
+
+          Start-Sleep -Seconds 3
+          ./tools/ci/ks-trace.ps1 -Start -Label traced *> $null
+          $refused = 0
+          foreach ($round in 1..8) {
+            $restartFrom = Now
+            $restart = Try-Setup @('restart-device')
+            if (-not $restart.ok) {
+              $refused++
+              Write-Host ("traced {0}: restart-device from {1} failed after {2} s: {3}" -f $round, $restartFrom, $restart.seconds, $restart.message)
+              continue
+            }
+            $repairFrom = Now
+            $repair = Try-Setup @('repair')
+            Write-Host ("traced {0}: restart-device from {1} ({2} s), repair from {3} to {4}: {5}" -f $round, $restartFrom, $restart.seconds, $repairFrom, (Now), $repair.message)
+            if (-not $repair.ok -or $repair.reboot_required) { break }
+          }
+          Say "RESULT traced: restart-device refused in $refused of 8 rounds"
+          Stop-Trace traced -Print
+
           $lines = & (Join-Path $kit 'ssr-setup.exe') uninstall --result (Join-Path $env:RUNNER_TEMP 'setup-uninstall-loop.json')
           Write-Host "uninstall exit ${LASTEXITCODE}: $($lines -join ' ')"
           exit 0
