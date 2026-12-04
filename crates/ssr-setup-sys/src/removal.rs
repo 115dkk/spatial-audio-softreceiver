@@ -1,7 +1,11 @@
 //! What `uninstall` judges, as `tools/testkit/uninstall.ps1` does: the counts
 //! of what stayed, which of them fail the task, the leftover endpoint entries
 //! of a removed device (never deleted, only reported), and the exit codes of
-//! `sc.exe delete` that mean the service is gone or going.
+//! `sc.exe delete` that mean the service is gone or going. Also how the tasks
+//! ask again for a removal the device refuses.
+
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// The endpoints Windows keeps under HKEY_LOCAL_MACHINE, one subkey each.
 pub const MMDEVICES_RENDER_KEY: &str =
@@ -37,6 +41,28 @@ pub fn endpoint_owned_by<S: AsRef<str>>(owner: &str, instance_ids: &[S]) -> bool
             .and_then(|tail| tail.strip_prefix('\\'))
             .is_some_and(|tail| tail.eq_ignore_ascii_case(id))
     })
+}
+
+/// Makes `attempt` again, every `poll`, while it fails with an error `refused`
+/// accepts and `wait` has not passed; then what the last attempt said. Any
+/// other error ends it at once, and there is always at least one attempt.
+///
+/// For a removal the device refuses: PortCls refuses one while a filter of the
+/// device is open, and the Windows audio services hold our filters open for
+/// about a second after the device starts, while they build the endpoints.
+pub fn ask_while_refused<T, E>(
+    wait: Duration,
+    poll: Duration,
+    refused: impl Fn(&E) -> bool,
+    mut attempt: impl FnMut() -> Result<T, E>,
+) -> Result<T, E> {
+    let deadline = Instant::now() + wait;
+    loop {
+        match attempt() {
+            Err(error) if refused(&error) && Instant::now() < deadline => thread::sleep(poll),
+            answer => return answer,
+        }
+    }
 }
 
 /// What stayed after an uninstall, without what only waits for a reboot.
@@ -105,6 +131,53 @@ mod tests {
             &hex[20..]
         );
         assert_eq!(ENDPOINT_OWNER_VALUE, format!("{set},2"));
+    }
+
+    #[test]
+    fn a_refused_removal_is_asked_again_until_it_is_allowed_or_the_wait_ends() {
+        let long = Duration::from_secs(60);
+        let step = Duration::from_millis(1);
+        let refused = |error: &&str| *error == "refused";
+
+        // Allowed on the third attempt.
+        let mut attempts = 0;
+        let answer = ask_while_refused(long, step, refused, || {
+            attempts += 1;
+            if attempts < 3 {
+                Err("refused")
+            } else {
+                Ok(attempts)
+            }
+        });
+        assert_eq!(answer, Ok(3));
+
+        // Another error is not asked again.
+        let mut attempts = 0;
+        let answer: Result<(), &str> = ask_while_refused(long, step, refused, || {
+            attempts += 1;
+            Err("gone")
+        });
+        assert_eq!((answer, attempts), (Err("gone"), 1));
+
+        // Refused for the whole wait: the refusal is the answer.
+        let mut attempts = 0;
+        let started = Instant::now();
+        let answer: Result<(), &str> =
+            ask_while_refused(Duration::from_millis(30), step, refused, || {
+                attempts += 1;
+                Err("refused")
+            });
+        assert_eq!(answer, Err("refused"));
+        assert!(attempts >= 2, "{attempts}");
+        assert!(started.elapsed() >= Duration::from_millis(30));
+
+        // No wait at all still asks once.
+        let mut attempts = 0;
+        let answer: Result<(), &str> = ask_while_refused(Duration::ZERO, step, refused, || {
+            attempts += 1;
+            Err("refused")
+        });
+        assert_eq!((answer, attempts), (Err("refused"), 1));
     }
 
     #[test]

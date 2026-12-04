@@ -30,7 +30,7 @@ use crate::driver_store::{self, DriverPackage};
 use crate::endpoints::{OurEndpoint, our_endpoints};
 use crate::identities::{self, CURRENT, Package};
 use crate::removal::{
-    ENDPOINT_OWNER_VALUE, MMDEVICES_RENDER_KEY, Remaining, endpoint_owned_by,
+    ENDPOINT_OWNER_VALUE, MMDEVICES_RENDER_KEY, Remaining, ask_while_refused, endpoint_owned_by,
     service_delete_succeeded,
 };
 use crate::win::{self, CertStore, Certificate, Com, DeviceInfoSet, RegKey, WinError};
@@ -43,6 +43,16 @@ const TRUST_STORES: [&str; 2] = ["Root", "TrustedPublisher"];
 /// they apply their policy: more than 10 s on CI runners (`install.ps1`).
 const ENDPOINT_WAIT: Duration = Duration::from_secs(30);
 const ENDPOINT_POLL: Duration = Duration::from_secs(2);
+
+/// How long a removal the device refuses is asked again (CR_REMOVE_VETOED,
+/// veto type PNP_VetoDevice). PortCls refuses a removal while a filter of the
+/// device is open, and for about a second after the device starts the Windows
+/// audio services hold our filters open while they build the endpoints. On CI
+/// runners (December 2026) `restart-device` failed with it right after a
+/// `repair`, and `repair` came back asking for a reboot right after a
+/// `restart-device`; three seconds later neither did.
+const REFUSED_WAIT: Duration = Duration::from_secs(10);
+const REFUSED_POLL: Duration = Duration::from_millis(250);
 
 /// `ERROR_SUCCESS_REBOOT_REQUIRED`, pnputil's exit code for a removal that
 /// finishes at the next boot.
@@ -248,6 +258,10 @@ fn install(inf: &Path, cert: Option<&Path>) -> Result<TaskResult, Failure> {
 /// Reinstalls the driver on the current device node (trusting the
 /// certificate first, as `install` does) and applies the exclusive policy;
 /// without a node, installs.
+///
+/// Windows restarts the device to finish the update and asks for a reboot
+/// when the device refuses that removal (see [`REFUSED_WAIT`]). The driver is
+/// installed by then, so a restart of our own finishes the update.
 fn repair(inf: &Path, cert: Option<&Path>) -> Result<TaskResult, Failure> {
     let Some(node) = devnodes(false)?.into_iter().next() else {
         return install(inf, cert);
@@ -255,8 +269,12 @@ fn repair(inf: &Path, cert: Option<&Path>) -> Result<TaskResult, Failure> {
     if let Some(cert) = cert {
         trust_certificate(cert)?;
     }
-    let reboot_required = win::update_driver(CURRENT.hardware_id, inf)?;
+    let mut reboot_required = win::update_driver(CURRENT.hardware_id, inf)?;
     let mut message = format!("repaired {}", node.instance_id);
+    if reboot_required && restart_clears_reboot(&node)? {
+        reboot_required = false;
+        message.push_str("; restarted it to finish the update");
+    }
     if reboot_required {
         message.push_str("; the exclusive policy waits for the reboot");
     } else {
@@ -447,13 +465,40 @@ fn restart_device() -> Result<TaskResult, Failure> {
 }
 
 /// Disables and enables the device node; true when Windows needs a reboot to
-/// finish.
+/// finish. A device that refuses to be disabled is asked again for
+/// [`REFUSED_WAIT`].
 fn restart(node: &DevNode) -> Result<bool, Failure> {
-    let disable_pending = win::disable_devnode(node.devinst)?;
+    let disable_pending = disable_when_allowed(node)?;
+    enable_disabled(node, disable_pending)
+}
+
+fn disable_when_allowed(node: &DevNode) -> Result<bool, WinError> {
+    ask_while_refused(
+        REFUSED_WAIT,
+        REFUSED_POLL,
+        WinError::is_refused_removal,
+        || win::disable_devnode(node.devinst),
+    )
+}
+
+fn enable_disabled(node: &DevNode, disable_pending: bool) -> Result<bool, Failure> {
     let enable_pending = win::enable_devnode(node.devinst).map_err(|error| {
         Failure::from(error).context(format!("{} stays disabled", node.instance_id))
     })?;
     Ok(disable_pending || enable_pending)
+}
+
+/// After an update Windows wants a reboot for: restarts the device; true
+/// when Windows no longer wants the reboot for the node (its own flag,
+/// DN_NEED_RESTART, is gone). A device that refuses for all of
+/// [`REFUSED_WAIT`] stays as Windows left it, waiting for the reboot.
+fn restart_clears_reboot(node: &DevNode) -> Result<bool, Failure> {
+    let disable_pending = match disable_when_allowed(node) {
+        Err(error) if error.is_refused_removal() => return Ok(false),
+        answer => answer?,
+    };
+    let pending = enable_disabled(node, disable_pending)?;
+    Ok(!pending && !win::devnode_needs_restart(node.devinst))
 }
 
 // ---------------------------------------------------------------- uninstall

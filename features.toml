@@ -995,6 +995,7 @@ tests = [
   "ssr-setup-sys::only_the_passthrough_endpoint_allows_exclusive_mode",
   "ssr-setup-sys::endpoint_entries_are_matched_by_their_saved_owner",
   "ssr-setup-sys::remaining_counts_print_like_the_script_and_service_keys_do_not_fail",
+  "ssr-setup-sys::a_refused_removal_is_asked_again_until_it_is_allowed_or_the_wait_ends",
   "ssr-setup::every_subcommand_parses_to_its_task_line",
   "ssr-setup::subcommands_are_the_contracts_task_names",
 ]
