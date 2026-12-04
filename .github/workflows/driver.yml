@@ -687,7 +687,7 @@ jobs:
       # PortCls refuses a removal while a filter of the device is open and the
       # audio services had ours open, building the endpoints of a device that
       # had started 0.4 s earlier. ssr-setup now asks again for 10 s.
-      # tools/ci/hold-filter.ps1 holds a filter open the same way: for 4 s both
+      # tools/ci/hold-filter.ps1 holds a filter open the same way: for 6 s both
       # commands must wait and succeed; for longer than the wait,
       # restart-device must fail with the refusal and repair must ask for the
       # reboot, which a restart-device takes away once the filter is free.
@@ -762,6 +762,9 @@ jobs:
             $clock = [Diagnostics.Stopwatch]::StartNew()
             while (-not (Test-Path $ready)) {
               if ($holder.HasExited -or $clock.Elapsed.TotalSeconds -gt 30) {
+                # Not left behind to open the filter later.
+                Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue
+                $holder.WaitForExit()
                 throw "hold-filter.ps1 did not open a filter: $(Get-Content -Raw -ErrorAction SilentlyContinue $out) $(Get-Content -Raw -ErrorAction SilentlyContinue $err)"
               }
               Start-Sleep -Milliseconds 100
@@ -771,17 +774,19 @@ jobs:
           }
           function Fail-Held([string] $Label, [string] $What) { Show-Evidence $Label; throw $What }
 
-          $holder = Hold-Filter 4
+          # A command starts within a fraction of a second of the filter being
+          # open, so one that came back in under 3 s of the 6 s did not wait.
+          $holder = Hold-Filter 6
           $held = Read-Setup @('restart-device')
           $holder.WaitForExit()
-          if ($held.code -ne 0 -or -not $held.result.ok -or $held.result.reboot_required -or $held.seconds -lt 2) {
-            Fail-Held 'held-restart' 'restart-device did not wait for a filter held open for 4 s and then succeed'
+          if ($held.code -ne 0 -or -not $held.result.ok -or $held.result.reboot_required -or $held.seconds -lt 3) {
+            Fail-Held 'held-restart' 'restart-device did not wait for a filter held open for 6 s and then succeed'
           }
-          $holder = Hold-Filter 4
+          $holder = Hold-Filter 6
           $held = Read-Setup @('repair')
           $holder.WaitForExit()
-          if ($held.code -ne 0 -or -not $held.result.ok -or $held.result.reboot_required -or $held.said -notmatch 'restarted it to finish the update') {
-            Fail-Held 'held-repair' 'repair did not finish its update with a restart once a filter held open for 4 s was free'
+          if ($held.code -ne 0 -or -not $held.result.ok -or $held.result.reboot_required -or $held.seconds -lt 3 -or $held.said -notmatch 'restarted it to finish the update') {
+            Fail-Held 'held-repair' 'repair did not finish its update with a restart once a filter held open for 6 s was free'
           }
           Assert-Host 7 'installed' 'applied' 'held-repair'
           Assert-Policy 7 'held-repair'

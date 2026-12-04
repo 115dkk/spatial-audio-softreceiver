@@ -6,7 +6,7 @@
 # second after the device starts (ADR 0032, 2026-12-04). The driver job uses it
 # to see that ssr-setup asks again. CI only.
 #
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/ci/hold-filter.ps1 -Seconds 4 -Ready <file>
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/ci/hold-filter.ps1 -Seconds 6 -Ready <file>
 #
 # -Ready is written once the filter is open. -Find prints the filter's path
 # and opens nothing.
@@ -27,29 +27,30 @@ if (-not $InstanceId) {
     $InstanceId = $node.InstanceId
 }
 
-# The device's audio filters are device interfaces of KSCATEGORY_AUDIO. The
-# class key has one subkey per device, `##?#<device path>#{category}`, and
-# under it one per filter, `#<reference string>`; the filter's path is
-# `\\?\<device path>#{category}\<reference string>`. The key names hold `?`, a
-# wildcard to the registry provider: literal paths.
-$category = '{6994ad04-93ef-11d0-a3cc-00a0c9223196}'
-$link = $null
-foreach ($interface in Get-ChildItem -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\DeviceClasses\$category") {
-    if ([string](Get-ItemProperty -LiteralPath $interface.PSPath).DeviceInstance -ine $InstanceId) { continue }
-    if (-not $interface.PSChildName.StartsWith('##?#')) { continue }
-    $reference = @(Get-ChildItem -LiteralPath $interface.PSPath | Where-Object { $_.PSChildName.Length -gt 1 -and $_.PSChildName.StartsWith('#') })[0]
-    if (-not $reference) { continue }
-    $link = '\\?\' + $interface.PSChildName.Substring(4) + '\' + $reference.PSChildName.Substring(1)
-    break
-}
-if (-not $link) { throw "$InstanceId has no audio filter interface" }
-if ($Find) { Write-Host $link; exit 0 }
-
 Add-Type -Namespace SsrHold -Name Native -MemberDefinition @'
+[DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+public static extern uint CM_Get_Device_Interface_List_SizeW(out uint length, ref Guid category, string deviceId, uint flags);
+[DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)]
+public static extern uint CM_Get_Device_Interface_ListW(ref Guid category, string deviceId, char[] buffer, uint length, uint flags);
 [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
 public static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(
     string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
 '@
+
+# The device's audio filters are its device interfaces of KSCATEGORY_AUDIO;
+# CM_Get_Device_Interface_List gives the paths of the present ones (flags 0)
+# as strings that each end with a NUL.
+$category = [Guid]'6994ad04-93ef-11d0-a3cc-00a0c9223196'
+[uint32] $length = 0
+$status = [SsrHold.Native]::CM_Get_Device_Interface_List_SizeW([ref] $length, [ref] $category, $InstanceId, 0)
+if ($status -ne 0) { throw "CM_Get_Device_Interface_List_SizeW($InstanceId): CONFIGRET 0x$('{0:x}' -f $status)" }
+$buffer = New-Object char[] ([int] $length)
+$status = [SsrHold.Native]::CM_Get_Device_Interface_ListW([ref] $category, $InstanceId, $buffer, $length, 0)
+if ($status -ne 0) { throw "CM_Get_Device_Interface_ListW($InstanceId): CONFIGRET 0x$('{0:x}' -f $status)" }
+$link = @((New-Object string (,$buffer)).Split([char] 0) | Where-Object { $_ })[0]
+if (-not $link) { throw "$InstanceId has no audio filter interface" }
+if ($Find) { Write-Host $link; exit 0 }
+
 # GENERIC_READ | GENERIC_WRITE, shared, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL |
 # FILE_FLAG_OVERLAPPED: how KS clients open a filter.
 $handle = [SsrHold.Native]::CreateFileW($link, [uint32]3221225472, 3, [IntPtr]::Zero, 3, [uint32]1073741952, [IntPtr]::Zero)

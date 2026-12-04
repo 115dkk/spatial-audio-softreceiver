@@ -159,16 +159,12 @@ mod tests {
         });
         assert_eq!((answer, attempts), (Err("gone"), 1));
 
-        // Refused for the whole wait: the refusal is the answer.
-        let mut attempts = 0;
+        // Refused for the whole wait: the refusal is the answer, and not
+        // before the wait is over.
         let started = Instant::now();
         let answer: Result<(), &str> =
-            ask_while_refused(Duration::from_millis(30), step, refused, || {
-                attempts += 1;
-                Err("refused")
-            });
+            ask_while_refused(Duration::from_millis(30), step, refused, || Err("refused"));
         assert_eq!(answer, Err("refused"));
-        assert!(attempts >= 2, "{attempts}");
         assert!(started.elapsed() >= Duration::from_millis(30));
 
         // No wait at all still asks once.

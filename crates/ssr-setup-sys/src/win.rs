@@ -434,11 +434,10 @@ pub(crate) fn devnode_problem(devinst: u32) -> Option<u32> {
         .map(|(_, problem)| problem.0)
 }
 
-/// Whether Windows still wants a reboot for the node (DN_NEED_RESTART). A
-/// node that is not present counts as waiting: nothing shows the reboot is
-/// no longer needed.
-pub(crate) fn devnode_needs_restart(devinst: u32) -> bool {
-    devnode_status(devinst).is_none_or(|(status, _)| status.0 & DN_NEED_RESTART.0 != 0)
+/// Whether Windows wants a reboot for the node (DN_NEED_RESTART); `None`
+/// when the node is not present.
+pub(crate) fn devnode_needs_restart(devinst: u32) -> Option<bool> {
+    devnode_status(devinst).map(|(status, _)| status.0 & DN_NEED_RESTART.0 != 0)
 }
 
 /// `CM_Disable_DevNode(CM_DISABLE_UI_NOT_OK)`; true when Windows needs a

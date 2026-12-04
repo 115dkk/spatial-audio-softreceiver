@@ -40,7 +40,9 @@ Show "Device installation log since the mark ($Label)" {
     $path = Join-Path $env:windir 'INF\setupapi.dev.log'
     $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
     try {
-        $start = [Math]::Min([Math]::Max($LogOffset, 0), $stream.Length)
+        # A log shorter than the mark is a new file: all of it.
+        $start = [Math]::Max($LogOffset, 0)
+        if ($start -gt $stream.Length) { $start = 0 }
         $null = $stream.Seek($start, [IO.SeekOrigin]::Begin)
         $bytes = New-Object byte[] ($stream.Length - $start)
         $read = 0

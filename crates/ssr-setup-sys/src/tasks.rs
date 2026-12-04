@@ -263,7 +263,8 @@ fn install(inf: &Path, cert: Option<&Path>) -> Result<TaskResult, Failure> {
 /// when the device refuses that removal (see [`REFUSED_WAIT`]). The driver is
 /// installed by then, so a restart of our own finishes the update.
 fn repair(inf: &Path, cert: Option<&Path>) -> Result<TaskResult, Failure> {
-    let Some(node) = devnodes(false)?.into_iter().next() else {
+    let nodes = devnodes(false)?;
+    let Some(node) = nodes.first() else {
         return install(inf, cert);
     };
     if let Some(cert) = cert {
@@ -271,14 +272,14 @@ fn repair(inf: &Path, cert: Option<&Path>) -> Result<TaskResult, Failure> {
     }
     let mut reboot_required = win::update_driver(CURRENT.hardware_id, inf)?;
     let mut message = format!("repaired {}", node.instance_id);
-    if reboot_required && restart_clears_reboot(&node)? {
+    if reboot_required && restarts_clear_reboot(&nodes)? {
         reboot_required = false;
         message.push_str("; restarted it to finish the update");
     }
     if reboot_required {
         message.push_str("; the exclusive policy waits for the reboot");
     } else {
-        let applied = apply_policy_to_installed(&node)?;
+        let applied = apply_policy_to_installed(node)?;
         message.push_str(&format!(
             "; exclusive policy on endpoints {}",
             endpoint_list(&applied)
@@ -488,17 +489,31 @@ fn enable_disabled(node: &DevNode, disable_pending: bool) -> Result<bool, Failur
     Ok(disable_pending || enable_pending)
 }
 
-/// After an update Windows wants a reboot for: restarts the device; true
-/// when Windows no longer wants the reboot for the node (its own flag,
-/// DN_NEED_RESTART, is gone). A device that refuses for all of
-/// [`REFUSED_WAIT`] stays as Windows left it, waiting for the reboot.
-fn restart_clears_reboot(node: &DevNode) -> Result<bool, Failure> {
-    let disable_pending = match disable_when_allowed(node) {
-        Err(error) if error.is_refused_removal() => return Ok(false),
-        answer => answer?,
-    };
-    let pending = enable_disabled(node, disable_pending)?;
-    Ok(!pending && !win::devnode_needs_restart(node.devinst))
+/// After an update Windows wants a reboot for. The update covers every
+/// device with our hardware id, and Windows marks each node it could not
+/// restart (DN_NEED_RESTART). Restarts those; true when there was one and none
+/// is marked any more. A reboot wanted for another reason marks no node and
+/// stays wanted, and a device that refuses for all of [`REFUSED_WAIT`] stays
+/// as Windows left it, waiting for the reboot.
+fn restarts_clear_reboot(nodes: &[DevNode]) -> Result<bool, Failure> {
+    let waiting: Vec<&DevNode> = nodes
+        .iter()
+        .filter(|node| win::devnode_needs_restart(node.devinst) == Some(true))
+        .collect();
+    if waiting.is_empty() {
+        return Ok(false);
+    }
+    for node in waiting {
+        let disable_pending = match disable_when_allowed(node) {
+            Err(error) if error.is_refused_removal() => return Ok(false),
+            answer => answer?,
+        };
+        let pending = enable_disabled(node, disable_pending)?;
+        if pending || win::devnode_needs_restart(node.devinst) != Some(false) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 // ---------------------------------------------------------------- uninstall
