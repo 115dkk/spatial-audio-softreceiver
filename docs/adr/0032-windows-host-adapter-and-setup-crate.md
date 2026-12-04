@@ -29,3 +29,12 @@ ADR 0013의 감독자는 OS를 `Host` 포트로만 부릅니다(M4 첫 조각, P
 - **독점 정책은 드라이버 상태의 일부입니다.** 재부팅이 필요한 설치에서는 엔드포인트가 아직 없어 ADR 0028의 독점 정책을 쓸 수 없습니다. 그래서 호스트가 우리 엔드포인트의 속성 저장소에서 정책 값을 읽어 `DriverState::Installed`에 `PolicyState`(적용됨, 빠짐, 모름)로 싣고, 감독자는 드라이버가 멀쩡해도 정책이 빠졌으면 드라이버 단계에서 복구를 시킵니다. 복구와 `set-formats`는 엔드포인트가 살아날 때까지(최대 30초) 기다린 뒤 정책을 씁니다. 읽을 수 없으면(엔드포인트가 아직 없거나 읽기 실패) 모름으로 두고 막지 않습니다.
 - `ssr-setup`은 `ssr-sys`를 링크하지 않습니다. 둘이 함께 쓰는 순수한 것(KS 참조 경로 해석, 작업 계약, 독점 정책 값)은 `ssr-abi`에 있습니다.
 - Windows에서 확인하지 못한 것: `IPolicyConfig`의 배치, UAC 승격 실행, 표준 사용자의 정책 키 읽기, `DIF_REMOVE` 뒤의 재부팅 플래그, MMDevices 잔여 항목, `sc.exe`와 pnputil의 종료 코드. 다음 조각의 CI 변경(드라이버 시험 단계에서 `ssr-setup`으로 설치)과 시험서명 PC에서 확인합니다.
+
+## 장치가 거부한 제거 (2026-12-04)
+
+- **현상.** 드라이버 잡에서 `repair`가 재부팅을 요구해 실패한 일이 windows-2022에서 세 번 있었습니다. 러너에서 같은 명령을 되풀이해 보니 `repair` 직후의 `restart-device`가 `CM_Disable_DevNode`의 `CR_REMOVE_VETOED`(0x17)로 실패하는 일도 있었습니다.
+- **원인.** 장치가 시작한 뒤 1초쯤은 Windows의 오디오 서비스(AudioEndpointBuilder, Audiosrv)가 엔드포인트를 만드느라 우리 필터를 열어 둡니다. PortCls는 필터가 열려 있는 동안 제거 질의를 거부합니다. `UpdateDriverForPlugAndPlayDevices`는 갱신을 끝내려고 장치를 제거했다가 다시 시작하는데, 이 제거를 장치가 거부하면 드라이버 설치는 마친 채 재부팅을 요구합니다. 재부팅 요구가 나온 실행의 `setupapi.dev.log`에는 `Query-removal during install of 'ROOT\MEDIA\0000' was vetoed by 'ROOT\MEDIA\0000' (veto type 6: PNP_VetoDevice)`가 있었고, 같은 때의 KS 요청 추적을 보면 장치가 시작한 지 0.4초 뒤까지 두 서비스가 필터를 열고 요청을 보내고 있었습니다.
+- **결정.** `ssr-setup`은 장치가 거부한 제거를 250 ms마다 10초까지 다시 시도합니다(`restart-device`, `set-formats`, `repair`). `repair`는 Windows가 재부팅을 요구하면 Windows가 `DN_NEED_RESTART`로 표시한 노드를 직접 다시 시작해 갱신을 끝내고, 표시가 모두 없어졌을 때만 재부팅이 필요 없다고 답합니다. 표시한 노드가 없으면 다른 이유의 재부팅이므로 그대로 요구합니다. 10초 동안 계속 거부하면 전과 같이 `restart-device`는 실패하고 `repair`는 재부팅을 요구합니다.
+- **시험.** 드라이버 잡이 `tools/ci/hold-filter.ps1`로 필터 하나를 열어 둔 채 두 명령을 부릅니다. 6초 동안 열어 두면 두 명령이 기다렸다가 성공해야 하고, 기다리는 시간보다 오래 열어 두면 전과 같은 결과가 나와야 합니다. 다시 시도하는 부분만 떼어 낸 함수는 모든 OS에서 단위 시험합니다.
+- **고치지 않은 것.** `uninstall`의 장치 제거(`DIF_REMOVE`)도 같은 때에 거부당해 재부팅을 기다린다고 답한 일이 러너에서 한 번 있었습니다. 이번 변경에는 넣지 않았습니다.
+- unsafe 토큰 수는 그대로입니다. `CM_Get_DevNode_Status`를 부르는 블록 하나를 문제 번호와 재부팅 표시가 함께 사용합니다.

@@ -26,13 +26,14 @@ use windows::{
                 CM_Enable_DevNode, CM_GETIDLIST_FILTER_ENUMERATOR, CM_Get_DevNode_PropertyW,
                 CM_Get_DevNode_Status, CM_Get_Device_ID_List_SizeW, CM_Get_Device_ID_ListW,
                 CM_LOCATE_DEVNODE_PHANTOM, CM_Locate_DevNodeW, CM_PROB, CONFIGRET, CR_BUFFER_SMALL,
-                CR_NEED_RESTART, CR_SUCCESS, DI_FUNCTION, DI_NEEDREBOOT, DI_NEEDRESTART,
-                DICD_GENERATE_ID, DN_HAS_PROBLEM, HDEVINFO, INSTALLFLAG_FORCE, SP_COPY_STYLE,
-                SP_DEVINFO_DATA, SP_DEVINSTALL_PARAMS_W, SPDRP_HARDWAREID, SPOST_PATH,
-                SetupCopyOEMInfW, SetupDiCallClassInstaller, SetupDiCreateDeviceInfoList,
-                SetupDiCreateDeviceInfoW, SetupDiDestroyDeviceInfoList,
-                SetupDiGetDeviceInstallParamsW, SetupDiGetINFClassW, SetupDiOpenDeviceInfoW,
-                SetupDiSetDeviceRegistryPropertyW, UpdateDriverForPlugAndPlayDevicesW,
+                CR_NEED_RESTART, CR_REMOVE_VETOED, CR_SUCCESS, DI_FUNCTION, DI_NEEDREBOOT,
+                DI_NEEDRESTART, DICD_GENERATE_ID, DN_HAS_PROBLEM, DN_NEED_RESTART, HDEVINFO,
+                INSTALLFLAG_FORCE, SP_COPY_STYLE, SP_DEVINFO_DATA, SP_DEVINSTALL_PARAMS_W,
+                SPDRP_HARDWAREID, SPOST_PATH, SetupCopyOEMInfW, SetupDiCallClassInstaller,
+                SetupDiCreateDeviceInfoList, SetupDiCreateDeviceInfoW,
+                SetupDiDestroyDeviceInfoList, SetupDiGetDeviceInstallParamsW, SetupDiGetINFClassW,
+                SetupDiOpenDeviceInfoW, SetupDiSetDeviceRegistryPropertyW,
+                UpdateDriverForPlugAndPlayDevicesW,
             },
             Properties::{DEVPKEY_Device_HardwareIds, DEVPROP_TYPE_STRING_LIST, DEVPROPTYPE},
         },
@@ -105,7 +106,16 @@ impl WinError {
             detail: format!("CONFIGRET {:#x}", status.0),
         }
     }
+
+    /// Whether this is the device refusing to be disabled
+    /// (`CM_Disable_DevNode` with CR_REMOVE_VETOED): PortCls refuses a
+    /// removal while one of the device's filters is open.
+    pub(crate) fn is_refused_removal(&self) -> bool {
+        self.api == DISABLE_DEVNODE && i64::from(self.code) == i64::from(CR_REMOVE_VETOED.0)
+    }
 }
+
+const DISABLE_DEVNODE: &str = "CM_Disable_DevNode";
 
 /// NUL-terminated UTF-16 for the W functions.
 pub(crate) fn wide(text: impl AsRef<OsStr>) -> Vec<u16> {
@@ -406,14 +416,28 @@ pub(crate) fn hardware_ids(devinst: u32) -> Vec<String> {
     Vec::new()
 }
 
-/// `CM_Get_DevNode_Status`: the node's problem number when it has one
-/// (DN_HAS_PROBLEM), `None` when it has none or is not present.
-pub(crate) fn devnode_problem(devinst: u32) -> Option<u32> {
+/// `CM_Get_DevNode_Status`: the node's status flags and problem number,
+/// `None` when the node is not present.
+fn devnode_status(devinst: u32) -> Option<(CM_DEVNODE_STATUS_FLAGS, CM_PROB)> {
     let mut status = CM_DEVNODE_STATUS_FLAGS::default();
     let mut problem = CM_PROB::default();
     // SAFETY: both outputs are live and writable for the call.
     let result = unsafe { CM_Get_DevNode_Status(&mut status, &mut problem, devinst, 0) };
-    (result == CR_SUCCESS && status.0 & DN_HAS_PROBLEM.0 != 0).then_some(problem.0)
+    (result == CR_SUCCESS).then_some((status, problem))
+}
+
+/// The node's problem number when it has one (DN_HAS_PROBLEM), `None` when it
+/// has none or is not present.
+pub(crate) fn devnode_problem(devinst: u32) -> Option<u32> {
+    devnode_status(devinst)
+        .filter(|(status, _)| status.0 & DN_HAS_PROBLEM.0 != 0)
+        .map(|(_, problem)| problem.0)
+}
+
+/// Whether Windows wants a reboot for the node (DN_NEED_RESTART); `None`
+/// when the node is not present.
+pub(crate) fn devnode_needs_restart(devinst: u32) -> Option<bool> {
+    devnode_status(devinst).map(|(status, _)| status.0 & DN_NEED_RESTART.0 != 0)
 }
 
 /// `CM_Disable_DevNode(CM_DISABLE_UI_NOT_OK)`; true when Windows needs a
@@ -421,7 +445,7 @@ pub(crate) fn devnode_problem(devinst: u32) -> Option<u32> {
 pub(crate) fn disable_devnode(devinst: u32) -> Result<bool, WinError> {
     // SAFETY: plain values; an unknown devinst is reported as a CONFIGRET.
     let status = unsafe { CM_Disable_DevNode(devinst, CM_DISABLE_UI_NOT_OK) };
-    restart_needed("CM_Disable_DevNode", status)
+    restart_needed(DISABLE_DEVNODE, status)
 }
 
 /// `CM_Enable_DevNode`; true when Windows needs a restart to finish.

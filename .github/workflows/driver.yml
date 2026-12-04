@@ -674,7 +674,24 @@ jobs:
       # adapter reads the driver state after each. The kit's uninstall.ps1
       # below then finds nothing left, which is the proof that ssr-setup's
       # uninstall is complete.
-      - name: ssr-setup through the host adapter (uninstall, install, set-formats, restart, repair, uninstall)
+      #
+      # A command that fails or asks for a reboot prints and keeps what Windows
+      # recorded about the device since this step began
+      # (tools/ci/setup-reboot-evidence.ps1: the device installation log, the
+      # PnP events, the node's state). The mark is taken once, here, so that
+      # nothing new runs between two commands.
+      #
+      # Then the refused removal (ADR 0032, 2026-12-04). `repair` asked for a
+      # reboot in three runs on windows-2022, right after `restart-device`:
+      # Windows could not remove the device to finish the update, because
+      # PortCls refuses a removal while a filter of the device is open and the
+      # audio services had ours open, building the endpoints of a device that
+      # had started 0.4 s earlier. ssr-setup now asks again for 10 s.
+      # tools/ci/hold-filter.ps1 holds a filter open the same way: for 6 s both
+      # commands must wait and succeed; for longer than the wait,
+      # restart-device must fail with the refusal and repair must ask for the
+      # reboot, which a restart-device takes away once the filter is free.
+      - name: ssr-setup through the host adapter (uninstall, install, set-formats, restart, repair, a refused removal, uninstall)
         id: setup-cycle
         if: ${{ !cancelled() && steps.host-build.outcome == 'success' && steps.install.outputs.kit != '' }}
         timeout-minutes: 15
@@ -683,14 +700,20 @@ jobs:
           $kit = '${{ steps.install.outputs.kit }}'
           $state = Join-Path $env:RUNNER_TEMP 'host-state'
           Copy-Item target/release/ssr-setup.exe (Join-Path $kit 'ssr-setup.exe') -Force
+          $since = Get-Date
+          $offset = (Get-Item "$env:windir\INF\setupapi.dev.log").Length
+          function Show-Evidence([string] $Label) {
+            powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/setup-reboot-evidence.ps1 -Since $since.ToString('o') -LogOffset $offset -Out (Join-Path $env:RUNNER_TEMP 'setup-evidence') -Label $Label
+          }
           function Invoke-Setup([string[]] $Arguments) {
             $lines = & target/release/ssr-live.exe host setup @Arguments --package-dir $kit --state-dir $state
+            $code = $LASTEXITCODE
             $text = $lines -join "`n"
-            if ($LASTEXITCODE -ne 0) { throw "ssr-live host setup $($Arguments -join ' ') exited ${LASTEXITCODE}: $text" }
+            if ($code -ne 0) { Show-Evidence $Arguments[0]; throw "ssr-live host setup $($Arguments -join ' ') exited ${code}: $text" }
             $result = $text | ConvertFrom-Json
             Write-Host "setup $($Arguments -join ' '): $($result.message)"
-            if (-not $result.ok) { throw "setup $($Arguments -join ' ') failed: $text" }
-            if ($result.reboot_required) { throw "setup $($Arguments -join ' ') asked for a reboot" }
+            if (-not $result.ok) { Show-Evidence $Arguments[0]; throw "setup $($Arguments -join ' ') failed: $text" }
+            if ($result.reboot_required) { Show-Evidence $Arguments[0]; throw "setup $($Arguments -join ' ') asked for a reboot" }
           }
           function Assert-Host([int] $Mask, [string] $Driver, [string] $Policy, [string] $Label) {
             powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/endpoints.ps1 | Set-Content -Encoding UTF8 (Join-Path $env:RUNNER_TEMP "endpoints-$Label.json")
@@ -717,6 +740,75 @@ jobs:
           Invoke-Setup @('repair')
           Assert-Host 7 'installed' 'applied' 'after-repair'
           Assert-Policy 7 'after-repair'
+
+          $stderr = Join-Path $env:RUNNER_TEMP 'setup-stderr.txt'
+          function Read-Setup([string[]] $Arguments) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $lines = & target/release/ssr-live.exe host setup @Arguments --package-dir $kit --state-dir $state 2>$stderr
+            $code = $LASTEXITCODE
+            $result = if ($code -eq 0) { ($lines -join "`n") | ConvertFrom-Json } else { $null }
+            $said = if ($result) { $result.message } else { "$(Get-Content -Raw -ErrorAction SilentlyContinue $stderr)".Trim() }
+            Write-Host ("setup {0}: exit {1} after {2:n1} s: {3}" -f ($Arguments -join ' '), $code, $clock.Elapsed.TotalSeconds, $said)
+            [pscustomobject]@{ code = $code; result = $result; said = $said; seconds = $clock.Elapsed.TotalSeconds }
+          }
+          function Hold-Filter([double] $Seconds) {
+            # Past the audio services' own second with the filters.
+            Start-Sleep -Seconds 3
+            $ready = Join-Path $env:RUNNER_TEMP 'hold-filter.ready'
+            $out = Join-Path $env:RUNNER_TEMP 'hold-filter.out.txt'
+            $err = Join-Path $env:RUNNER_TEMP 'hold-filter.err.txt'
+            Remove-Item $ready -ErrorAction SilentlyContinue
+            $holder = Start-Process powershell.exe -PassThru -RedirectStandardOutput $out -RedirectStandardError $err -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'tools/ci/hold-filter.ps1', '-Seconds', $Seconds, '-Ready', $ready
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while (-not (Test-Path $ready)) {
+              if ($holder.HasExited -or $clock.Elapsed.TotalSeconds -gt 30) {
+                # Not left behind to open the filter later.
+                Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue
+                $holder.WaitForExit()
+                throw "hold-filter.ps1 did not open a filter: $(Get-Content -Raw -ErrorAction SilentlyContinue $out) $(Get-Content -Raw -ErrorAction SilentlyContinue $err)"
+              }
+              Start-Sleep -Milliseconds 100
+            }
+            Write-Host "a filter is held open for $Seconds s: $("$(Get-Content -Raw $ready)".Trim())"
+            $holder
+          }
+          function Fail-Held([string] $Label, [string] $What) { Show-Evidence $Label; throw $What }
+
+          # A command starts within a fraction of a second of the filter being
+          # open, so one that came back in under 3 s of the 6 s did not wait.
+          $holder = Hold-Filter 6
+          $held = Read-Setup @('restart-device')
+          $holder.WaitForExit()
+          if ($held.code -ne 0 -or -not $held.result.ok -or $held.result.reboot_required -or $held.seconds -lt 3) {
+            Fail-Held 'held-restart' 'restart-device did not wait for a filter held open for 6 s and then succeed'
+          }
+          $holder = Hold-Filter 6
+          $held = Read-Setup @('repair')
+          $holder.WaitForExit()
+          if ($held.code -ne 0 -or -not $held.result.ok -or $held.result.reboot_required -or $held.seconds -lt 3 -or $held.said -notmatch 'restarted it to finish the update') {
+            Fail-Held 'held-repair' 'repair did not finish its update with a restart once a filter held open for 6 s was free'
+          }
+          Assert-Host 7 'installed' 'applied' 'held-repair'
+          Assert-Policy 7 'held-repair'
+
+          $holder = Hold-Filter 120
+          try {
+            $held = Read-Setup @('restart-device')
+            if ($held.code -eq 0 -or $held.said -notmatch 'CM_Disable_DevNode: CONFIGRET 0x17' -or $held.seconds -lt 9) {
+              Fail-Held 'refused-restart' 'restart-device did not fail with the refusal after its wait while a filter stayed open'
+            }
+            $held = Read-Setup @('repair')
+            if ($held.code -ne 0 -or -not $held.result.ok -or -not $held.result.reboot_required -or $held.seconds -lt 9) {
+              Fail-Held 'refused-repair' 'repair did not ask for the reboot after its wait while a filter stayed open'
+            }
+          } finally {
+            Stop-Process -Id $holder.Id -Force -ErrorAction SilentlyContinue
+            $holder.WaitForExit()
+          }
+          Invoke-Setup @('restart-device')
+          Invoke-Setup @('repair')
+          Assert-Host 7 'installed' 'applied' 'after-refused'
+          Assert-Policy 7 'after-refused'
           $lines = & (Join-Path $kit 'ssr-setup.exe') uninstall --result (Join-Path $env:RUNNER_TEMP 'setup-uninstall.json')
           if ($LASTEXITCODE -ne 0) { throw "ssr-setup uninstall exited ${LASTEXITCODE}: $($lines -join ' ')" }
           Assert-Host 7 'not-installed' 'any' 'final'
@@ -730,6 +822,7 @@ jobs:
             ${{ runner.temp }}/endpoints*.json
             ${{ runner.temp }}/exclusive-policy-*.json
             ${{ runner.temp }}/setup-uninstall.json
+            ${{ runner.temp }}/setup-evidence/*
             ${{ runner.temp }}/guard-check.json
             ${{ runner.temp }}/guard-state/*.log
             ${{ runner.temp }}/guard-state/*.json
