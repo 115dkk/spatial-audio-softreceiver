@@ -234,7 +234,17 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         timeout-minutes: 10
-        run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90
+        run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90 -Pictures (Join-Path $env:RUNNER_TEMP 'app-smoke')
+
+      # Only a smoke that was still waiting after 20 s leaves pictures: the
+      # app's window and the screen, which say what the window showed.
+      - name: Upload the pictures of a waiting smoke
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-smoke-${{ matrix.os }}-${{ matrix.profile }}
+          path: ${{ runner.temp }}/app-smoke
+          if-no-files-found: ignore
 
       - name: Driver header compiles as C89, C11 and C++17 (MSVC)
         if: runner.os == 'Windows' && runner.arch == 'X64' && matrix.profile == 'debug'
