@@ -1,0 +1,164 @@
+# Scratch, never merged: measures what GitHub's runners offer for testing on a
+# client Windows. Three questions:
+#   * windows-11-arm (the one hosted Windows 11): does a test-signed ARM64
+#     build of our driver load, do its endpoints appear, and what does Windows
+#     answer when Dolby Atmos for home theater is chosen there?
+#   * ubuntu-latest: is /dev/kvm there, and how much room for a Windows VM?
+#   * windows-2025: can Hyper-V run a guest (nested virtualization)?
+name: client probe (scratch)
+
+on:
+  push:
+    branches: [claude/ci-client-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    name: ARM64 driver and test kit
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with the NuGet WDK (tools/build-driver.ps1)
+        shell: pwsh
+        run: ./tools/build-driver.ps1 -Configuration Release -Platform ARM64
+      - name: Test kit for ARM64 (tools/ci/driver-test-kit.ps1)
+        shell: pwsh
+        run: ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/ARM64 -Version "probe-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch ARM64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kit-arm64
+          path: ${{ runner.temp }}/kit/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  arm:
+    name: Windows 11 on ARM64
+    needs: kit
+    runs-on: windows-11-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: What this Windows is
+        shell: pwsh
+        run: |
+          $cv = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          $os = Get-CimInstance Win32_OperatingSystem
+          "caption=$($os.Caption) build=$($os.BuildNumber).$($cv.UBR) display=$($cv.DisplayVersion) edition=$($cv.EditionID) product_type=$($os.ProductType) arch=$env:PROCESSOR_ARCHITECTURE"
+          "cores=$([Environment]::ProcessorCount) memory_gb=$([math]::Round($os.TotalVisibleMemorySize / 1MB, 1))"
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='free_gb';e={[math]::Round($_.Free / 1GB, 1)}} -AutoSize | Out-String
+          try { "secure_boot=$(Confirm-SecureBootUEFI -ErrorAction Stop)" } catch { "secure_boot: $($_.Exception.Message)" }
+          bcdedit /enum '{current}'
+          Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard -ErrorAction SilentlyContinue |
+            Format-List CodeIntegrityPolicyEnforcementStatus, VirtualizationBasedSecurityStatus, SecurityServicesRunning | Out-String
+          Get-Service Audiosrv, AudioEndpointBuilder | Format-Table Name, Status, StartType -AutoSize | Out-String
+          Get-PnpDevice -Class AudioEndpoint, MEDIA -ErrorAction SilentlyContinue | Format-Table Status, Class, FriendlyName, InstanceId -AutoSize | Out-String -Width 300
+          if (Get-Command winget -ErrorAction SilentlyContinue) { "winget $(winget --version)" } else { 'winget: not on this image' }
+          Get-AppxPackage -AllUsers *WindowsStore* | Format-Table Name, Version -AutoSize | Out-String
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: kit-arm64
+          path: ${{ runner.temp }}/kit
+
+      - uses: ./.github/actions/audio-services
+
+      - name: Install the test-signed ARM64 driver (the kit's install.ps1)
+        id: install
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1
+          $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
+          Expand-Archive -Path $zip.FullName -DestinationPath $expanded -Force
+          $kit = (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName
+          Add-Content $env:GITHUB_OUTPUT "kit=$kit"
+          & (Join-Path $kit 'install.ps1') -AllowWithoutTestSigning
+          $code = $LASTEXITCODE
+          "install.ps1 exit $code"
+          Get-Content -Raw (Join-Path $kit 'install-result.json') -ErrorAction SilentlyContinue
+          Add-Content $env:GITHUB_STEP_SUMMARY "ARM64 install.ps1 exit: $code`n`n``````json`n$(Get-Content -Raw (Join-Path $kit 'install-result.json') -ErrorAction SilentlyContinue)`n```````n"
+
+      - name: Device, service and code integrity events after the install
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $device = Get-PnpDevice | Where-Object { $_.HardwareID -contains 'Root\SpatialSoftReceiver' } | Select-Object -First 1
+          if ($device) {
+            "device $($device.InstanceId) status=$($device.Status) problem=$((Get-PnpDeviceProperty -InstanceId $device.InstanceId -KeyName DEVPKEY_Device_ProblemCode).Data)"
+          } else { 'no device' }
+          Get-CimInstance Win32_SystemDriver -Filter "Name='SpatialSoftReceiver'" | Format-List Name, State, Status, PathName | Out-String
+          Get-WinEvent -LogName 'Microsoft-Windows-CodeIntegrity/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue |
+            Format-Table TimeCreated, Id, Message -Wrap | Out-String -Width 220
+          Get-PnpDevice -Class AudioEndpoint -ErrorAction SilentlyContinue | Format-Table Status, FriendlyName -AutoSize | Out-String -Width 200
+
+      - name: Spatial sound on endpoint 0 before Dolby Access (tools/ci/spatial-format.ps1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0
+          $json
+          Add-Content $env:GITHUB_STEP_SUMMARY "Before Dolby Access: ``$json```n"
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set WindowsSonic
+          $json
+          Add-Content $env:GITHUB_STEP_SUMMARY "Windows Sonic (control): ``$json```n"
+
+      # The user accepted the Store and package agreements for the MAT probe
+      # job (2026-10-30); this is the same package.
+      - name: Install Dolby Access (winget, msstore source)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Add-Content $env:GITHUB_STEP_SUMMARY 'winget: not on this image'; throw 'winget is not on this image' }
+          winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          $code = $LASTEXITCODE
+          Get-AppxPackage -AllUsers *Dolby* | Format-Table Name, Version, Status -AutoSize | Out-String | Write-Host
+          Add-Content $env:GITHUB_STEP_SUMMARY "winget install Dolby Access: exit $code"
+          if ($code -ne 0) { throw "winget exited $code" }
+
+      - name: Choose Dolby Atmos for home theater, then for Headphones (control)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          foreach ($format in 'DolbyAtmosForHomeTheater', 'DolbyAtmosForHeadphones', 'WindowsSonic') {
+            $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0 -Set $format
+            $json
+            Add-Content $env:GITHUB_STEP_SUMMARY "Choosing ${format}: ``$json```n"
+            Start-Sleep -Seconds 2
+          }
+
+      - name: What the endpoint builder stored (tools/ci/audio-diagnostics.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/audio-diagnostics.ps1 -InstanceId 'ROOT\MEDIA\0000'
+
+  kvm:
+    name: KVM on ubuntu-latest
+    runs-on: ubuntu-latest
+    steps:
+      - name: What a Windows guest would get
+        run: |
+          ls -l /dev/kvm || echo "no /dev/kvm"
+          grep -c -E 'vmx|svm' /proc/cpuinfo || true
+          nproc; free -g; df -h / /mnt 2>/dev/null
+          lscpu | grep -E 'Model name|Hypervisor|Virtualization' || true
+          id; groups
+          { echo "kvm: $(ls -l /dev/kvm 2>&1)"; echo "cores: $(nproc)"; echo "memory: $(free -g | awk '/Mem/{print $2}') GB"; df -h / /mnt 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
+
+  hyperv:
+    name: Hyper-V on windows-2025
+    runs-on: windows-2025
+    steps:
+      - name: Whether a guest could run
+        shell: pwsh
+        run: |
+          systeminfo | Select-String -Pattern 'Hyper-V|hypervisor' -Context 0, 4 | Out-String
+          Get-CimInstance Win32_Processor | Format-List Name, VirtualizationFirmwareEnabled, SecondLevelAddressTranslationExtensions, VMMonitorModeExtensions, NumberOfLogicalProcessors | Out-String
+          Get-WindowsFeature Hyper-V, Hyper-V-PowerShell -ErrorAction SilentlyContinue | Format-Table Name, InstallState -AutoSize | Out-String
+          Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V* -ErrorAction SilentlyContinue | Format-Table FeatureName, State -AutoSize | Out-String
+          $os = Get-CimInstance Win32_OperatingSystem
+          "cores=$([Environment]::ProcessorCount) memory_gb=$([math]::Round($os.TotalVisibleMemorySize / 1MB, 1))"
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='free_gb';e={[math]::Round($_.Free / 1GB, 1)}} -AutoSize | Out-String

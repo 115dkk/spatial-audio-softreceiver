@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory)] [string] $Package,
     [Parameter(Mandatory)] [string] $Version,
     [Parameter(Mandatory)] [string] $OutDir,
-    [ValidateSet('x64')] [string] $Arch = 'x64'
+    [ValidateSet('x64', 'ARM64')] [string] $Arch = 'x64'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -58,7 +58,8 @@ try {
 
     $sign = @('sign', '/fd', 'sha256', '/sm', '/s', 'My', '/sha1', $thumbprint)
     Invoke-Checked $signtool ($sign + (Join-Path $kit 'spatialsoftreceiver.sys'))
-    Invoke-Checked $inf2cat @("/driver:$kit", '/os:10_VB_X64,ServerFE_X64', '/uselocaltime')
+    $os = if ($Arch -eq 'ARM64') { '10_VB_ARM64' } else { '10_VB_X64,ServerFE_X64' }
+    Invoke-Checked $inf2cat @("/driver:$kit", "/os:$os", '/uselocaltime')
     Invoke-Checked $signtool ($sign + (Join-Path $kit 'spatialsoftreceiver.cat'))
     Invoke-Checked $signtool @('verify', '/pa', '/v', (Join-Path $kit 'spatialsoftreceiver.sys'))
     Invoke-Checked $signtool @('verify', '/pa', '/v', '/c', (Join-Path $kit 'spatialsoftreceiver.cat'), (Join-Path $kit 'spatialsoftreceiver.sys'))
