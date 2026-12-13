@@ -115,8 +115,11 @@ jobs:
           if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
             # The image has the Store but not App Installer. Microsoft's own
             # module registers winget for the current user.
-            Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
-            Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+            if (Get-Command Install-PSResource -ErrorAction SilentlyContinue) {
+              Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
+            } else {
+              Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+            }
             Repair-WinGetPackageManager -Latest -Force -Verbose
             $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
           }
