@@ -304,8 +304,8 @@ impl Host for WindowsHost {
             run_elevated(&self.setup_exe, &parameters)?
         };
 
+        // Keep the last result until the next run so testers can diagnose ASIO registration.
         let text = fs::read_to_string(&result_path);
-        let _ = remove_if_present(&result_path);
         let no_result = || HostError::Setup(format!("no result from ssr-setup (exit {exit})"));
         let result = text
             .ok()

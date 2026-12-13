@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from fake_app import restore_roles, take_over
-from guard_check import (baseline_roles, check, fallback_id, launch_verdict,
+from guard_check import (baseline_roles, our_ids, check, fallback_id, launch_verdict,
                          run_guard_process, verdict)
 from host_role_check import ROLES
 
@@ -88,6 +88,19 @@ class GuardVerdictTests(unittest.TestCase):
     def test_baseline_replaces_ours_and_empty_roles_with_fallback(self):
         original = {"console": OURS, "multimedia": None, "communications": SPEAKERS}
         self.assertEqual(baseline_roles(original, OURS.lower(), CABLE), {
+            "console": CABLE,
+            "multimedia": CABLE,
+            "communications": SPEAKERS,
+        })
+
+    def test_baseline_never_goes_back_to_another_endpoint_of_ours(self):
+        show = FakeHost(roles(SPEAKERS))(["host", "show"])
+        passthrough = "{0.0.0.00000000}.{pass}"
+        show["outputs"].append({"id": passthrough, "name": "Spatial SoftReceiver PASS",
+                                "state": "active", "endpoint": 2})
+        self.assertEqual(our_ids(show), [OURS, passthrough])
+        original = {"console": passthrough.upper(), "multimedia": passthrough, "communications": SPEAKERS}
+        self.assertEqual(baseline_roles(original, OURS, CABLE, our_ids(show)), {
             "console": CABLE,
             "multimedia": CABLE,
             "communications": SPEAKERS,

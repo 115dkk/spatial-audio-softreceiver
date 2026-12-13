@@ -63,8 +63,11 @@ fn run(args: Args) {
     use ssr_guard::windows::{self, WindowsPlatform};
 
     windows::log(&args.state_dir, "guard: starts");
-    let mut platform = WindowsPlatform::new(args.state_dir, args.app, args.extra, args.minimized);
-    match windows::run(&mut platform) {
+    let mut platform =
+        WindowsPlatform::new(args.state_dir.clone(), args.app, args.extra, args.minimized);
+    let exit = windows::run(&mut platform);
+    windows::log(&args.state_dir, &format!("guard: ends ({exit:?})"));
+    match exit {
         Exit::Clean => std::process::exit(0),
         Exit::Restored(reason) => {
             eprintln!("ssr-guard: {reason:?}");

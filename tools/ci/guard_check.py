@@ -49,8 +49,22 @@ def fallback_id(show, ours):
     raise ValueError("no active VB-CABLE render output is available as fallback")
 
 
-def baseline_roles(original, ours, fallback):
-    return {role: fallback if device is None or same_id(device, ours) else device
+def our_ids(show):
+    """Ids of every endpoint of our driver in a ``host show`` document."""
+    outputs = show.get("outputs", []) if isinstance(show, dict) else []
+    return [item["id"] for item in outputs if isinstance(item, dict)
+            and isinstance(item.get("id"), str) and item.get("endpoint") is not None]
+
+
+def baseline_roles(original, ours, fallback, all_ours=()):
+    """Where the guard must leave each role: the device it had, or the
+    fallback when it had none or one of our endpoints (``all_ours``). A role
+    never goes back to an endpoint of ours: with the app off it plays nothing,
+    and Windows makes our PASS endpoint the default on some machines right
+    after the install (windows-2022 runners do)."""
+    def is_ours(device):
+        return same_id(device, ours) or any(same_id(device, item) for item in all_ours)
+    return {role: fallback if device is None or is_ours(device) else device
             for role, device in original.items()}
 
 
@@ -157,7 +171,7 @@ def check(run_host, run_guard, state_dir, ssr_live=None):
         original = roles_of(show)
         ours = our_id(show)
         fallback = fallback_id(show, ours)
-        baseline = baseline_roles(original, ours, fallback)
+        baseline = baseline_roles(original, ours, fallback, our_ids(show))
     except (RunError, ValueError) as error:
         problems.append(f"host show: {error}")
         return summary

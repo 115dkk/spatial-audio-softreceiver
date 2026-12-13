@@ -617,6 +617,32 @@ mod tests {
     }
 
     #[test]
+    fn mat_device_masks_do_not_change_the_bitstream_format() {
+        for (id, codec) in [
+            (0x010c_u32, BitstreamCodec::Mat20),
+            (0x030c, BitstreamCodec::Mat21),
+            (0x070c, BitstreamCodec::Mat21),
+        ] {
+            let expected = SourceFormat::Bitstream(BitstreamFormat {
+                codec,
+                container_rate: 192_000,
+                container_channels: 8,
+                encoded_rate: 0,
+                encoded_channels: 0,
+            });
+            let mut bytes = wave_format_bytes(&expected);
+            bytes.truncate(WAVEFORMATEXTENSIBLE_BYTES);
+            bytes[16..18].copy_from_slice(&22u16.to_le_bytes());
+            bytes[24..28].copy_from_slice(&id.to_le_bytes());
+            for mask in [0u32, 0x0ff, 0x63f] {
+                bytes[20..24].copy_from_slice(&mask.to_le_bytes());
+                assert_eq!(parse_wave_format(&bytes), Ok(expected));
+                assert_eq!(parse_device_format(&bytes).unwrap().channel_mask, mask);
+            }
+        }
+    }
+
+    #[test]
     fn subtype_aliases_parse_as_their_container() {
         let mat21 = all_formats()
             .into_iter()
