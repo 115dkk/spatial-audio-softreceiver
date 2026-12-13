@@ -383,7 +383,16 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 - Dolby의 형식은 러너에서 작동합니다. 같은 엔드포인트에서 "Dolby Atmos for Headphones"를 고르면 `LicenseNotValidForAudioEndpoint`(라이선스 없음)로 답합니다. 거부는 홈 시어터 형식에만 나옵니다.
 - 요청에는 오디오 서비스(Audiosrv)가 답합니다. 답하는 동안 Audiosrv가 엔드포인트의 레지스트리 키를 여는 것까지는 추적에 잡혔고, 우리 필터에는 요청이 하나도 오지 않았습니다. 무엇을 보고 거부하는지는 아직 모릅니다.
 
-러너가 거부하는 까닭이 Windows Server이기 때문인지 우리 엔드포인트에 빠진 것이 있기 때문인지는 클라이언트 Windows(10, 11)의 결과가 있어야 알 수 있습니다. 아래 확인이 그 결과입니다.
+클라이언트 Windows의 첫 결과가 왔습니다(v0.31.7, Windows 11 빌드 26300, 2026-12-13).
+- 이 빌드에서는 "Dolby Atmos for home theater"가 공간 오디오 목록이 아니라 출력 장치의 **형식** 목록에 나옵니다. 엔드포인트 0에서 고르면 "형식을 설정할 수 없습니다."가 뜨고, 앱을 종료한 상태에서도 같습니다.
+- 같은 PC의 다른 가상 출력 장치는 같은 조작으로 켜집니다. 켜진 그 장치의 장치 형식은 MAT 2.1, 8채널, 192 kHz, 16비트, 채널 마스크 `0x63f`였습니다.
+- v0.31.7까지의 드라이버는 MAT를 채널 마스크 `0xff`로만 받아 그 형식을 거부했습니다. 그다음 판부터는 `0x63f`도 받습니다. 이것으로 켜지는지는 아직 확인하지 못했으므로, 이 판으로 아래 확인을 다시 해 주십시오.
+
+러너에서 더 확인한 것은 다음과 같습니다(2026-12-14).
+- `windows-11-arm` 러너는 Windows 11 Enterprise 25H2(빌드 26200)이고 시험서명 모드가 켜져 있어, ARM64로 빌드한 드라이버가 로드되고 세 엔드포인트가 생깁니다.
+- 그 러너에서 엔드포인트 0에 홈 시어터 형식을 고르면 Dolby Access를 설치한 뒤에도 `LicenseNotValidForAudioEndpoint`로 답합니다. windows-2025의 `NotSupportedOnAudioEndpoint`와 다른 답이고 "Dolby Atmos for Headphones"와 같은 답입니다. 러너에는 Microsoft 계정이 없어 Dolby Access의 라이선스를 받지 못하므로, 켜지는 것까지는 러너에서 확인할 수 없습니다.
+- 고친 드라이버는 두 러너 모두에서 "MAT 2.1, 8채널, 192 kHz, 16비트, 마스크 `0x63f`" 제안을 받아들입니다(`KsProbe`). windows-2025는 고친 뒤에도 `NotSupportedOnAudioEndpoint`로 답하고, 그동안 우리 필터에 MAT 형식을 묻지 않습니다.
+- Windows가 엔드포인트마다 캐시해 두는 지원 형식 목록에는 설치 직후 PCM과 float 항목만 있습니다(`tools/ci/format-cache.ps1`, 두 러너 모두). 형식이 켜진 다른 장치의 목록에는 MAT 2.1 항목이 있었습니다.
 
 `Spatial SoftReceiver`(엔드포인트 0)와 `Spatial SoftReceiver Music`(엔드포인트 1)에 대해 각각:
 
@@ -402,6 +411,8 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 - "Dolby Atmos for home theater"가 목록에 있고 켤 수 있음
 - 켠 뒤 재생 중의 형식(`formats[].name`)이 `IEC 61937 MAT 2.0` 또는 `IEC 61937 MAT 2.1` (8채널 192 kHz 컨테이너)
 - 그 엔드포인트의 `byte_pos_discontinuities`, `overrun_records`, `lost_bytes`가 모두 0. 새 핸들은 알려진 FormatChange와 현재 StreamStart를 repeat로 재진술하고 다음 data를 discontinuity로 표시하며, 오버런 뒤에는 Overrun → 반복 FormatChange → 반복 현재 StreamStart/Stop 순서여야 합니다.
+
+Windows 11의 새 빌드에서는 1단계의 목록 대신 같은 화면의 **형식** 목록에 "Dolby Atmos for home theater"가 있습니다. 그때는 형식 목록에서 고르고, 어느 목록이었는지 적습니다. 켠 뒤와 거부된 뒤에 각각 관리자 권한 없이 `powershell -ExecutionPolicy Bypass -File .\format-cache.ps1`을 돌려 출력을 결과에 붙입니다.
 
 목록에 없으면 그 자체가 중요한 결과입니다. 스크린샷과 `collect.ps1` 결과를 보내 주십시오. 목록에는 있는데 고르면 오류가 나거나 다른 형식으로 되돌아가는 경우도 같습니다. 화면에 나온 문구를 그대로 적어 주십시오.
 
@@ -884,6 +895,7 @@ pwsh -NoProfile -File .\tools\ci\installer_cycle.ps1 -Releases '<릴리스 산�
 3. 출력 단계에서 헤드폰이나 DAC를 고르고 마법사를 마칩니다. 상태 화면에서 '켜기'를 누릅니다.
 
 **합격 기준**
+- 드라이버를 설치한 직후(켜기 전)에 Windows의 기본 출력이 설치 전의 장치 그대로임. Windows가 새 엔드포인트를 기본 출력으로 삼는 PC가 있어 앱이 설치 뒤에 되돌립니다. `공간 소프트리시버 PASS` 같은 우리 엔드포인트가 기본 출력으로 남아 있으면 결과에 적습니다
 - 설정 → 시스템 → 소리의 출력 목록에 세 엔드포인트가 보이고, 켠 뒤에는 세 기본 역할(기본, 통신, 멀티미디어)이 `Spatial SoftReceiver`로 바뀌어 있음(`ssr-live host show`로도 확인)
 - 유튜브나 게임 소리가 고른 출력 장치로 들림. 처음에는 스피커 2.0(스테레오)으로 들림
 - `%LOCALAPPDATA%\Spatial SoftReceiver\app.log`에 오류 줄이 없음. 작업 관리자에 `spatial-softreceiver.exe`와 그 부모 `ssr-guard.exe`가 함께 보임
@@ -989,7 +1001,7 @@ pwsh -NoProfile -File .\tools\ci\installer_cycle.ps1 -Releases '<릴리스 산�
 9. DAW를 모두 닫고, 관리자 PowerShell에서 도구 zip의 `ssr-live.exe asio-probe --dll "$env:ProgramFiles\Spatial SoftReceiver\ASIO\ssrasio.dll" --seconds 5 --json asio-probe.json`을 앱을 켠 채로 한 번, 끈 채로 한 번 돌립니다.
 
 **합격 기준**
-- 1단계에서 레지스트리 키의 `CLSID`가 보이고 DLL 파일이 있음. 없으면 `%LOCALAPPDATA%\Spatial SoftReceiver\setup-result.json`의 `asio_registration`과 `asio_error`를 결과에 적습니다
+- 1단계에서 레지스트리 키의 `CLSID`가 보이고 DLL 파일이 있음. 없으면 `%LOCALAPPDATA%\Spatial SoftReceiver\setup-result.json`의 `asio_registration`과 `asio_error`를 결과에 적습니다(마지막 관리자 작업의 결과이고, 다음 관리자 작업이 시작될 때 지워집니다)
 - 3단계에서 DAW가 장치를 열고 각 배치의 채널 수(2, 6, 8, 12, 10, 14, 16, 14, 24, 35, 32개)를 차례대로 보이며, 각 채널의 소리가 그 방향에서 들림. 22.2와 30.2에서는 LFE와 LFE2가 모두 저음으로 들림. 버퍼를 바꿔도 끊기지 않고, 상태 화면에 DAW 실행 파일, 샘플레이트, 버퍼, 배치가 보이며 언더런 수가 늘지 않음. DAW가 보고하는 출력 지연을 결과에 적습니다
 - 4단계에서 두 소리가 함께 들리고, 슬라이더를 끝까지 올리면 시스템 소리만 들리지 않음
 - 5단계에서 DAW가 장치를 다시 열어 새 채널 수로 이어 재생함(DAW가 다시 열기 요청을 무시하면 DAW 이름을 적습니다)
@@ -1003,6 +1015,8 @@ pwsh -NoProfile -File .\tools\ci\installer_cycle.ps1 -Releases '<릴리스 산�
 - 상태 화면의 '끄기': 세 역할이 켜기 전의 장치로 돌아가고 소리가 그 장치로 바로 남.
 - 트레이의 '종료'와 창 닫기: 창 닫기는 트레이로 숨기고 소리는 계속, '종료'는 역할을 돌려주고 두 프로세스가 모두 끝남.
 - 로그오프 또는 재부팅: 다시 로그인했을 때 역할이 돌아와 있어야 하고, 앱이 '로그인할 때 시작'이면 트레이에 떠 있어야 함.
+- 켜기 전의 기본 장치가 우리 엔드포인트였다면 그 엔드포인트가 아니라 고른 출력 장치로 돌아가야 함. 앱이 꺼져 있으면 우리 엔드포인트는 소리를 내지 않습니다(ADR 0028).
+- '종료'로 끝낸 뒤 `%LOCALAPPDATA%\Spatial SoftReceiver\guard.log`의 마지막 줄이 `guard: ends (Clean)`임. `guard.lock` 파일은 남아 있어도 됩니다(잠금은 감시 프로세스가 그 파일을 열어 둔 동안에만 걸려 있습니다).
 
 ### 10-4. 감시 프로세스 (ADR 0033)
 
