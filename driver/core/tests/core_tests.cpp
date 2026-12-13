@@ -929,13 +929,17 @@ void CodecCarrierAcceptance() {
         CHECK(ssr::CodecBit(wave, sizeof(wave)) == carrier.bit);
         Put32(wave, 20, 0);
         CHECK(ssr::FormatAccepted(enabled, wave + 24, wave, sizeof(wave)));
-        // Exercise the unextended and extended forms used by DD+ players.
-        const uint32_t alternate_masks[] = {0x03, 0x3f};
+        // Check both WAVEFORMATEXTENSIBLE and its IEC 61937 extension.
+        const uint32_t alternate_masks[] = {0x03, 0x3f, 0x0ff, 0x63f};
         for (const uint32_t mask : alternate_masks) {
             uint8_t alternate[52]{};
             CarrierWave(alternate, carrier);
             Put32(alternate, 20, mask);
-            const bool accepted = carrier.bit == SSR_FORMAT_EAC3 || mask == carrier.channel_mask;
+            const bool both_seven_one = carrier.bit == SSR_FORMAT_TRUEHD ||
+                carrier.bit == SSR_FORMAT_MAT20 || carrier.bit == SSR_FORMAT_MAT21;
+            const bool accepted = mask == carrier.channel_mask ||
+                (carrier.bit == SSR_FORMAT_EAC3 && (mask == 0x03 || mask == 0x3f)) ||
+                (both_seven_one && (mask == 0x0ff || mask == 0x63f));
             CHECK(ssr::FormatAccepted(enabled, alternate + 24, alternate, 40) == accepted);
             Put16(alternate, 16, 34);
             Put32(alternate, 40, 48000);
@@ -962,9 +966,8 @@ void CodecCarrierAcceptance() {
     }
 }
 
-// Pinned independently of kCodecCarriers: codec bits as numbers, the
-// ksmedia.h subtypes and KSAUDIO_SPEAKER masks the driver advertised before
-// the table moved into the core.
+// Pin codec bits, ksmedia.h subtypes, speaker masks and intersection order
+// independently of kCodecCarriers.
 void CodecCarrierGolden() {
     const ssr::CodecCarrier golden[] = {
         {0x002, 0x0092, 0x0000, 2,  44100, 0x60f, 16, 16},  // AC-3, 5.1 surround
@@ -976,8 +979,11 @@ void CodecCarrierGolden() {
         {0x100, 0x010b, 0x0cea, 8, 192000, 0x0ff, 16, 16},  // DTS:X E1
         {0x100, 0x030b, 0x0cea, 8, 192000, 0x0ff, 16, 16},  // DTS:X E2
         {0x020, 0x010c, 0x0cea, 8, 192000, 0x0ff, 16, 16},  // MAT 2.0
+        {0x020, 0x010c, 0x0cea, 8, 192000, 0x63f, 16, 16},  // MAT 2.0, 7.1 surround
         {0x040, 0x030c, 0x0cea, 8, 192000, 0x0ff, 16, 16},  // MAT 2.1
+        {0x040, 0x030c, 0x0cea, 8, 192000, 0x63f, 16, 16},  // MAT 2.1, 7.1 surround
         {0x040, 0x070c, 0x0cea, 8, 192000, 0x0ff, 16, 16},  // MAT 2.1 (PROFILE4 alias)
+        {0x040, 0x070c, 0x0cea, 8, 192000, 0x63f, 16, 16},  // MAT 2.1 (PROFILE4 alias), 7.1 surround
         {0x004, 0x000a, 0x0cea, 2, 192000, 0x60f, 16, 16},  // E-AC-3
         {0x008, 0x010a, 0x0cea, 2, 192000, 0x0ff, 16, 16},  // E-AC-3 JOC
     };

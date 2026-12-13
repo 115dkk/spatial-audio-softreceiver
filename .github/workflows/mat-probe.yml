@@ -31,6 +31,10 @@ on:
       - tools/ci/spatial-format.ps1
       - tools/ci/audio-etw.ps1
       - tools/ci/property-reads.ps1
+      - tools/ci/format-cache.ps1
+      # What the driver accepts decides what Windows caches for the endpoint.
+      - driver/core/ssr_core.h
+      - driver/core/ssr_format.cpp
 
 permissions:
   contents: read
@@ -98,6 +102,21 @@ jobs:
         timeout-minutes: 5
         shell: pwsh
         run: ./tools/ci/install-driver-test.ps1 -Package (Join-Path $env:RUNNER_TEMP 'package') -SkipExclusivePolicy:('${{ matrix.exclusive }}' -eq 'allowed')
+
+      # On a Windows 11 PC where another virtual endpoint takes the home
+      # theater format, that endpoint's cached format list holds "MAT 2.1,
+      # 8 channels, 192 kHz, 16 bit, mask 0x63f" and ours held none (test
+      # report of v0.31.7). The driver refused that mask for MAT until then.
+      # Whether the entry appears here says whether this Windows asks at all.
+      - name: Which formats Windows cached for our endpoints (tools/ci/format-cache.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 10
+          $json = ./tools/ci/format-cache.ps1
+          $json
+          $zero = ($json | ConvertFrom-Json).endpoints | Where-Object { $_.endpoint -eq 0 }
+          Add-Content $env:GITHUB_STEP_SUMMARY "Format cache after the install, endpoint 0: $($zero.entries) entries, MAT $(@($zero.mat).Count), formats ``$($zero.by_format | ConvertTo-Json -Compress)```n"
 
       - uses: ./.github/actions/rust-toolchain
 

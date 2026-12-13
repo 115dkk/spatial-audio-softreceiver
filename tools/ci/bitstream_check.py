@@ -270,14 +270,20 @@ def parse_wave_format(payload):
         return {"kind": "pcm", "tag": tag, "subformat": data1,
                 "channels": channels, "rate": rate, "bits": bits,
                 "valid_bits": valid_bits, "channel_mask": channel_mask}
-    if family != IEC61937_FAMILY or len(payload) != 52 or extra != 34:
-        raise ValueError("unsupported WAVEFORMATEXTENSIBLE bitstream subtype")
-    encoded_rate = int.from_bytes(payload[40:44], "little")
-    encoded_channels = int.from_bytes(payload[44:48], "little")
-    encoded_avg = int.from_bytes(payload[48:52], "little")
     codec = {0x000A: "eac3", 0x010A: "eac3_joc", 0x000C: "truehd",
              0x010C: "mat20", 0x030C: "mat21", 0x070C: "mat21",
              0x000B: "dts_hd", 0x010B: "dts_hd", 0x030B: "dts_hd"}.get(data1)
+    if family != IEC61937_FAMILY:
+        raise ValueError("unsupported WAVEFORMATEXTENSIBLE bitstream subtype")
+    if extra == 22 and codec in ("mat20", "mat21"):
+        # Windows can negotiate MAT without the three IEC 61937 extension fields.
+        encoded_rate = encoded_channels = encoded_avg = 0
+    elif extra == 34:
+        encoded_rate = int.from_bytes(payload[40:44], "little")
+        encoded_channels = int.from_bytes(payload[44:48], "little")
+        encoded_avg = int.from_bytes(payload[48:52], "little")
+    else:
+        raise ValueError("unsupported WAVEFORMATEXTENSIBLE bitstream subtype")
     result = {"kind": "bitstream", "codec": codec or f"unknown_{data1:#x}",
               "subtype": data1, "carrier_rate": rate, "carrier_channels": channels,
               "carrier_bits": bits, "valid_bits": valid_bits,

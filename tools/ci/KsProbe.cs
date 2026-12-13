@@ -50,6 +50,7 @@ public static class KsProbe
     static readonly Guid ProcessingSet = new Guid("4f67b528-30c9-40de-b2fb-859ddd1f3470");
     static readonly Guid AudioType = new Guid("73647561-0000-0010-8000-00aa00389b71");
     static readonly Guid PcmSubtype = new Guid("00000001-0000-0010-8000-00aa00389b71");
+    static readonly Guid Mat21Subtype = new Guid("0000030c-0cea-0010-8000-00aa00389b71");
     static readonly Guid WaveSpecifier = new Guid("05589f81-c356-11ce-bf01-00aa0055595a");
     static readonly Guid StandardInterface = new Guid("1a8766a0-62ce-11cf-a5d6-28db04c10000");
     static readonly Guid StandardMedium = new Guid("4747b320-62ce-11cf-a5d6-28db04c10000");
@@ -434,14 +435,17 @@ public static class KsProbe
         string propose = prefix + " PROPOSEDATAFORMAT";
         Query(handle, propose + " GET", PinProperty(PinSet, 14, Get, pin), 0, lines,
             delegate(byte[] b) { DecodeFormat(b, propose + " GET", lines); });
+        // For IOCTL_KS_PROPERTY SET, the value is the SECOND DeviceIoControl buffer,
+        // not part of the KSP_PIN descriptor.
         if (pcm != null)
         {
-            // For IOCTL_KS_PROPERTY SET, the value is the SECOND DeviceIoControl buffer,
-            // not part of the KSP_PIN descriptor. This is the only SET in this tool.
             FixedQuery(handle, propose + " SET (PCM intersection result)", PinProperty(PinSet, 14, Set, pin),
                 pcm.Length, pcm, lines, null);
         }
         else lines.Add(propose + " SET: skipped (no valid PCM intersection result)");
+        byte[] mat = Mat21Format();
+        FixedQuery(handle, propose + " SET (MAT 2.1, 8ch 192000 Hz 16-bit, mask 0x63f)",
+            PinProperty(PinSet, 14, Set, pin), mat.Length, mat, lines, null);
         Basic(handle, propose, PinProperty(PinSet, 14, BasicSupport, pin), lines);
         // ksmedia.h's enum begins at zero. Keep the requested id=1 probe distinct so its
         // unsupported response is never misreported as failure of the actual MODES property.
@@ -703,6 +707,17 @@ public static class KsProbe
         return b;
     }
 
+    static byte[] Mat21Format()
+    {
+        var b = new byte[FormatExtensibleSize];
+        Put32(b, 0, FormatExtensibleSize); Put32(b, 8, 16);
+        PutGuid(b, 16, AudioType); PutGuid(b, 32, Mat21Subtype); PutGuid(b, 48, WaveSpecifier);
+        Put16(b, 64, 0xfffe); Put16(b, 66, 8); Put32(b, 68, 192000); Put32(b, 72, 3072000);
+        Put16(b, 76, 16); Put16(b, 78, 16); Put16(b, 80, 22); Put16(b, 82, 16);
+        Put32(b, 84, 0x63f); PutGuid(b, 88, Mat21Subtype);
+        return b;
+    }
+
     // KSDATAFORMAT_WAVEFORMATEX: WAVE_FORMAT_PCM, cbSize 0, 82 bytes.
     static byte[] PcmFormatEx()
     {
@@ -833,6 +848,7 @@ public static class KsProbe
         if (guid == TopologyCategory) return "KSCATEGORY_TOPOLOGY";
         if (guid == AudioType) return "KSDATAFORMAT_TYPE_AUDIO";
         if (guid == PcmSubtype) return "KSDATAFORMAT_SUBTYPE_PCM";
+        if (guid == Mat21Subtype) return "KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21";
         if (guid == WaveSpecifier) return "KSDATAFORMAT_SPECIFIER_WAVEFORMATEX";
         if (guid == DefaultMode) return "AUDIO_SIGNALPROCESSINGMODE_DEFAULT";
         if (guid == ModeAttribute) return "KSATTRIBUTEID_AUDIOSIGNALPROCESSING_MODE";
@@ -854,7 +870,6 @@ public static class KsProbe
             case "0000000c-0cea-0010-8000-00aa00389b71": return "KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MLP";
             case "0000010a-0cea-0010-8000-00aa00389b71": return "KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_DIGITAL_PLUS_ATMOS";
             case "0000010c-0cea-0010-8000-00aa00389b71": return "KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT20";
-            case "0000030c-0cea-0010-8000-00aa00389b71": return "KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21";
             case "e436eb8e-524f-11ce-9f53-0020af0ba770": return "KSDATAFORMAT_SUBTYPE_NONE";
             case "0f6417d6-c318-11d0-a43f-00a0c9223196": return "KSDATAFORMAT_SPECIFIER_NONE";
             default: return guid.ToString("B");
