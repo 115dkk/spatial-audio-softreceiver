@@ -112,7 +112,16 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Add-Content $env:GITHUB_STEP_SUMMARY 'winget: not on this image'; throw 'winget is not on this image' }
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            # The image has the Store but not App Installer. Microsoft's own
+            # module registers winget for the current user.
+            Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
+            Install-Module -Name Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+            Repair-WinGetPackageManager -Latest -Force -Verbose
+            $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          }
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Add-Content $env:GITHUB_STEP_SUMMARY 'winget: could not be installed'; throw 'winget could not be installed' }
+          winget --version
           winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
           $code = $LASTEXITCODE
           Get-AppxPackage -AllUsers *Dolby* | Format-Table Name, Version, Status -AutoSize | Out-String | Write-Host
@@ -130,35 +139,15 @@ jobs:
             Start-Sleep -Seconds 2
           }
 
+      - name: Which formats Windows cached for our endpoints (tools/ci/format-cache.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $json = ./tools/ci/format-cache.ps1
+          $json
+          Add-Content $env:GITHUB_STEP_SUMMARY "Format cache: ``$json```n"
+
       - name: What the endpoint builder stored (tools/ci/audio-diagnostics.ps1)
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./tools/ci/audio-diagnostics.ps1 -InstanceId 'ROOT\MEDIA\0000'
-
-  kvm:
-    name: KVM on ubuntu-latest
-    runs-on: ubuntu-latest
-    steps:
-      - name: What a Windows guest would get
-        run: |
-          ls -l /dev/kvm || echo "no /dev/kvm"
-          grep -c -E 'vmx|svm' /proc/cpuinfo || true
-          nproc; free -g; df -h / /mnt 2>/dev/null
-          lscpu | grep -E 'Model name|Hypervisor|Virtualization' || true
-          id; groups
-          { echo "kvm: $(ls -l /dev/kvm 2>&1)"; echo "cores: $(nproc)"; echo "memory: $(free -g | awk '/Mem/{print $2}') GB"; df -h / /mnt 2>/dev/null; } >> "$GITHUB_STEP_SUMMARY"
-
-  hyperv:
-    name: Hyper-V on windows-2025
-    runs-on: windows-2025
-    steps:
-      - name: Whether a guest could run
-        shell: pwsh
-        run: |
-          systeminfo | Select-String -Pattern 'Hyper-V|hypervisor' -Context 0, 4 | Out-String
-          Get-CimInstance Win32_Processor | Format-List Name, VirtualizationFirmwareEnabled, SecondLevelAddressTranslationExtensions, VMMonitorModeExtensions, NumberOfLogicalProcessors | Out-String
-          Get-WindowsFeature Hyper-V, Hyper-V-PowerShell -ErrorAction SilentlyContinue | Format-Table Name, InstallState -AutoSize | Out-String
-          Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V* -ErrorAction SilentlyContinue | Format-Table FeatureName, State -AutoSize | Out-String
-          $os = Get-CimInstance Win32_OperatingSystem
-          "cores=$([Environment]::ProcessorCount) memory_gb=$([math]::Round($os.TotalVisibleMemorySize / 1MB, 1))"
-          Get-PSDrive -PSProvider FileSystem | Format-Table Name, @{n='free_gb';e={[math]::Round($_.Free / 1GB, 1)}} -AutoSize | Out-String
