@@ -390,7 +390,7 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 
 러너에서 더 확인한 것은 다음과 같습니다(2026-12-14).
 - `windows-11-arm` 러너는 Windows 11 Enterprise 25H2(빌드 26200)이고 시험서명 모드가 켜져 있어, ARM64로 빌드한 드라이버가 로드되고 세 엔드포인트가 생깁니다.
-- 그 러너에서 엔드포인트 0에 홈 시어터 형식을 고르면 Dolby Access를 설치한 뒤에도 `LicenseNotValidForAudioEndpoint`로 답합니다. windows-2025의 `NotSupportedOnAudioEndpoint`와 다른 답이고 "Dolby Atmos for Headphones"와 같은 답입니다. 러너에는 Microsoft 계정이 없어 Dolby Access의 라이선스를 받지 못하므로, 켜지는 것까지는 러너에서 확인할 수 없습니다.
+- 그 러너에서 엔드포인트 0에 홈 시어터 형식을 고르면 `LicenseNotValidForAudioEndpoint`로 답합니다. Dolby Access를 설치하기 전에도, 설치한 뒤에도, 고치기 전 드라이버로도 같은 답이고 "Dolby Atmos for Headphones"도 같은 답입니다. windows-2025의 `NotSupportedOnAudioEndpoint`와는 다른 답입니다. 왜 이 답이 나오는지는 모릅니다. 그러니 이 러너의 답은 우리 엔드포인트가 홈 시어터 형식을 받는다는 증거가 아닙니다. 위의 빌드 26300 PC에서는 이 요청(WinRT)이 형식이 켜지는 장치에도 `AccessDenied`로 답했습니다.
 - 고친 드라이버는 두 러너 모두에서 "MAT 2.1, 8채널, 192 kHz, 16비트, 마스크 `0x63f`" 제안을 받아들입니다(`KsProbe`). windows-2025는 고친 뒤에도 `NotSupportedOnAudioEndpoint`로 답하고, 그동안 우리 필터에 MAT 형식을 묻지 않습니다.
 - Windows가 엔드포인트마다 캐시해 두는 지원 형식 목록에는 설치 직후 PCM과 float 항목만 있습니다(`tools/ci/format-cache.ps1`, 두 러너 모두). 형식이 켜진 다른 장치의 목록에는 MAT 2.1 항목이 있었습니다.
 
