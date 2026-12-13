@@ -221,8 +221,11 @@ inline constexpr CodecCarrier kCodecCarriers[] = {
     {SSR_FORMAT_DTS_HD,    0x010b, 0x0cea, 8, 192000, 0x0ff, 16, 16},
     {SSR_FORMAT_DTS_HD,    0x030b, 0x0cea, 8, 192000, 0x0ff, 16, 16},
     {SSR_FORMAT_MAT20,     0x010c, 0x0cea, 8, 192000, 0x0ff, 16, 16},
+    {SSR_FORMAT_MAT20,     0x010c, 0x0cea, 8, 192000, 0x63f, 16, 16},
     {SSR_FORMAT_MAT21,     0x030c, 0x0cea, 8, 192000, 0x0ff, 16, 16},
+    {SSR_FORMAT_MAT21,     0x030c, 0x0cea, 8, 192000, 0x63f, 16, 16},
     {SSR_FORMAT_MAT21,     0x070c, 0x0cea, 8, 192000, 0x0ff, 16, 16},
+    {SSR_FORMAT_MAT21,     0x070c, 0x0cea, 8, 192000, 0x63f, 16, 16},
     {SSR_FORMAT_EAC3,      0x000a, 0x0cea, 2, 192000, 0x60f, 16, 16},
     {SSR_FORMAT_EAC3_JOC,  0x010a, 0x0cea, 2, 192000, 0x0ff, 16, 16},
 };

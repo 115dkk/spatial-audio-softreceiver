@@ -313,6 +313,23 @@ class FormatAndDumpTests(unittest.TestCase):
         self.assertEqual((fmt["encoded_rate"], fmt["encoded_channels"]), (48_000, 6))
         self.assertEqual(check.parse_wave_format(pcm_format())["kind"], "pcm")
 
+    def test_mat_device_format_without_encoded_stream_fields(self):
+        for subtype, codec in ((0x010C, "mat20"), (0x030C, "mat21"), (0x070C, "mat21")):
+            for mask in (0x63F, 0x0FF, 0):
+                with self.subTest(subtype=subtype, mask=mask):
+                    wave = struct.pack("<HHIIHHHHIIH", 0xFFFE, 8, 192_000, 3_072_000,
+                                       16, 16, 22, 16, mask, subtype, 0x0CEA) + WAVE_GUID_TAIL
+                    fmt = check.parse_wave_format(wave)
+                    self.assertEqual((fmt["codec"], fmt["channel_mask"]), (codec, mask))
+                    self.assertEqual((fmt["encoded_rate"], fmt["encoded_channels"],
+                                      fmt["encoded_avg_bytes"]), (0, 0, 0))
+
+    def test_iec_extension_is_still_required_for_eac3(self):
+        wave = bytearray(wave_format()[:40])
+        wave[16:18] = (22).to_bytes(2, "little")
+        with self.assertRaisesRegex(ValueError, "unsupported WAVEFORMATEXTENSIBLE"):
+            check.parse_wave_format(wave)
+
     def test_wrong_eac3_carrier_and_truncated_format_fail(self):
         wrong = bytearray(wave_format())
         wrong[4:8] = (48_000).to_bytes(4, "little")
