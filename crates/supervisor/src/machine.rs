@@ -33,9 +33,9 @@ use ssr_types::app::{
 };
 use ssr_types::ports::PolicyState;
 use ssr_types::{
-    Arch, AudioApp, DeviceId, DeviceState, DirectionId, DirectionView, DriverState, EngineFault,
-    EngineStatus, Host, HostError, KsTarget, Layout, OutputDevice, OutputLayout, Platform, Role,
-    SetupTask,
+    Arch, AudioApp, DefaultRoles, DeviceId, DeviceState, DirectionId, DirectionView, DriverState,
+    EngineFault, EngineStatus, Host, HostError, KsTarget, Layout, OutputDevice, OutputLayout,
+    Platform, Role, SetupTask,
 };
 
 use crate::app_capture::{AppCaptureMonitor, ResolveError};
@@ -1315,7 +1315,9 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
             SetupTask::Repair
         };
         self.driver = Some(driver);
-        match self.host.get_mut().run_setup(&task) {
+        let host = self.host.get_mut();
+        let before = self.taken.is_none().then(|| host.default_roles());
+        match host.run_setup(&task) {
             Err(HostError::Declined) => {
                 Err(self.message_error(Message::AdminApprovalCancelled, NextAction::Retry))
             }
@@ -1330,6 +1332,9 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
                 NextAction::Retry,
             )),
             Ok(outcome) => {
+                if let Some(before) = before {
+                    restore_roles_after_setup(host, &before);
+                }
                 let message = outcome.message.trim();
                 if !message.is_empty() {
                     self.notes.push(Message::SetupHelper {
@@ -3246,6 +3251,28 @@ fn driver_is_fine(driver: &DriverState) -> bool {
             exclusive_policy,
         } if *exclusive_policy != PolicyState::Missing
     )
+}
+
+/// Windows may select a newly installed endpoint before the engine is on.
+/// Undo only those changes, without overriding a switch to another real device.
+fn restore_roles_after_setup(host: &mut impl Host, before: &DefaultRoles) {
+    let outputs = host.outputs();
+    let after = host.default_roles();
+    let lookup = |id: &DeviceId| outputs.iter().find(|output| output.id == *id);
+    for role in Role::ALL {
+        let (Some(previous), Some(current)) = (before.get(role), after.get(role)) else {
+            continue;
+        };
+        if previous == current
+            || !lookup(current).is_some_and(|output| output.endpoint.is_some())
+            || !lookup(previous).is_some_and(is_choosable)
+        {
+            continue;
+        }
+        if let Err(error) = host.set_default_role(role, previous) {
+            eprintln!("default role restore after setup failed for {role:?}: {error}");
+        }
+    }
 }
 
 /// An output the user may choose: active, and not one of ours.

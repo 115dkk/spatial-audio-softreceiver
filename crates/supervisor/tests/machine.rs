@@ -53,6 +53,8 @@ struct World {
     restore_write_error: Option<bool>,
     /// `run_setup` results in order; an empty queue succeeds.
     setup_results: VecDeque<Result<SetupOutcome, HostError>>,
+    /// Defaults Windows assigns during the next successful install or repair.
+    setup_roles: Option<DefaultRoles>,
     failing_role: Option<Role>,
     launch_fails: bool,
     /// What each engine `poll` returns in order; an empty queue is quiet.
@@ -296,6 +298,9 @@ impl Host for FakeHost {
             message: String::new(),
         }));
         if let Ok(outcome) = &result {
+            if let Some(roles) = world.setup_roles.take() {
+                world.roles = roles;
+            }
             world.driver = if outcome.reboot_required {
                 DriverState::RebootRequired
             } else {
@@ -683,12 +688,16 @@ fn previous_roles() -> DefaultRoles {
     }
 }
 
-fn taken_roles() -> DefaultRoles {
+fn roles_on(device: &str) -> DefaultRoles {
     DefaultRoles {
-        console: Some(id(OURS)),
-        multimedia: Some(id(OURS)),
-        communications: Some(id(OURS)),
+        console: Some(id(device)),
+        multimedia: Some(id(device)),
+        communications: Some(id(device)),
     }
+}
+
+fn taken_roles() -> DefaultRoles {
+    roles_on(OURS)
 }
 
 /// A PC with everything in place: a supported x64 Windows in test-signing
@@ -718,6 +727,7 @@ fn ready_pc() -> World {
         app_outputs_write_error: false,
         restore_write_error: None,
         setup_results: VecDeque::new(),
+        setup_roles: None,
         failing_role: None,
         launch_fails: false,
         engine_polls: VecDeque::new(),
@@ -1588,6 +1598,116 @@ fn a_recheck_at_the_output_step_lists_the_outputs_again() {
 }
 
 #[test]
+fn install_returns_roles_windows_moved_to_pass_in_order() {
+    let mut world = ready_pc();
+    world.driver = DriverState::NotInstalled;
+    world.roles = roles_on(REALTEK);
+    world.setup_roles = Some(roles_on("{ours-pass}"));
+    let (shared, mut supervisor) = start(world, Settings::default());
+    supervisor.handle(Intent::BeginSetup).unwrap();
+    supervisor.handle(Intent::InstallDriver).unwrap();
+
+    assert_eq!(shared.get().roles, roles_on(REALTEK));
+    assert_eq!(
+        shared.take_calls(),
+        calls(&[
+            "setup Install",
+            "set Console {realtek}",
+            "set Multimedia {realtek}",
+            "set Communications {realtek}",
+        ])
+    );
+    let snapshot = supervisor.snapshot();
+    assert_eq!(snapshot.phase, Phase::Setup(SetupStep::ChooseOutput));
+    assert!(snapshot.notes.is_empty());
+}
+
+#[test]
+fn install_leaves_unchanged_roles_alone() {
+    let mut world = ready_pc();
+    world.driver = DriverState::NotInstalled;
+    let (shared, mut supervisor) = start(world, Settings::default());
+    supervisor.handle(Intent::BeginSetup).unwrap();
+    supervisor.handle(Intent::InstallDriver).unwrap();
+    assert_eq!(shared.take_calls(), calls(&["setup Install"]));
+    assert_eq!(shared.get().roles, previous_roles());
+}
+
+#[test]
+fn install_returns_only_roles_with_a_usable_previous_device() {
+    let mut world = ready_pc();
+    world.driver = DriverState::NotInstalled;
+    world.roles.console = None;
+    world.setup_roles = Some(roles_on("{ours-music}"));
+    let (shared, mut supervisor) = start(world, Settings::default());
+    supervisor.handle(Intent::BeginSetup).unwrap();
+    shared.output(REALTEK).state = DeviceState::Unplugged;
+    supervisor.handle(Intent::InstallDriver).unwrap();
+    assert_eq!(
+        shared.take_calls(),
+        calls(&["setup Install", "set Communications {headset}"])
+    );
+}
+
+#[test]
+fn repair_returns_roles_even_when_a_reboot_is_required() {
+    let mut world = ready_pc();
+    world.driver = DriverState::Installed {
+        problem_code: 0,
+        service_running: true,
+        exclusive_policy: PolicyState::Missing,
+    };
+    world.roles.console = Some(id("{ours-music}"));
+    world.setup_roles = Some(DefaultRoles {
+        multimedia: Some(id(DAC)),
+        ..taken_roles()
+    });
+    world.setup_results.push_back(Ok(SetupOutcome {
+        reboot_required: true,
+        message: "repaired".into(),
+    }));
+    let (shared, mut supervisor) = start(world, Settings::default());
+    supervisor.handle(Intent::BeginSetup).unwrap_err();
+    let result = supervisor.handle(Intent::InstallDriver).unwrap_err();
+    assert_eq!(result.next, NextAction::Reboot);
+    let snapshot = supervisor.snapshot();
+    assert_eq!(snapshot.phase, Phase::Setup(SetupStep::RebootRequired));
+    assert_eq!(
+        snapshot.notes,
+        [Message::SetupHelper {
+            detail: "repaired".into()
+        }
+        .render(snapshot.language)]
+    );
+    // Console's previous device is ours; multimedia moved to another real output.
+    assert_eq!(
+        shared.take_calls(),
+        calls(&["setup Repair", "set Communications {headset}"])
+    );
+}
+
+#[test]
+fn install_succeeds_and_continues_after_a_role_write_fails() {
+    let mut world = ready_pc();
+    world.driver = DriverState::NotInstalled;
+    world.setup_roles = Some(roles_on("{ours-pass}"));
+    world.failing_role = Some(Role::Multimedia);
+    let (shared, mut supervisor) = start(world, Settings::default());
+    supervisor.handle(Intent::BeginSetup).unwrap();
+    supervisor.handle(Intent::InstallDriver).unwrap();
+    let snapshot = supervisor.snapshot();
+    assert_eq!(snapshot.phase, Phase::Setup(SetupStep::ChooseOutput));
+    assert!(snapshot.notes.is_empty());
+    assert_eq!(
+        shared.get().roles,
+        DefaultRoles {
+            multimedia: Some(id("{ours-pass}")),
+            ..previous_roles()
+        }
+    );
+}
+
+#[test]
 fn a_declined_prompt_and_a_failed_install_stay_on_the_driver_step() {
     let mut world = ready_pc();
     world.driver = DriverState::NotInstalled;
@@ -2176,6 +2296,71 @@ fn a_previous_role_already_ours_falls_back_to_the_chosen_output() {
         )]
     );
     assert_eq!(shared.get().roles.console, Some(id(DAC)));
+}
+
+#[test]
+fn disable_and_quit_restore_previous_pass_roles_to_the_chosen_output() {
+    for intent in [Intent::Disable, Intent::Quit] {
+        let mut world = ready_pc();
+        world.roles = roles_on("{ours-pass}");
+        let (shared, mut supervisor) = running(world);
+        supervisor.handle(intent).unwrap();
+        assert_eq!(shared.get().roles, roles_on(DAC));
+        let snapshot = supervisor.snapshot();
+        assert_eq!(
+            snapshot.notes,
+            Role::ALL.map(|role| Message::RestoreFallback {
+                role,
+                name: DAC_NAME.into(),
+            }
+            .render(snapshot.language))
+        );
+    }
+}
+
+#[test]
+fn restore_leaves_roles_to_windows_when_previous_and_fallback_are_ours() {
+    let mut world = ready_pc();
+    world.roles = taken_roles();
+    let shared = Shared::new(world);
+    let notes = restore_point::restore_roles_messages(
+        &mut FakeHost(shared.clone()),
+        &id(OURS),
+        &roles_on("{ours-music}"),
+        Some(&id("{ours-pass}")),
+    );
+    assert_eq!(
+        notes,
+        Role::ALL.map(|role| Message::RestoreLeftToWindows { role })
+    );
+    assert!(shared.take_calls().is_empty());
+    assert_eq!(shared.get().roles, taken_roles());
+}
+
+#[test]
+fn guard_shared_restore_uses_the_fallback_instead_of_pass() {
+    let mut world = ready_pc();
+    world.roles.console = Some(id("{ours-pass}"));
+    let (shared, _supervisor) = running(world);
+    let point = RestorePoint::from_json(shared.get().restore_point.as_deref().unwrap()).unwrap();
+    let (notes, restored) =
+        restore_point::restore_messages_checked(&point, &mut FakeHost(shared.clone()));
+    assert!(restored);
+    assert!(shared.get().restore_point.is_none());
+    assert_eq!(
+        shared.get().roles,
+        DefaultRoles {
+            console: Some(id(DAC)),
+            ..previous_roles()
+        }
+    );
+    assert_eq!(
+        notes,
+        [Message::RestoreFallback {
+            role: Role::Console,
+            name: DAC_NAME.into(),
+        }]
+    );
 }
 
 #[test]

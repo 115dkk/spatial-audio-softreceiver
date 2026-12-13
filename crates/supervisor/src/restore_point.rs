@@ -169,12 +169,10 @@ pub fn restore_messages_checked(
 ///
 /// * a role that no longer points at `ours` is left alone: the user changed it
 ///   meanwhile, and that choice wins;
-/// * a role that still points at `ours` goes back to its previous device when
-///   that device is listed, active and not ours;
-/// * otherwise (no previous device, a gone one, or ours, left by an earlier
-///   run that never gave the roles back) the role goes to `fallback` when that
-///   is listed and active, with a note: leaving it on our endpoint while the
-///   app is off would make the PC silent;
+/// * a role that still points at `ours` goes back to its previous device if
+///   usable, otherwise to a usable `fallback` with a note;
+/// * either target must be listed, active and neither `ours` nor any other
+///   endpoint of ours: even Music and PASS go silent when the app is off;
 /// * with no usable fallback either, the role is left for Windows to choose
 ///   and a note says so.
 ///
@@ -220,10 +218,13 @@ fn restore_roles_messages_checked(
     // Endpoint visibility must be restored before this enumeration: the hidden
     // DAC is also the fallback and is otherwise absent from the active set.
     let outputs = host.outputs();
-    // A device a role may go to: listed, active, and not ours.
+    // Keep the id check even when the host cannot identify our endpoints.
     let usable = |id: &DeviceId| {
         outputs.iter().find(|output| {
-            output.id == *id && output.id != *ours && output.state == DeviceState::Active
+            output.id == *id
+                && output.id != *ours
+                && output.endpoint.is_none()
+                && output.state == DeviceState::Active
         })
     };
     let fallback = fallback.and_then(usable);
