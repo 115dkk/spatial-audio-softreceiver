@@ -718,15 +718,21 @@ void RandomClockRules() {}
 
 void Formats() {
     uint8_t wave[52];
-    const uint32_t ids[] = {0x000a, 0x010a, 0x000b, 0x010b, 0x030b, 0x000c, 0x010c, 0x030c, 0x070c};
+    const uint32_t ids[] = {0x000a, 0x010a, 0x000b, 0x010b, 0x030b, 0x000c, 0x010c, 0x030c};
     const uint64_t bits[] = {SSR_FORMAT_EAC3, SSR_FORMAT_EAC3_JOC, SSR_FORMAT_DTS_HD,
         SSR_FORMAT_DTS_HD, SSR_FORMAT_DTS_HD, SSR_FORMAT_TRUEHD, SSR_FORMAT_MAT20,
-        SSR_FORMAT_MAT21, SSR_FORMAT_MAT21};
+        SSR_FORMAT_MAT21};
     for (uint32_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
         Wave(wave, ids[i], 0x0cea);
         CHECK(ssr::CodecBit(wave, sizeof(wave)) == bits[i]);
         CHECK(ssr::FormatAllowed(SSR_ENDPOINT_FORMATS{bits[i], {}}, wave, sizeof(wave)));
     }
+    // MAT 2.1 Profile 4 is not a carrier: Windows prefers it for home theater
+    // when a device lists it, and then opens no encoder for it (build 26300).
+    uint8_t profile4[52];
+    Wave(profile4, 0x070c, 0x0cea);
+    CHECK(ssr::CodecBit(profile4, sizeof(profile4)) == 0);
+    CHECK(!ssr::FormatAllowed(SSR_ENDPOINT_FORMATS{SSR_FORMAT_MAT21, {}}, profile4, sizeof(profile4)));
     CHECK(ssr::CodecBit(wave, 17) == 0);
     Put16(wave, 16, 100);
     CHECK(ssr::CodecBit(wave, sizeof(wave)) == 0);
