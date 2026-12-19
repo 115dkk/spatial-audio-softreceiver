@@ -1,0 +1,125 @@
+#Requires -RunAsAdministrator
+# Records, for a few seconds, what Windows' own audio engine logs about the
+# spatial sound renderer and the device graph, and writes it as JSON. It is
+# for comparing an endpoint where "Dolby Atmos for home theater" plays with
+# ours, where audiodg creates the MAT pin and gives up: on build 26300 the
+# renderer logs AsarInitialize with SpatialEncoderId all zeros and
+# LockForProcess fails with 0x887C0077 (docs/testing/test-signed-pc.md, 3).
+#
+#   .\spatial-trace.ps1 -Seconds 15 -Out working-device.json
+#   (start it, then play any sound on the endpoint to observe)
+#
+# Only the providers named below are enabled, by the GUID TraceLogging derives
+# from each name, so nothing else on the PC is recorded. The events carry
+# endpoint ids, stream formats, APO class ids and HRESULTs; Audio.Service
+# events also name the playing app, so only its stream and device creation
+# events are kept. Read-only: it changes no audio setting.
+param(
+    [ValidateRange(3, 120)] [int] $Seconds = 15,
+    [string] $Out = (Join-Path (Get-Location) 'spatial-trace.json')
+)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+Add-Type -AssemblyName System.Xml.Linq
+
+$Providers = 'Microsoft.Windows.Audio.Spatial.Renderer', 'Microsoft.Windows.Audio.Spatial.ResourceManager',
+    'Microsoft.Windows.Audio.Spatial.Metadata', 'Microsoft.Windows.Audio.DeviceGraph',
+    'Microsoft.Windows.Audio.KernelStreamingEndpoint', 'Microsoft.Windows.Audio.Service'
+# Of the audio service's events, the ones about creating a stream and its device.
+$ServiceEvents = '^(SaDevice|DestroyedSaDevice|StreamGroupCreationResult|SharedStreamGroupCreationResult|CAudioResourceManager::CreateStream:|DeriveStreamGroupParametersForStream|FallbackError)'
+
+# The provider GUID TraceLogging and EventSource derive from a provider name:
+# SHA-1 of a fixed namespace and the upper-cased name in UTF-16BE, with the
+# version nibble set to 5.
+function Get-ProviderGuid([string] $name) {
+    $namespace = [byte[]](0x48, 0x2C, 0x2D, 0xB2, 0xC3, 0x90, 0x47, 0xC8, 0x87, 0xF8, 0x1A, 0x15, 0xBF, 0xC1, 0x30, 0xFB)
+    $sha = [Security.Cryptography.SHA1]::Create()
+    try { $hash = $sha.ComputeHash($namespace + [Text.Encoding]::BigEndianUnicode.GetBytes($name.ToUpperInvariant())) } finally { $sha.Dispose() }
+    $bytes = [byte[]]$hash[0..15]
+    $bytes[7] = ($bytes[7] -band 0x0F) -bor 0x50
+    (New-Object Guid (, $bytes)).ToString('B').ToUpperInvariant()
+}
+
+$session = 'SpatialSoftReceiverSpatialTrace'
+$work = Join-Path ([IO.Path]::GetTempPath()) "ssr-spatial-trace-$PID"
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+$etl = Join-Path $work 'trace.etl'
+$xml = Join-Path $work 'trace.xml'
+$names = @{}
+$result = [ordered]@{ seconds = $Seconds; os_build = $null; providers = @(); events = @(); error = $null }
+try {
+    $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+    $result.os_build = "$($version.CurrentBuild).$($version.UBR)"
+    & logman.exe stop $session -ets 2>&1 | Out-Null
+    $first = $true
+    foreach ($name in $Providers) {
+        $guid = Get-ProviderGuid $name
+        $names[$guid] = $name
+        $result.providers += [ordered]@{ name = $name; guid = $guid }
+        if ($first) { & logman.exe start $session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 16 128 | Out-Null; $first = $false }
+        else { & logman.exe update $session -p $guid 0xffffffffffffffff 0xff -ets | Out-Null }
+        if ($LASTEXITCODE -ne 0) { throw "logman could not enable $name ($LASTEXITCODE)" }
+    }
+    [Console]::Error.WriteLine("spatial-trace: recording for $Seconds s; play a sound on the endpoint now")
+    Start-Sleep -Seconds $Seconds
+    & logman.exe stop $session -ets | Out-Null
+    & tracerpt.exe $etl -o $xml -of XML -y 2>&1 | Out-Null
+    if (-not (Test-Path -LiteralPath $xml)) { throw 'tracerpt wrote no XML' }
+
+    $processes = @{}
+    foreach ($p in Get-Process -ErrorAction SilentlyContinue) { $processes[[string]$p.Id] = $p.ProcessName }
+    $ns = [System.Xml.Linq.XNamespace]'http://schemas.microsoft.com/win/2004/08/events/event'
+    $settings = New-Object System.Xml.XmlReaderSettings
+    $settings.CheckCharacters = $false
+    $reader = [System.Xml.XmlReader]::Create($xml, $settings)
+    $events = New-Object System.Collections.Generic.List[object]
+    try {
+        while (-not $reader.EOF) {
+            if ($reader.NodeType -ne [System.Xml.XmlNodeType]::Element -or $reader.LocalName -ne 'Event') { [void]$reader.Read(); continue }
+            $event = [System.Xml.Linq.XElement]::ReadFrom($reader)
+            $system = $event.Element($ns + 'System')
+            $provider = $system.Element($ns + 'Provider')
+            $guid = ([string]$provider.Attribute('Guid').Value).ToUpperInvariant()
+            if (-not $names.ContainsKey($guid)) { continue }
+            $rendering = $event.Element($ns + 'RenderingInfo')
+            $eventName = ''
+            if ($rendering) {
+                foreach ($tag in 'EventName', 'Task') {
+                    $element = $rendering.Element($ns + $tag)
+                    if ($element -and $element.Value) { $eventName = $element.Value; break }
+                }
+            }
+            if (-not $eventName) { $eventName = "id $($system.Element($ns + 'EventID').Value)" }
+            if ($names[$guid] -eq 'Microsoft.Windows.Audio.Service' -and $eventName -notmatch $ServiceEvents) { continue }
+            $fields = [ordered]@{}
+            foreach ($section in 'EventData', 'UserData') {
+                $data = $event.Element($ns + $section)
+                if (-not $data) { continue }
+                foreach ($d in $data.Descendants()) {
+                    if ($d.HasElements) { continue }
+                    $attribute = $d.Attribute('Name')
+                    $field = if ($attribute) { $attribute.Value } else { $d.Name.LocalName }
+                    $fields[$field] = $d.Value
+                }
+            }
+            $execution = $system.Element($ns + 'Execution')
+            $id = [string]$execution.Attribute('ProcessID').Value
+            $process = if ($processes[$id] -in 'audiodg', 'svchost') { $processes[$id] } else { 'other' }
+            $events.Add([ordered]@{
+                time = ([datetime]$system.Element($ns + 'TimeCreated').Attribute('SystemTime').Value).ToUniversalTime().ToString('HH:mm:ss.fff')
+                process = $process
+                provider = ($names[$guid] -replace '^Microsoft\.Windows\.Audio\.', '')
+                event = $eventName
+                fields = $fields
+            })
+        }
+    } finally { $reader.Dispose() }
+    $result.events = $events.ToArray()
+} catch {
+    $result.error = $_.Exception.Message
+    & logman.exe stop $session -ets 2>&1 | Out-Null
+} finally {
+    Remove-Item -Recurse -Force -LiteralPath $work -ErrorAction SilentlyContinue
+}
+[IO.File]::WriteAllText($Out, ($result | ConvertTo-Json -Depth 6 -Compress), (New-Object Text.UTF8Encoding($false)))
+[ordered]@{ out = $Out; events = @($result.events).Count; error = $result.error } | ConvertTo-Json -Compress

@@ -74,6 +74,7 @@ SHIP = (
     "tools/ci/KsProbe.cs",
     "tools/ci/bitstream_check.py",
     "tools/ci/format-cache.ps1",
+    "tools/ci/spatial-trace.ps1",
     # The example profiles in the tools zip (release.yml build-windows).
     "docs/profiles/*",
 )
