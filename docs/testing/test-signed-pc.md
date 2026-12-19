@@ -386,13 +386,29 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 클라이언트 Windows의 첫 결과가 왔습니다(v0.31.7, Windows 11 빌드 26300, 2026-12-13).
 - 이 빌드에서는 "Dolby Atmos for home theater"가 공간 오디오 목록이 아니라 출력 장치의 **형식** 목록에 나옵니다. 엔드포인트 0에서 고르면 "형식을 설정할 수 없습니다."가 뜨고, 앱을 종료한 상태에서도 같습니다.
 - 같은 PC의 다른 가상 출력 장치는 같은 조작으로 켜집니다. 켜진 그 장치의 장치 형식은 MAT 2.1, 8채널, 192 kHz, 16비트, 채널 마스크 `0x63f`였습니다.
-- v0.31.7까지의 드라이버는 MAT를 채널 마스크 `0xff`로만 받아 그 형식을 거부했습니다. 그다음 판부터는 `0x63f`도 받습니다. 이것으로 켜지는지는 아직 확인하지 못했으므로, 이 판으로 아래 확인을 다시 해 주십시오.
+- v0.31.7까지의 드라이버는 MAT를 채널 마스크 `0xff`로만 받아 그 형식을 거부했습니다. 그다음 판부터는 `0x63f`도 받습니다. v0.31.8에서 형식이 설정되는 것까지 확인했습니다(아래 2026-12-19 결과).
 
 러너에서 더 확인한 것은 다음과 같습니다(2026-12-14).
 - `windows-11-arm` 러너는 Windows 11 Enterprise 25H2(빌드 26200)이고 시험서명 모드가 켜져 있어, ARM64로 빌드한 드라이버가 로드되고 세 엔드포인트가 생깁니다.
 - 그 러너에서 엔드포인트 0에 홈 시어터 형식을 고르면 `LicenseNotValidForAudioEndpoint`로 답합니다. Dolby Access를 설치하기 전에도, 설치한 뒤에도, 고치기 전 드라이버로도 같은 답이고 "Dolby Atmos for Headphones"도 같은 답입니다. windows-2025의 `NotSupportedOnAudioEndpoint`와는 다른 답입니다. 왜 이 답이 나오는지는 모릅니다. 그러니 이 러너의 답은 우리 엔드포인트가 홈 시어터 형식을 받는다는 증거가 아닙니다. 위의 빌드 26300 PC에서는 이 요청(WinRT)이 형식이 켜지는 장치에도 `AccessDenied`로 답했습니다.
 - 고친 드라이버는 두 러너 모두에서 "MAT 2.1, 8채널, 192 kHz, 16비트, 마스크 `0x63f`" 제안을 받아들입니다(`KsProbe`). windows-2025는 고친 뒤에도 `NotSupportedOnAudioEndpoint`로 답하고, 그동안 우리 필터에 MAT 형식을 묻지 않습니다.
 - Windows가 엔드포인트마다 캐시해 두는 지원 형식 목록에는 설치 직후 PCM과 float 항목만 있습니다(`tools/ci/format-cache.ps1`, 두 러너 모두). 형식이 켜진 다른 장치의 목록에는 MAT 2.1 항목이 있었습니다.
+
+빌드 26300 PC에 v0.31.8 시험 묶음을 설치해 확인한 것은 다음과 같습니다(2026-12-19, Dolby Access 3.27).
+- 설정의 형식 목록에서 "Dolby Atmos for home theater"를 고르면 오류 없이 설정됩니다. 독점 모드가 꺼진 엔드포인트 1에서도 됩니다. Windows가 제안하는 형식은 8채널, 192 kHz, 16비트, 마스크 `0x63f`이고, 드라이버가 MAT 2.1 Profile 4(`0x070c`)를 알리면 그것을, 알리지 않으면 MAT 2.1(`0x030c`)을 고릅니다.
+- 그런데 재생이 시작되지 않습니다. 오디오 엔진이 그 형식으로 핀을 만들었다가 닫기를 1초에 다섯 번쯤 되풀이하고, 드라이버에는 데이터가 오지 않습니다(`ring_record.py`의 `data_bytes`가 0). 재생하는 앱에는 로딩만 걸립니다.
+- Windows의 오디오 추적을 보면 공간 음향 렌더러가 인코더 없이(`AsarInitialize`의 `SpatialEncoderId`가 0) PCM을 MAT로 바꾸려다 `0x887C0077`로 실패합니다. 즉 Windows가 우리 엔드포인트에 인코더를 연결하지 않습니다. 왜 연결하지 않는지는 모릅니다.
+- 원인이 아닌 것으로 확인한 것: 독점 모드 정책, 채널 마스크, Profile 4를 알리는지, 잭과 싱크 정보, 라이선스(Dolby Access는 우리 엔드포인트를 쓸 수 있다고 답하고, "Dolby Atmos for Headphones"는 우리 엔드포인트에서 켜져 PCM이 옵니다).
+- 형식이 켜지는 장치에만 있던 엔드포인트 속성들(`{bb8bdb4a-…}`, `{ac7b1dbb-…}`, `{8a845654-…},2`)은 공간 음향 형식을 한 번 켜면 Windows가 저장하는 값이라 원인이 아닙니다. 평범한 USB DAC에도 있습니다.
+
+그래서 지금 필요한 것은 홈 시어터가 실제로 재생되는 장치의 기록입니다. 그런 장치가 있는 PC라면 관리자 PowerShell에서 아래를 실행하고, 실행하자마자 그 장치로 아무 소리나 재생해 주십시오. 우리 엔드포인트로도 한 번 더 받아 두 파일을 함께 보내 주십시오.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\spatial-trace.ps1 -Seconds 15 -Out working-device.json
+powershell -ExecutionPolicy Bypass -File .\spatial-trace.ps1 -Seconds 15 -Out spatial-softreceiver.json
+```
+
+`spatial-trace.ps1`은 Windows 오디오 엔진의 공간 음향 렌더러와 장치 그래프 기록만 받고 설정은 바꾸지 않습니다. 파일에는 엔드포인트 식별자, 스트림 형식, 오류 코드가 들어가고 재생한 소리나 앱 이름은 들어가지 않습니다.
 
 `Spatial SoftReceiver`(엔드포인트 0)와 `Spatial SoftReceiver Music`(엔드포인트 1)에 대해 각각:
 
