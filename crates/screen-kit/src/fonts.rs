@@ -18,8 +18,11 @@ const FACES: [&[u8]; 6] = [
     include_bytes!("../fonts/Pretendard-Bold.otf"),
 ];
 
+pub(crate) fn files() -> Vec<Cow<'static, [u8]>> {
+    FACES.into_iter().map(Cow::Borrowed).collect()
+}
+
 /// Call once, before the first window.
 pub fn install(cx: &mut App) -> Result<()> {
-    cx.text_system()
-        .add_fonts(FACES.into_iter().map(Cow::Borrowed).collect())
+    cx.text_system().add_fonts(files())
 }

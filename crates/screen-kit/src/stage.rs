@@ -159,6 +159,19 @@ impl Backend for ShellHandle {
     }
 }
 
+/// One for each thread, with the built-in fonts. It comes from a whole platform,
+/// and on Linux each of those keeps five threads and nine open files for good.
+fn text_system() -> Arc<dyn PlatformTextSystem> {
+    thread_local! {
+        static TEXT: Arc<dyn PlatformTextSystem> = {
+            let text = gpui_kit::platform::current_platform(true).text_system();
+            text.add_fonts(fonts::files()).expect("the built-in fonts load");
+            text
+        };
+    }
+    TEXT.with(Arc::clone)
+}
+
 /// Passes everything to the real text system and keeps the lines it lays out:
 /// whatever is drawn goes through here, however a skin draws it.
 struct Listener {
@@ -167,8 +180,9 @@ struct Listener {
 }
 
 impl PlatformTextSystem for Listener {
-    fn add_fonts(&self, fonts: Vec<Cow<'static, [u8]>>) -> Result<()> {
-        self.inner.add_fonts(fonts)
+    fn add_fonts(&self, _: Vec<Cow<'static, [u8]>>) -> Result<()> {
+        // They are there already, and another stage's fonts are the same.
+        Ok(())
     }
     fn set_missing_glyph_sink(&self, sink: Option<Arc<dyn MissingGlyphSink>>) {
         self.inner.set_missing_glyph_sink(sink);
@@ -252,7 +266,7 @@ impl Stage {
     ) -> Self {
         let heard = Arc::<Mutex<BTreeSet<String>>>::default();
         let text = Arc::new(Listener {
-            inner: gpui_kit::platform::current_platform(true).text_system(),
+            inner: text_system(),
             heard: heard.clone(),
         });
         let mut cx = HeadlessAppContext::with_platform(

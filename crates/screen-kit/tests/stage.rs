@@ -145,3 +145,17 @@ fn a_picture_is_taken_where_there_is_a_vulkan_driver() {
         Err(error) => eprintln!("no picture: {error}"),
     }
 }
+
+/// The gallery opens more than a thousand in one process.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stage_leaves_no_files_open() {
+    let open_files = || std::fs::read_dir("/proc/self/fd").unwrap().count();
+    let _ = stage().picture();
+    // Other tests open files of their own meanwhile, but not this many.
+    let before = open_files();
+    for _ in 0..12 {
+        let _ = stage().picture();
+    }
+    assert!(open_files() < before + 60, "{before} -> {}", open_files());
+}
