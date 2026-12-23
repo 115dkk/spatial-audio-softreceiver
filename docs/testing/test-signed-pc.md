@@ -901,7 +901,7 @@ pwsh -NoProfile -File .\tools\ci\installer_cycle.ps1 -Releases '<릴리스 산�
 **자동 검사 합격 기준**은 요약의 모든 단계가 통과하고, 설치 폴더에 앱·가드·설정 도구가 있으며, 시작 메뉴 바로가기 AUMID와 HKCU 제거 등록이 맞고, 설치 버전이 새 버전으로 바뀐 뒤 제거 시 설치 폴더·바로가기·등록이 사라지고 제거 훅 로그가 남는 것입니다. 사용자별 설치·업데이트·제거에는 관리자 권한이 필요하지 않습니다(품은 시험서명 드라이버를 앱에서 설치하는 단계는 별도 UAC가 필요합니다).
 
 - 릴리스 페이지의 `spatial-softreceiver-setup-<버전>-x64.exe`. 해시는 `SHA256SUMS.txt`와 맞춥니다.
-- Microsoft Edge WebView2 런타임. Windows 11과 최근 Windows 10에는 이미 있습니다. 없으면 앱 창이 뜨지 않으니 Microsoft에서 Evergreen 부트스트래퍼를 받아 설치합니다.
+- Direct3D 11을 쓸 수 있는 그래픽. Windows 10과 11에는 이미 있고, 그래픽 카드가 없으면 Windows의 소프트웨어 렌더러를 사용합니다. 화면에 WebView2는 필요하지 않습니다(ADR 0048).
 - 헤드폰(기본), 있으면 Impulcifer의 `hesuvi.wav`나 `hrir.wav`, 또는 방향별 WAV 폴더.
 
 ### 10-1. 설치와 처음 설정

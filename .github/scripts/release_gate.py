@@ -85,7 +85,9 @@ SHIP_ALWAYS = (
     # driver-test-kit.ps1 copies it into the kit for bitstream_check.py.
     "crates/decode/tests/fixtures/ddp/tones-5.1.eac3",
 )
-NOT_SHIPPED = ("*.md", "crates/ssr-policy/*")
+# The gallery takes pictures of the screens and never leaves the repository;
+# only it and the tests use the fixtures (ADR 0048).
+NOT_SHIPPED = ("*.md", "crates/ssr-policy/*", "crates/screen-fixtures/*", "apps/ssr-gallery/*")
 NOT_SHIPPED_DIRS = ("tests", "benches", "fuzz")
 
 TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")

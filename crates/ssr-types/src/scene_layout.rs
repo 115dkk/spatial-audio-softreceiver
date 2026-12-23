@@ -3,7 +3,6 @@
 use crate::{EndpointStatus, MAX_OBJECTS, Position, SceneObject, Speaker};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum SceneSource {
     #[default]
@@ -101,7 +100,6 @@ impl SceneLayoutTable {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct SceneLayout {
     pub source: SceneSource,
     pub lfe: bool,
@@ -110,14 +108,12 @@ pub struct SceneLayout {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct SceneBedChannel {
     pub index: u8,
     pub speaker: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct SceneDynamicObject {
     pub index: u8,
     pub room: Option<[f32; 3]>,

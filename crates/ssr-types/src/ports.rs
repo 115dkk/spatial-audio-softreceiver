@@ -76,7 +76,6 @@ impl OutputLayout {
 
 /// The mode in which an output sink was actually opened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum OutputMode {
     #[default]
@@ -86,7 +85,6 @@ pub enum OutputMode {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum KsFallbackReason {
     NoTarget,
@@ -268,7 +266,6 @@ pub struct AppRoleOutputs {
 #[derive(
     Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct DeviceId(pub String);
 
 /// The kernel-streaming filter and pin that render to a chosen output.
@@ -279,7 +276,6 @@ pub struct KsTarget {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum DeviceState {
     Active,
@@ -291,7 +287,6 @@ pub enum DeviceState {
 /// The three roles Windows keeps a default render device for (eConsole,
 /// eMultimedia, eCommunications).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     Console,
@@ -332,7 +327,6 @@ impl DefaultRoles {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum SecureBoot {
     Enabled,
@@ -342,7 +336,6 @@ pub enum SecureBoot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Arch {
     X64,
@@ -353,7 +346,6 @@ pub enum Arch {
 
 /// What the machine learns about the PC once per run.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct Platform {
     /// The PC's name as Windows shows it (COMPUTERNAME); empty when unknown.
     #[serde(default)]
@@ -365,7 +357,6 @@ pub struct Platform {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum DriverState {
     NotInstalled,
@@ -385,7 +376,6 @@ pub enum DriverState {
 /// let them open the passthrough endpoint so. The host reads them; only
 /// `ssr-setup` writes them (install, repair, set-formats).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum PolicyState {
     /// Every active endpoint of ours that the policy covers has the values

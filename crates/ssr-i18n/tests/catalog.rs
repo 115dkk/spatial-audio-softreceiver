@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
-//! Validates the source catalogs and generates the compile-time Rust and
-//! TypeScript catalogs. `SSR_I18N_BLESS=1` updates committed generated files.
+//! Validates the source catalogs and generates the Rust and PowerShell catalogs.
+//! `SSR_I18N_BLESS=1` updates committed generated files.
+
+mod screen;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -31,92 +33,6 @@ const RUST_KEYWORDS: &[&str] = &[
     "unsafe", "use", "where", "while", "abstract", "become", "box", "do", "final", "gen", "macro",
     "override", "priv", "try", "typeof", "unsized", "virtual", "yield",
 ];
-// JS/TS keywords and restricted strict-mode bindings cannot be arrow parameters.
-const TS_KEYWORDS: &[&str] = &[
-    "abstract",
-    "any",
-    "as",
-    "asserts",
-    "async",
-    "await",
-    "bigint",
-    "boolean",
-    "break",
-    "case",
-    "catch",
-    "class",
-    "const",
-    "constructor",
-    "continue",
-    "debugger",
-    "declare",
-    "default",
-    "delete",
-    "do",
-    "else",
-    "enum",
-    "export",
-    "extends",
-    "false",
-    "finally",
-    "for",
-    "from",
-    "function",
-    "get",
-    "global",
-    "if",
-    "implements",
-    "import",
-    "in",
-    "infer",
-    "instanceof",
-    "interface",
-    "intrinsic",
-    "is",
-    "keyof",
-    "let",
-    "module",
-    "namespace",
-    "never",
-    "new",
-    "null",
-    "number",
-    "object",
-    "of",
-    "out",
-    "override",
-    "package",
-    "private",
-    "protected",
-    "public",
-    "readonly",
-    "require",
-    "return",
-    "satisfies",
-    "set",
-    "static",
-    "string",
-    "super",
-    "switch",
-    "symbol",
-    "this",
-    "throw",
-    "true",
-    "try",
-    "type",
-    "typeof",
-    "undefined",
-    "unique",
-    "unknown",
-    "using",
-    "var",
-    "void",
-    "while",
-    "with",
-    "yield",
-    "arguments",
-    "eval",
-];
 
 #[derive(Debug, PartialEq, Eq)]
 enum Token {
@@ -144,6 +60,9 @@ fn read_playground_catalog(language: &str) -> Value {
 
 fn check_or_bless_bytes(path: &Path, content: &[u8]) {
     if std::env::var_os(BLESS).is_some() {
+        if std::fs::read(path).is_ok_and(|existing| existing == content) {
+            return;
+        }
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, content).unwrap();
         return;
@@ -249,9 +168,8 @@ fn tokenize(text: &str, path: &str) -> Vec<Token> {
                     "{path}: invalid placeholder identifier {{{name}}}"
                 );
                 assert!(
-                    !RUST_KEYWORDS.contains(&name.as_str())
-                        && !TS_KEYWORDS.contains(&name.as_str()),
-                    "{path}: reserved Rust/TypeScript placeholder {{{name}}}"
+                    !RUST_KEYWORDS.contains(&name.as_str()),
+                    "{path}: reserved Rust placeholder {{{name}}}"
                 );
                 tokens.push(Token::Placeholder(name));
             }
@@ -468,7 +386,7 @@ fn format_rust(source: &str) -> String {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-        .expect("rustfmt must be available to generate catalog.rs");
+        .expect("rustfmt must be available to generate Rust catalogs");
     use std::io::Write as _;
     child
         .stdin
@@ -479,7 +397,7 @@ fn format_rust(source: &str) -> String {
     let output = child.wait_with_output().unwrap();
     assert!(
         output.status.success(),
-        "rustfmt failed while generating catalog.rs"
+        "rustfmt failed while generating a Rust catalog"
     );
     String::from_utf8(output.stdout).unwrap()
 }
@@ -575,134 +493,6 @@ fn powershell_catalog(ko: &Value, en: &Value) -> Vec<u8> {
     bytes
 }
 
-fn ts_catalog(ko: &Value, en: &Value) -> String {
-    let mut output = String::from(
-        "// Generated from i18n/*.toml. Do not edit by hand.\n// Regenerate with `SSR_I18N_BLESS=1 cargo test -p ssr-i18n`.\n\n",
-    );
-    output.push_str("export const ko = ");
-    write_ts_value(&mut output, ko, ko, 0, "catalog");
-    output.push_str(";\n\nexport type Catalog = typeof ko;\n\nexport const en: Catalog = ");
-    write_ts_value(&mut output, en, ko, 0, "catalog");
-    output.push_str(";\n");
-    output
-}
-
-fn playground_ts_catalog(ko: &Value, en: &Value) -> String {
-    let mut output = String::from(
-        "// Generated from i18n/playground/*.toml. Do not edit by hand.\n// Regenerate with `SSR_I18N_BLESS=1 cargo test -p ssr-i18n`.\n\n",
-    );
-    output.push_str("export const ko = ");
-    write_ts_value(&mut output, ko, ko, 0, "playground");
-    output.push_str(";\n\nexport type Catalog = typeof ko;\n\nexport const en: Catalog = ");
-    write_ts_value(&mut output, en, ko, 0, "playground");
-    output.push_str(";\n");
-    output
-}
-
-fn write_ts_value(output: &mut String, value: &Value, ko_value: &Value, indent: usize, path: &str) {
-    match value {
-        Value::String(text) => {
-            let ko_text = ko_value.as_str().expect("translation shape was validated");
-            let ko_tokens = tokenize(ko_text, path);
-            let tokens = tokenize(text, path);
-            let args = placeholders(&ko_tokens);
-            if args.is_empty() {
-                write!(output, "{}", ts_string(&decoded_literal(&tokens))).unwrap();
-            } else {
-                output.push('(');
-                for (index, arg) in args.iter().enumerate() {
-                    if index != 0 {
-                        output.push_str(", ");
-                    }
-                    write!(output, "{arg}: string | number").unwrap();
-                }
-                output.push_str(") => `");
-                write_ts_template(output, &tokens);
-                output.push('`');
-            }
-        }
-        Value::Table(_) => {
-            output.push_str("{\n");
-            let ko_table = sorted_table(ko_value);
-            for (key, child) in sorted_table(value) {
-                output.push_str(&"  ".repeat(indent + 1));
-                write!(output, "{}: ", ts_string(key)).unwrap();
-                write_ts_value(
-                    output,
-                    child,
-                    ko_table[key],
-                    indent + 1,
-                    &format!("{path}.{key}"),
-                );
-                output.push_str(",\n");
-            }
-            output.push_str(&"  ".repeat(indent));
-            output.push('}');
-        }
-        Value::Array(values) => {
-            if values.is_empty() {
-                output.push_str("[]");
-            } else {
-                output.push_str("[\n");
-                let ko_values = ko_value.as_array().unwrap();
-                for (index, child) in values.iter().enumerate() {
-                    output.push_str(&"  ".repeat(indent + 1));
-                    write_ts_value(
-                        output,
-                        child,
-                        &ko_values[index],
-                        indent + 1,
-                        &format!("{path}[{index}]"),
-                    );
-                    output.push_str(",\n");
-                }
-                output.push_str(&"  ".repeat(indent));
-                output.push(']');
-            }
-        }
-        _ => panic!("unsupported catalog value at {path}"),
-    }
-}
-
-fn ts_string(text: &str) -> String {
-    let mut escaped = String::from("\"");
-    for ch in text.chars() {
-        match ch {
-            '\\' => escaped.push_str("\\\\"),
-            '"' => escaped.push_str("\\\""),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
-            '\t' => escaped.push_str("\\t"),
-            ch if ch.is_control() => write!(escaped, "\\u{{{:x}}}", ch as u32).unwrap(),
-            ch => escaped.push(ch),
-        }
-    }
-    escaped.push('"');
-    escaped
-}
-
-fn write_ts_template(output: &mut String, tokens: &[Token]) {
-    for token in tokens {
-        match token {
-            Token::Literal(text) => write_ts_template_literal(output, text),
-            Token::Placeholder(name) => write!(output, "${{{name}}}").unwrap(),
-        }
-    }
-}
-
-fn write_ts_template_literal(output: &mut String, literal: &str) {
-    for ch in literal.chars() {
-        match ch {
-            '\\' => output.push_str("\\\\"),
-            '`' => output.push_str("\\`"),
-            '$' => output.push_str("\\$"),
-            '\n' => output.push_str("\\n"),
-            '\r' => output.push_str("\\r"),
-            ch => output.push(ch),
-        }
-    }
-}
-
 fn assert_rejected(action: impl FnOnce() + std::panic::UnwindSafe, reason: &str) {
     let error = std::panic::catch_unwind(action).expect_err("sample should be rejected");
     let message = error
@@ -722,35 +512,16 @@ fn repeated_placeholders_share_one_argument() {
     let tokens = tokenize("{name}/{name}/{count}", "sample");
     assert_eq!(placeholders(&tokens), ["name", "count"]);
     assert_eq!(rust_format(&tokens), "{name}/{name}/{count}");
-    let mut ts = String::new();
-    write_ts_template(&mut ts, &tokens);
-    assert_eq!(ts, "${name}/${name}/${count}");
 }
 
 #[test]
-fn literal_braces_are_decoded_by_both_generators() {
+fn literal_braces_are_decoded_for_strings_and_formats() {
     let tokens = tokenize("{{name}} {{}}", "sample");
     assert!(placeholders(&tokens).is_empty());
     assert_eq!(decoded_literal(&tokens), "{name} {}");
     assert_eq!(rust_format(&tokens), "{{name}} {{}}");
     let tokens = tokenize("{{{name}}}", "sample");
     assert_eq!(rust_format(&tokens), "{{{name}}}");
-    let mut ts = String::new();
-    write_ts_template(&mut ts, &tokens);
-    assert_eq!(ts, "{${name}}");
-    let value = Value::String("{{name}} {{}}".into());
-    let mut ts = String::new();
-    write_ts_value(&mut ts, &value, &value, 0, "sample");
-    assert_eq!(ts, "\"{name} {}\"");
-}
-
-#[test]
-fn dollars_and_template_literals_are_escaped() {
-    let tokens = tokenize("${{name}} ${name} ` \\", "sample");
-    assert_eq!(rust_format(&tokens), "${{name}} ${name} ` \\");
-    let mut ts = String::new();
-    write_ts_template(&mut ts, &tokens);
-    assert_eq!(ts, "\\${name} \\$${name} \\` \\\\");
 }
 
 #[test]
@@ -781,8 +552,6 @@ fn identifiers_and_keywords_are_validated() {
             || validate_rust_key(name, "sample"),
             "reserved Rust keyword",
         );
-    }
-    for name in RUST_KEYWORDS.iter().chain(TS_KEYWORDS) {
         assert_rejected(
             || {
                 tokenize(&format!("{{{name}}}"), "sample");
@@ -857,16 +626,6 @@ fn powershell_catalog_has_a_bom_equal_keys_and_escaped_apostrophes() {
     let text = std::str::from_utf8(&generated[3..]).unwrap();
     assert!(text.contains("  ko = @{\n    sample = '사용자의 {name}'\n  }"));
     assert!(text.contains("  en = @{\n    sample = 'user''s {name}'\n  }"));
-}
-
-#[test]
-fn typescript_object_keys_are_always_quoted() {
-    let value: Value =
-        toml::from_str("[screen]\n'a-b' = 'text'\n'1key' = 'other'\n'class' = 'label'").unwrap();
-    let generated = ts_catalog(&value, &value);
-    for key in ["screen", "a-b", "1key", "class"] {
-        assert!(generated.contains(&format!("{}: ", ts_string(key))));
-    }
 }
 
 #[test]
@@ -975,10 +734,6 @@ fn catalog_files_match_sources() {
         &root().join("crates/ssr-i18n/src/catalog.rs"),
         &rust_catalog(&ko, &en),
     );
-    check_or_bless(
-        &root().join("apps/spatial-softreceiver/ui/src/catalog.ts"),
-        &ts_catalog(&ko, &en),
-    );
     check_or_bless_bytes(
         &root().join("tools/testkit/strings.psd1"),
         &powershell_catalog(&ko, &en),
@@ -986,15 +741,16 @@ fn catalog_files_match_sources() {
 }
 
 #[test]
-fn playground_catalog_file_matches_sources() {
+fn screen_catalog_file_matches_sources() {
     let main_ko = read_catalog("ko");
     let main_en = read_catalog("en");
     let ko = read_playground_catalog("ko");
     let en = read_playground_catalog("en");
+    validate_catalogs(&main_ko, &main_en);
     validate_playground_catalogs(&ko, &en, &main_ko, &main_en);
     check_or_bless(
-        &root().join("apps/spatial-softreceiver/ui/src/skins/playground/catalog.ts"),
-        &playground_ts_catalog(&ko, &en),
+        &root().join("crates/ssr-i18n/src/screen.rs"),
+        &screen::generate(&main_ko, &main_en, &ko, &en),
     );
 }
 
@@ -1069,35 +825,4 @@ fn inf_names_match_catalog() {
             );
         }
     }
-}
-
-#[test]
-fn typescript_screen_shapes_are_generated() {
-    let ko: Value = toml::from_str(
-        r#"
-[screen]
-title = "제목"
-[screen.panel]
-items = ["하나", "둘"]
-rows = [{ name = "이름", purpose = "용도 {count}" }]
-"#,
-    )
-    .unwrap();
-    let en: Value = toml::from_str(
-        r#"
-[screen]
-title = "Title"
-[screen.panel]
-items = ["One", "Two"]
-rows = [{ name = "Name", purpose = "Purpose {count}" }]
-"#,
-    )
-    .unwrap();
-    validate_pair("catalog", &ko, &en);
-    let generated = ts_catalog(&ko, &en);
-    assert!(generated.contains("\"items\": ["));
-    assert!(generated.contains("\"하나\""));
-    assert!(generated.contains("\"둘\""));
-    assert!(generated.contains("\"purpose\": (count: string | number) => `Purpose ${count}`"));
-    assert!(generated.contains("export const en: Catalog"));
 }
