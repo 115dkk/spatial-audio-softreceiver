@@ -91,6 +91,7 @@ pub struct Press {
     ink: Option<Hsla>,
     glyph: Option<Glyph>,
     about: Option<SharedString>,
+    row: Option<SharedString>,
     expanded: Option<bool>,
     focus: Option<FocusHandle>,
     on_click: Option<Click>,
@@ -114,6 +115,7 @@ impl Ui {
             ink: None,
             glyph: None,
             about: None,
+            row: None,
             expanded: None,
             focus: None,
             on_click: None,
@@ -190,6 +192,12 @@ impl Press {
         self
     }
 
+    /// What the label leaves to the row it stands in, for who hears it alone.
+    pub fn of(mut self, row: impl Into<SharedString>) -> Self {
+        self.row = Some(row.into());
+        self
+    }
+
     /// It opens and closes something.
     pub fn expanded(mut self, expanded: bool) -> Self {
         self.expanded = Some(expanded);
@@ -242,7 +250,10 @@ impl RenderOnce for Press {
             (Some(words), false) => words.clone(),
             _ => self.label.clone(),
         };
-        let spoken = self.pending.clone().unwrap_or_else(|| self.label.clone());
+        let mut spoken = self.pending.clone().unwrap_or_else(|| self.label.clone());
+        if let Some(row) = &self.row {
+            spoken = format!("{row}: {spoken}").into();
+        }
         // The power switch turns at once: starting takes its time. Of the
         // others most are answered before a spinner could be made out.
         let at_once = self.size == Size::Large;

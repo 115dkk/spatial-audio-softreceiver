@@ -193,6 +193,20 @@ fn an_error_is_said_once() {
     assert_eq!(reader.said(), [""; 0]);
 }
 
+#[test]
+fn what_to_do_about_an_error_is_said_with_it() {
+    let mut failed = snapshot("ready");
+    failed.error = Some(UserError {
+        message: "Windows를 다시 시작하십시오.".to_owned(),
+        next: NextAction::Reboot,
+    });
+    let mut reader = Reader::open(snapshot("ready"), Tab::Settings);
+    reader.screen(|screen, cx| screen.show(failed, cx));
+    let said = reader.said();
+    let hint = ssr_i18n::screen::KO.banner.reboot_hint;
+    assert!(said.iter().any(|it| it == hint), "{said:?}");
+}
+
 /// A refusal stands over the supervisor's error, which stays as it was.
 #[test]
 fn an_error_is_not_said_again_when_another_comes_before_it() {

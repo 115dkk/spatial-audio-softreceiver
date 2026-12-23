@@ -628,3 +628,23 @@ fn an_open_list_the_palette_and_the_menu_hold_the_page_still() {
     menu.press("pagedown");
     assert!(scrolled(&mut menu) > 0.);
 }
+
+/// The kit brings its own controls into sight; a part of the history is none.
+#[test]
+fn the_keyboard_brings_a_part_of_the_history_into_sight() {
+    let mut stage = low("running", Tab::Status);
+    for part in ["history-output", "history-driver", "history-plugins"] {
+        stage.focus(part);
+        stage.settle();
+        let row = stage.find(part).unwrap().bounds();
+        let page = stage.screen(|screen, _| screen.page().bounds());
+        assert!(
+            row.top() >= page.top() && row.bottom() <= page.bottom(),
+            "{part}: {row:?} in {page:?}"
+        );
+    }
+    // Once: the page can be moved away from it again.
+    let there = scrolled(&mut stage);
+    stage.press("pageup");
+    assert!(scrolled(&mut stage) < there);
+}

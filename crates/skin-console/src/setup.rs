@@ -489,6 +489,7 @@ fn devices(
                     t.wizard.use_output,
                     intent(output.id.clone()),
                 )
+                .about(output.name.clone())
                 .locked(locked)
                 .draw()
             })

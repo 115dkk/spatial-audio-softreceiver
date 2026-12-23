@@ -153,7 +153,12 @@ impl Ui {
                             .text_color(c.ink)
                             .child(print(it.message.to_owned()).announced(Announce::Assertive)),
                     )
-                    .children(it.hint.map(|hint| self.hint(hint))),
+                    .children(it.hint.map(|hint| {
+                        self.muted()
+                            .id("hint")
+                            .max_w(px(theme::MEASURE))
+                            .child(print(hint).balance().announced(Announce::Polite))
+                    })),
             )
             .children(control)
     }

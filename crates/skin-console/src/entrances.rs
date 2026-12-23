@@ -21,7 +21,7 @@ use ssr_types::app::UpmixerChoice;
 use ssr_types::status::{EndpointStatus, EngineStatus};
 
 use crate::choose::{Choice, Item};
-use crate::controls::Type;
+use crate::controls::{Type, named};
 use crate::draw::Draw;
 use crate::glyph::Icon;
 use crate::parts::{Col, Grid, Line, cell, stack};
@@ -280,7 +280,10 @@ fn errors(d: &Draw, lane: u16, status: &EndpointStatus) -> Errors {
         }
     });
     let button = Button::new(SharedString::from(format!("errors-{lane}")))
-        .accessibility_label(format!("{} {}", t.status.chain_errors, count(total)))
+        .accessibility_label(named(
+            Some(lane_title(d, lane)),
+            &format!("{} {}", t.status.chain_errors, count(total)),
+        ))
         .aria_expanded(open)
         .on_click(move |_, window, cx| run(window, cx))
         .flex_none()

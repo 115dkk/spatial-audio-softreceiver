@@ -178,6 +178,7 @@ impl Ui {
                 .ink(c.warning)
                 .glyph(if open { Glyph::Up } else { Glyph::Down })
                 .expanded(open)
+                .of(it.name.clone())
                 .about(Some(self.t.status.chain_errors))
                 .on_click(self.keeps(move |kept| kept.errors[index] = !kept.errors[index]))
                 .into_any_element()

@@ -9,10 +9,10 @@ use std::rc::Rc;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, ClickEvent, Context, FocusHandle, Pixels, Role, SharedString,
-    WeakEntity, Window, div, px,
+    AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, Pixels, Role, SharedString,
+    Stateful, WeakEntity, Window, div, px, transparent_black,
 };
-use screen_kit::{Frame, Lip};
+use screen_kit::{Announce, Frame, Lip, print};
 
 use crate::Pedal;
 use crate::theme::{ALUMINIUM, DARK_METAL, Palette};
@@ -210,6 +210,21 @@ impl Scope {
             .role(Role::Label)
             .aria_value(words)
             .into_any_element()
+    }
+
+    /// The same for words a screen reader says by itself when they change.
+    pub(crate) fn told(&self, id: &'static str, words: &str) -> Stateful<Div> {
+        div()
+            .id(id)
+            .absolute()
+            .size(px(1.))
+            .overflow_hidden()
+            .text_color(transparent_black())
+            .child(
+                print(words.to_owned())
+                    .one_line()
+                    .announced(Announce::Polite),
+            )
     }
 
     /// A click that changes the box's own state.

@@ -126,6 +126,20 @@ fn what_to_do_about_an_error_is_told_with_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_power_is_told_when_it_changes(cx: &mut TestAppContext) {
+    let mut read = read(cx, state("ready"), Tab::Status);
+    let node = read.node("꺼짐");
+    for tab in Tab::ALL {
+        read.act(|screen, cx| screen.view(|view| view.tab = tab, cx));
+        assert_eq!(read.node("꺼짐"), node, "{tab:?}");
+    }
+    read.show(state("running"));
+    assert_eq!(read.node("켜짐"), node);
+    read.show(state("running-reconnecting"));
+    assert_eq!(read.node("다시 연결 중"), node);
+}
+
+#[gpui_kit::test]
 fn a_note_is_told_once_whatever_stands_before_it(cx: &mut TestAppContext) {
     let with = |notes: &[&str]| {
         let mut snapshot = state("ready");

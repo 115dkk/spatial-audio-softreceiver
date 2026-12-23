@@ -37,6 +37,8 @@
 | `data-key="profile-tab-headphones"`, `data-region="profile-headphones"` | 헤드폰 설정을 여는 컨트롤과 그 설정 (스피커도 같은 꼴) |
 | `data-key="record"`, `data-region="error-band"` | 진단 녹음과 오류 띠 |
 
+2026-12-23에 덧붙였습니다. 감독자의 오류가 있는 동안 온 거절은 `error-band-1`이고, 감독자의 오류는 늘 `error-band`입니다(ADR 0048의 '접근성'). 지금은 `data-key`와 `data-region`이 아니라 GPUI의 `ElementId`가 이 이름을 가집니다.
+
 컨트롤이 기본 스킨과 너무 달라 갤러리의 단계를 따를 수 없으면, 장면 표(`e2e/gallery.json`)의 `skinSteps`에 그 스킨의 단계를 따로 둡니다.
 
 ### 전면 패널의 법칙

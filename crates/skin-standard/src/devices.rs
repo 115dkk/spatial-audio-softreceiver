@@ -56,6 +56,7 @@ impl Ui {
                     .disabled(locked.is_some())
                     .waits()
                     .spinning(sending, self.t.profile.switching)
+                    .of(device.name.clone())
                     .about(locked)
                     .on_click(self.sends(choose))
                     .into_any_element()

@@ -374,9 +374,10 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
                             .child(print(shown.message.to_owned()).announced(Announce::Assertive))
                             .children(shown.hint.map(|hint| {
                                 div()
+                                    .id("hint")
                                     .text_size(CAPTION)
                                     .text_color(p.text_2)
-                                    .child(print(hint))
+                                    .child(print(hint).announced(Announce::Polite))
                             })),
                     ),
             )

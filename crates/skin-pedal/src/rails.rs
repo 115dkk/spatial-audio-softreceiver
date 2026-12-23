@@ -311,6 +311,8 @@ fn indicators(scope: &Scope) -> Stateful<Div> {
             power != Meaning::Off,
             power_word(t, power, snapshot),
         ))
+        // It is on every face, so only a change is news.
+        .child(scope.told("power-word", power_word(t, power, snapshot)))
 }
 
 pub(crate) fn tab_name(scope: &Scope, tab: Tab) -> &'static str {

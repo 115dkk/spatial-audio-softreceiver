@@ -142,6 +142,19 @@ fn an_error_is_told_once_whatever_comes_around_it(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn what_to_do_about_an_error_is_told_with_it(cx: &mut TestAppContext) {
+    let mut failed = state("ready");
+    failed.error = Some(UserError {
+        message: "Windows를 다시 시작하십시오.".to_owned(),
+        next: NextAction::Reboot,
+    });
+    let mut read = read(cx, failed, Tab::Status);
+    assert!(read.node("Windows를 다시 시작하십시오.").is_some());
+    let hint = ssr_i18n::screen::KO.banner.reboot_hint;
+    assert!(read.node(hint).is_some());
+}
+
+#[gpui_kit::test]
 fn a_note_is_told_once_and_again_when_it_comes_again(cx: &mut TestAppContext) {
     let with = |notes: &[&str]| {
         let mut snapshot = state("ready");

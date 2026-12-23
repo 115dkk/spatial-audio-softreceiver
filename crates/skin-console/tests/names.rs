@@ -78,6 +78,34 @@ fn what_sends_an_app_to_an_input_says_which_app() {
     }
 }
 
+#[test]
+fn a_button_in_a_table_says_whose_row_it_is() {
+    for language in [Language::Ko, Language::En] {
+        let t = screen_text(language, Skin::Console);
+        let mut stage = open(scene("running", language, Tab::Status));
+        let called = label(&mut stage, "errors-1");
+        let name = screen_model::status::endpoint_name(t, 1);
+        let errors = format!("{name}: {} ", t.status.chain_errors);
+        assert!(called.starts_with(&errors), "{called}");
+
+        let ready = snapshot("ready", language);
+        let mut stage = open(scene("ready", language, Tab::Status));
+        stage.click("outputs-toggle");
+        let current = ready.chosen_output.as_ref().map(|it| &it.id);
+        let mut others = 0;
+        for (at, output) in ready.outputs.iter().enumerate() {
+            if Some(&output.id) != current {
+                assert_eq!(
+                    label(&mut stage, &format!("status-output-{at}")),
+                    format!("{}: {}", output.name, t.wizard.use_output)
+                );
+                others += 1;
+            }
+        }
+        assert!(others > 0);
+    }
+}
+
 /// The palette has the app beside the command already.
 #[test]
 fn the_palette_keeps_its_names() {

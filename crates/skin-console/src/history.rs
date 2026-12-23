@@ -8,7 +8,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, HitboxBehavior, KeyDownEvent, MouseMoveEvent, Pixels, Role,
-    SharedString, Window, canvas, div, fill as quad_fill, point, px, size,
+    ScrollHandle, SharedString, Window, canvas, div, fill as quad_fill, point, px, size,
 };
 use screen_kit::{Announce, print};
 use screen_model::Text;
@@ -37,6 +37,23 @@ pub(crate) const fn part_id(part: HealthPart) -> &'static str {
         HealthPart::Output => "history-output",
         HealthPart::Plugins => "history-plugins",
     }
+}
+
+/// Scrolls `page` as little as shows all of `bounds`.
+fn bring_into_sight(page: &ScrollHandle, bounds: Bounds<Pixels>, window: &mut Window) {
+    let (shown, margin) = (page.bounds(), px(24.));
+    let over = shown.top() + margin - bounds.top();
+    let under = bounds.bottom() + margin - shown.bottom();
+    let by = if over > px(0.) {
+        over
+    } else if under > px(0.) {
+        -under
+    } else {
+        return;
+    };
+    let at = page.offset();
+    page.set_offset(point(at.x, (at.y + by).clamp(-page.max_offset().y, px(0.))));
+    window.on_next_frame(|window, _| window.refresh());
 }
 
 pub(crate) fn panel(d: &Draw, item: usize, window: &Window, cx: &App) -> AnyElement {
@@ -163,6 +180,18 @@ fn part_row(d: &Draw, at: usize, row: &HistoryRow, wide: bool) -> AnyElement {
         .child(div().figures().child(print(row.uptime.clone())));
     let console = d.console.clone();
     let bars = bars(d, row, picked);
+    let reveal = {
+        let (console, page) = (console.clone(), d.frame.page.clone());
+        move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
+            let shown = console.update(cx, |console, _| {
+                console.state.history_shown.replace(at) == Some(at)
+            });
+            // Once for each move, so the wheel can take it out again.
+            if !shown {
+                bring_into_sight(&page, bounds, window);
+            }
+        }
+    };
     let element = div()
         .id(part_id(part))
         .test_support()
@@ -174,6 +203,23 @@ fn part_row(d: &Draw, at: usize, row: &HistoryRow, wide: bool) -> AnyElement {
         .py(px(6.))
         .when(picked.is_some(), |this| this.bg(p.raised))
         .focus_visible(|style| style.shadow(p.ring()))
+        .relative()
+        .child(
+            // GPUI Kit does this for its own controls alone.
+            canvas(
+                {
+                    let focus = d.state.history_focus[at].clone();
+                    move |bounds, window, cx| {
+                        if focus.is_focused(window) && window.last_input_was_keyboard() {
+                            reveal(bounds, window, cx);
+                        }
+                    }
+                },
+                |_, (), _, _| {},
+            )
+            .absolute()
+            .inset_0(),
+        )
         .on_key_down(move |event: &KeyDownEvent, _, cx| {
             if event.keystroke.modifiers.modified() {
                 return;

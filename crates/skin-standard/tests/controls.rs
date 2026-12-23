@@ -820,3 +820,30 @@ fn the_keyboard_reaches_every_control() {
         }
     }
 }
+
+/// Heard without the row they stand in, "Use" and "3" are nobody's.
+#[test]
+fn a_button_in_a_row_says_whose_row_it_is() {
+    let mut stage = page("running", Tab::Status);
+    let t = &ssr_i18n::screen::KO;
+    let errors = stage.find("errors-1").unwrap();
+    let label = errors.label().unwrap();
+    let name = screen_model::status::endpoint_name(t, 1);
+    assert!(label.starts_with(&format!("{name}: ")), "{label}");
+    assert_eq!(errors.description(), Some(t.status.chain_errors));
+
+    let snapshot = screen_fixtures::snapshot("ready", Language::Ko).unwrap();
+    let mut stage = page("ready", Tab::Status);
+    stage.click("outputs-toggle");
+    let current = snapshot.chosen_output.as_ref().map(|it| &it.id);
+    let mut others = 0;
+    for (at, output) in snapshot.outputs.iter().enumerate() {
+        if Some(&output.id) != current {
+            let button = stage.find(&format!("status-output-{at}")).unwrap();
+            let called = format!("{}: {}", output.name, t.wizard.use_output);
+            assert_eq!(button.label(), Some(&*called));
+            others += 1;
+        }
+    }
+    assert!(others > 0);
+}

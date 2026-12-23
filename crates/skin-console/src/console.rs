@@ -51,6 +51,8 @@ pub(crate) struct State {
     pub traces: Traces,
     /// The minute of the status history that is read out.
     pub minute: Option<HistorySelection>,
+    /// The part of the history the keyboard brought into sight last.
+    pub history_shown: Option<usize>,
     /// The pointer is on the status history.
     pub history_hovered: bool,
     /// The copy button that says it copied.
@@ -181,6 +183,7 @@ impl Console {
                 traces: Traces::default(),
                 minute: None,
                 history_hovered: false,
+                history_shown: None,
                 copied: None,
                 errors_open: HashSet::new(),
                 tip_hovered: false,
@@ -440,6 +443,9 @@ impl Console {
             .history_focus
             .iter()
             .position(|focus| focus.is_focused(window));
+        if focused.is_none() {
+            state.history_shown = None;
+        }
         if let Some(at) = focused.filter(|_| window.last_input_was_keyboard()) {
             let ago = state.minute.map_or(0, |minute| minute.ago);
             state.minute = Some(HistorySelection {
