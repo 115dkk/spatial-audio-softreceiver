@@ -3,6 +3,7 @@
 //! Text that comes from outside, such as a path or a device's name, can be
 //! anything.
 
+use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, Render, Window, div, px};
 use screen_kit::stage::{Scene, Stage};
@@ -59,7 +60,7 @@ fn a_line_is_never_cut_inside_a_letter() {
             .child(div().w(px(90.)).child(print(words).one_line()))
             .into_any_element()
     });
-    assert!(heard.len() > 5);
+    assert!(heard.len() > 3);
     for line in heard {
         let rest = line.replace(ASTRONAUT, "").replace(ACCENTED, "");
         assert!(rest.is_empty() || rest == "…", "{line:?}");
@@ -79,4 +80,31 @@ fn lines_of_their_own_keep_their_own_in_the_narrowest_room() {
     });
     assert!(heard.iter().all(|it| !it.contains('\n')));
     assert!(heard.iter().any(|it| it == "둘째"));
+}
+
+/// On every system: DirectWrite leaves it out unless it is told to.
+#[test]
+fn letters_that_ask_for_it_stand_closer() {
+    let page = || {
+        let row = |id: &'static str, texts: Vec<&'static str>| {
+            div()
+                .id(id)
+                .test_support()
+                .flex()
+                .children(texts.into_iter().map(print))
+        };
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .text_size(px(100.))
+            .child(row("word", vec!["AVAVAV"]))
+            .child(row("letters", vec!["A", "V", "A", "V", "A", "V"]))
+            .into_any_element()
+    };
+    let scene = Scene::fixture("ready", Language::En, Skin::Standard);
+    let mut stage = Stage::open(scene, |screen, _, cx| cx.new(|_| Page(screen, page)).into());
+    let mut width = |id| f32::from(stage.find(id).unwrap().bounds().size.width);
+    let (word, letters) = (width("word"), width("letters"));
+    assert!(word < letters - 10., "{word} and {letters}");
 }

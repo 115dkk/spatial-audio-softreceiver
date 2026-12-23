@@ -382,7 +382,8 @@ impl Element for Print {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, PrintLayout) {
-        let style = window.text_style();
+        let mut style = window.text_style();
+        style.font_features = crate::fonts::kerned(&style.font_features);
         let rem = window.rem_size();
         let font_size = style.font_size.to_pixels(rem);
         let line_height = window.pixel_snap(style.line_height.to_pixels(font_size.into(), rem));

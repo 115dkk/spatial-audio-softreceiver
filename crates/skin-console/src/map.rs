@@ -8,7 +8,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, Font, FontWeight, Hsla, Pixels, Point, Role, ShapedLine, SharedString,
-    TextAlign, TextRun, Window, canvas, div, font, point, px,
+    TextAlign, TextRun, Window, canvas, div, point, px,
 };
 use screen_kit::{fonts, moving, print};
 use screen_model::map::{
@@ -502,9 +502,7 @@ struct Names(Font);
 
 impl Names {
     fn new() -> Self {
-        let mut font = font(fonts::PRETENDARD);
-        font.weight = FontWeight::MEDIUM;
-        Self(font)
+        Self(fonts::face(fonts::PRETENDARD, FontWeight::MEDIUM))
     }
 
     fn shape(&self, name: &str, ink: Hsla, window: &Window) -> ShapedLine {

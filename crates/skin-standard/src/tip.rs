@@ -6,8 +6,8 @@ use std::time::Duration;
 use gpui_kit::base::{Button, Popup, TestSupportExt as _, Tooltip};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, Context, FocusHandle, IntoElement, KeyDownEvent, Render, RenderOnce,
-    SharedString, TextRun, Window, div, font, px,
+    AnyView, App, Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent, Render, RenderOnce,
+    SharedString, TextRun, Window, div, px,
 };
 use screen_kit::{fonts, print};
 
@@ -50,7 +50,7 @@ impl Render for Line {
         // It floats outside the page, in no width of its own to wrap in.
         let run = TextRun {
             len: self.text.len(),
-            font: font(fonts::PLEX),
+            font: fonts::face(fonts::PLEX, FontWeight::NORMAL),
             color: self.c.ink,
             background_color: None,
             underline: None,

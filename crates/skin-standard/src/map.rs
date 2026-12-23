@@ -11,7 +11,7 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, BorderStyle, Bounds, Div, Font, FontWeight, Hsla, IntoElement, Pixels, Rgba, Role,
-    ShapedLine, TextAlign, TextRun, Window, div, font, point, px, quad, size,
+    ShapedLine, TextAlign, TextRun, Window, div, point, px, quad, size,
 };
 use screen_kit::{art, fonts, moving, print};
 use screen_model::entrance::{CAPTURE_LANES, app_mode, lane_name};
@@ -176,9 +176,8 @@ fn lay(directions: &[DirectionView], side: f32, c: &Theme, window: &Window) -> L
         em: f64::from(NAME / scale),
         ..MAP_GEOMETRY
     };
-    let mut face = font(fonts::PLEX);
     // As wide as the name gets when it is pointed out.
-    face.weight = FontWeight::SEMIBOLD;
+    let face = fonts::face(fonts::PLEX, FontWeight::SEMIBOLD);
     let wide = |name: &str| f64::from(shape(name, face.clone(), c.ink, window).width() / px(scale));
     let placed = place_directions_with(directions, geometry, wide);
 
@@ -307,12 +306,12 @@ fn names(
     for mark in marks {
         let on = lit == Some(mark.id);
         let line = |color: Hsla, window: &Window| {
-            let mut face = font(fonts::PLEX);
-            face.weight = if on {
+            let weight = if on {
                 FontWeight::SEMIBOLD
             } else {
                 FontWeight::MEDIUM
             };
+            let face = fonts::face(fonts::PLEX, weight);
             shape(&mark.name, face, color, window)
         };
         let ink = line(if on { c.ink } else { c.muted }, window);
