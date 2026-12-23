@@ -644,7 +644,9 @@ fn the_keyboard_brings_a_part_of_the_history_into_sight() {
         );
     }
     // Once: the page can be moved away from it again.
-    let there = scrolled(&mut stage);
-    stage.press("pageup");
-    assert!(scrolled(&mut stage) < there);
+    for _ in 0..8 {
+        stage.press("pageup");
+    }
+    assert_eq!(scrolled(&mut stage), 0.);
+    assert!(!stage.shows("history-plugins"));
 }
