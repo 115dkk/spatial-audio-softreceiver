@@ -697,8 +697,8 @@ mod tests {
                 .collect();
             let mut content = vec![0; offset + 2 * 960 * width(encoding) + 16];
             for (i, state) in states.iter().enumerate() {
-                for axis in 0..3 {
-                    let v = (state.position[axis] * 10000.0).round() as i16;
+                for (axis, position) in state.position.iter().enumerate() {
+                    let v = (position * 10000.0).round() as i16;
                     let p = 8 + i * 8 + axis * 2;
                     content[p..p + 2].copy_from_slice(&v.to_le_bytes());
                 }

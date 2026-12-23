@@ -122,8 +122,12 @@ impl Timeline {
         for role in &mut layout.roles[output..pcm.object_channels.len()] {
             *role = ObjectRole::Dynamic;
         }
-        for index in output..pcm.object_channels.len() {
-            layout.room[index] = self.0.latest_room(index);
+        for (index, room) in layout.room[..pcm.object_channels.len()]
+            .iter_mut()
+            .enumerate()
+            .skip(output)
+        {
+            *room = self.0.latest_room(index);
         }
         debug_assert_eq!(
             mapping

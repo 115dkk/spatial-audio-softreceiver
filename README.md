@@ -54,7 +54,7 @@ apps/
 
 ## 빌드와 검사
 
-Rust 툴체인은 `rust-toolchain.toml`(1.99.0)이 정합니다.
+Rust 툴체인은 `rust-toolchain.toml`(1.100.1)이 정합니다.
 
 ```powershell
 cargo fmt --all -- --check
