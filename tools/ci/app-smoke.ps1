@@ -17,7 +17,7 @@ param(
     # The app's own limit (`--smoke N`).
     [int] $Seconds = 90,
     # How long the window stays after the smoke has passed.
-    [int] $Hold = 6,
+    [int] $Hold = 10,
     # The app is called stuck when it is still running this long after it
     # appeared.
     [int] $DumpAfter = 30,
@@ -68,20 +68,23 @@ function Show-Processes([int] $root) {
     }
 }
 
-# PrintWindow asks the window to draw itself (2: also what the GPU composes,
-# which is where the app draws); the screen copy is there in case that comes
-# back black.
-function Save-Pictures([int] $root, [string] $folder) {
-    $null = New-Item -ItemType Directory -Force -Path $folder
+# Compiling this takes seconds, in which the app would be gone: call it before
+# the app starts.
+function Initialize-Pictures {
     Add-Type -AssemblyName System.Drawing
-    if (-not ('SsrSmoke.Native' -as [type])) {
-        Add-Type -Namespace SsrSmoke -Name Native -MemberDefinition @'
+    Add-Type -Namespace SsrSmoke -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out RECT rect);
 [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
 [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
-    }
+}
+
+# PrintWindow asks the window to draw itself (2: also what the GPU composes,
+# which is where the app draws); the screen copy is there in case that comes
+# back black.
+function Save-Pictures([int] $root, [string] $folder) {
+    $null = New-Item -ItemType Directory -Force -Path $folder
     $window = (Get-Process -Id $root).MainWindowHandle
     if ($window -eq [IntPtr]::Zero) {
         Write-Host '  the app has no window to take a picture of'
@@ -132,6 +135,7 @@ function Show-Aftermath {
 }
 
 Show 'Display adapters' { Show-Display }
+if ($Pictures) { Show 'What takes the pictures' { Initialize-Pictures } }
 
 $arguments = @('run', '--locked', '-p', $AppName)
 if ($Build -eq 'release') { $arguments += '--release' }
