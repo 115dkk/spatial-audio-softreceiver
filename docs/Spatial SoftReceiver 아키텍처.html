@@ -238,11 +238,11 @@ footer.sources ul { padding-left: 1.2em; }
 
 <div class="page">
   <header class="top">
-    <p class="eyebrow">설계서 · 2026-10-11 초안, 2026-10-13 고침</p>
+    <p class="eyebrow">설계서 · 2026-10-11 초안, 2026-10-13 고침, 2026-12-23 화면을 GPUI로(ADR 0048)</p>
     <h1>Spatial SoftReceiver 아키텍처</h1>
     <p class="lede prose">게임, 음악, 영화의 소리(Dolby Atmos 포함)를 가상 HDMI 장치로 받아 디코드하고 공간에 배치한 뒤, 실제 스피커나 헤드폰(개인 측정 BRIR)으로 내보내는 Windows 앱의 구조를 정합니다. AV 리시버가 하던 일을 PC 안에서 소프트웨어로 합니다. 스택은 이미 정했으므로 여기서는 모듈의 자리와 인터페이스, 시임(seam), 실시간 스레드와 클럭, 그리고 한 번 서명하면 다시 고칠 수 없는 드라이버의 계약을 다룹니다.</p>
     <div class="meta-row" aria-label="색이 뜻하는 신뢰 수준">
-      <span><i class="dot z-app"></i>화면 · Tauri + TypeScript</span>
+      <span><i class="dot z-app"></i>화면 · GPUI</span>
       <span><i class="dot z-safe"></i>safe Rust</span>
       <span><i class="dot z-unsafe"></i>unsafe Rust (ssr-sys)</span>
       <span><i class="dot z-kernel"></i>커널 드라이버</span>
@@ -265,6 +265,7 @@ footer.sources ul { padding-left: 1.2em; }
     <h2>전체 아키텍처</h2>
     <p class="prose">가로 띠는 신뢰 수준입니다. 위로 갈수록 안전하고 고치기 쉬우며, 아래로 갈수록 실수의 대가가 큽니다. 오디오는 왼쪽 아래 소스에서 들어와 커널을 지나 왼쪽으로 올라간 뒤, safe Rust를 가로질러 오른쪽 아래 출력 장치로 나갑니다. 시나리오를 고르면 그 흐름에 쓰이는 모듈만 남고, 모듈을 누르면 인터페이스와 검증 방법이 그래프 아래에 나옵니다.</p>
     <div id="arch-graph"><p class="graph-fallback">그래프를 불러오는 중입니다. 계속 이 문장이 보이면 React 스크립트를 받지 못한 것이니 페이지를 새로 고쳐 주세요.</p></div>
+    <p class="small prose">2026-12-23에 화면을 Tauri 2와 TypeScript에서 Rust와 GPUI로 옮겼습니다(ADR 0048). 그래프와 모듈 카드에 남은 Tauri, IPC, <code>listen</code>은 첫 초안의 기록입니다. 화면은 이제 같은 프로세스에서 <code>Intent</code>와 <code>Snapshot</code>을 Rust 값 그대로 주고받습니다.</p>
     <p class="small prose">그래프와 시나리오는 첫 초안의 모양대로 헤드폰 출력과 엔드포인트 하나를 그립니다. 스피커 출력과 <code>speakers</code> 크레이트(ADR 0030), 엔드포인트 셋과 시간선 믹서(ADR 0028)는 그래프에 없고, 아래 '크레이트와 의존 방향', '실행 시 스레드와 클럭', '드라이버 v1 계약' 절에 적었습니다.</p>
   </section>
 
@@ -317,7 +318,7 @@ footer.sources ul { padding-left: 1.2em; }
     <div class="prose">
       <p>지난 논의에서 정한 결정입니다. 이 문서는 이것들을 전제로 하고 다시 따지지 않습니다. 저장소를 만들 때 하나씩 ADR로 남깁니다.</p>
       <ul>
-        <li><strong>셸과 권위:</strong> 화면은 Tauri 2와 TypeScript가 그리고, 상태와 판단은 모두 Rust가 가집니다.</li>
+        <li><strong>셸과 권위:</strong> 화면은 GPUI로 표시하고(ADR 0048, 처음에는 Tauri 2와 TypeScript), 상태와 판단은 모두 감독자가 가집니다.</li>
         <li><strong>unsafe 격리:</strong> 손으로 쓰는 unsafe는 <code>ssr-sys</code> 한 크레이트에만 두고, 다른 크레이트 루트에는 모두 <code>#![forbid(unsafe_code)]</code>를 겁니다. Impulcifer 3.x처럼 <code>unsafe-budget.toml</code>과 정책 테스트로 지킵니다.</li>
         <li><strong>라이선스:</strong> 사용자 모드는 MIT로 내고, 드라이버는 SysVAD에서 출발한 MS-PL로 둡니다. 둘은 IOCTL로만 대화하는 별개 프로그램입니다.</li>
         <li><strong>서명:</strong> EV 인증서(SSL.com 개인사업자, $359)를 한 번 사서 Microsoft 증명 서명을 받습니다. 드라이버는 최소로 만들어 얼립니다.</li>
@@ -566,7 +567,7 @@ footer.sources ul { padding-left: 1.2em; }
 │  ├─ ssr-sys/          unsafe 전부 (Windows 전용): ring, output, host, install
 │  └─ ssr-policy/       게이트 테스트: forbid 검사, unsafe 예산, features.toml
 ├─ apps/
-│  ├─ spatial-softreceiver/        Tauri 2: src-tauri(배선) + ui/(TypeScript)
+│  ├─ spatial-softreceiver/        셸: 창, 트레이, 제어 스레드 (화면은 crates/screen, skin-*)
 │  ├─ ssr-setup/        관리자 단발 도우미 (UAC 한 번)
 │  └─ ssr-replay/       덤프 → WAV, CI 골든
 ├─ features.toml        기능 등록부 (구현 표시에는 검증 테스트가 있어야 함)
@@ -579,7 +580,7 @@ footer.sources ul { padding-left: 1.2em; }
                 │               │           └─> convolver ──> realfft
                 │               └─> brir ──> convolver, hound, rubato
                 ├─> ssr-sys ──> ssr-abi, ssr-types, wasapi, windows   [Windows 전용, unsafe]
-                └─> tauri 2, tauri-plugin-*, velopack
+                └─> screen ─> skin-* ─> screen-kit ─> gpui-kit, velopack
 apps/ssr-setup  ──> ssr-sys (install 모듈만)
 apps/ssr-replay ──> engine, ssr-abi                                    (ssr-sys 없음 → Linux CI)
 모든 크레이트    ──> ssr-types</pre>
@@ -800,7 +801,7 @@ impl&lt;H: Host&gt; Supervisor&lt;H&gt; {
         <rect x="10" y="304" width="940" height="52" rx="10" class="lane-ctl"/>
         <text x="24" y="335" class="lane-title">제어 스레드</text>
         <text x="96" y="335" class="lane-note">supervisor · brir::prepare · 장치 알림 · 30 Hz 상태 샘플</text>
-        <text x="936" y="335" text-anchor="end" class="lane-note">화면은 별도 WebView 프로세스</text>
+        <text x="936" y="335" text-anchor="end" class="lane-note">화면은 같은 프로세스의 UI 스레드(GPUI)</text>
         <path d="M430,304 V234" class="wire ctl" marker-end="url(#ah-ctl)"/>
         <text x="438" y="268" class="wlabel">준비된 출력단 포인터 교체</text>
         <path d="M700,230 V300" class="wire ctl" marker-end="url(#ah-ctl)"/>

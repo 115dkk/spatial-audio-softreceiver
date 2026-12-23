@@ -1,4 +1,4 @@
-<p align="center"><img src="apps/spatial-softreceiver/ui/public/mark.svg" width="112" alt="" /></p>
+<p align="center"><img src="crates/skin-standard/src/mark.svg" width="112" alt="" /></p>
 
 # Spatial SoftReceiver · 공간 소프트리시버
 

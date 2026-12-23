@@ -961,7 +961,7 @@ tests = [
   "supervisor::a_real_session_runs_behind_the_engine_handle",
   "supervisor::restore_point_v2_round_trips_reads_v1_and_rejects_other_versions",
 ]
-note = "ADR 0013: supervisor::machine holds the wizard steps (Welcome, Unsupported, NotTestSigning, Driver, RebootRequired, ChooseOutput), Ready, Running, Faulted and Quit; the OS is reached only through the ssr-types Host port (platform facts, driver state, outputs with our endpoint numbers, the three default roles, ssr-setup, the restore point) and the engine through Launcher/EngineHandle (Session implements it). Enabling writes the restore point, takes the three roles and launches; disabling, a fault and quit restore only the roles that still point at us (restore_roles, shared with the guard), falling back to the chosen output when the previous device is gone or was ours. A recoverable engine fault (lost output or capture) keeps Running while the engine reconnects and stops only after Config::fault_grace (15 s). The chosen output is kept by id and name and re-found by a unique name after an id change. Tested on Linux with a scripted Fake Host and a fake engine, plus one real Session behind the handle. The Windows Host adapter is ssr-sys::host (ADR 0032) and the Tauri shell drives the machine from its control thread (app.shell)."
+note = "ADR 0013: supervisor::machine holds the wizard steps (Welcome, Unsupported, NotTestSigning, Driver, RebootRequired, ChooseOutput), Ready, Running, Faulted and Quit; the OS is reached only through the ssr-types Host port (platform facts, driver state, outputs with our endpoint numbers, the three default roles, ssr-setup, the restore point) and the engine through Launcher/EngineHandle (Session implements it). Enabling writes the restore point, takes the three roles and launches; disabling, a fault and quit restore only the roles that still point at us (restore_roles, shared with the guard), falling back to the chosen output when the previous device is gone or was ours. A recoverable engine fault (lost output or capture) keeps Running while the engine reconnects and stops only after Config::fault_grace (15 s). The chosen output is kept by id and name and re-found by a unique name after an id change. Tested on Linux with a scripted Fake Host and a fake engine, plus one real Session behind the handle. The Windows Host adapter is ssr-sys::host (ADR 0032) and the app's shell drives the machine from its control thread (app.shell)."
 
 [[feature]]
 id = "supervisor.live_session"
@@ -1675,11 +1675,17 @@ tests = [
   "spatial-softreceiver::a_broken_or_foreign_settings_file_starts_fresh",
   "spatial-softreceiver::state_dir_falls_back_to_the_temp_dir_without_local_app_data",
   "spatial-softreceiver::args_parse_smoke_and_minimized",
-  "ssr-types::typescript_bindings_match_the_types",
-  "ssr-types::snapshot_fixtures_match_the_types",
+  "spatial-softreceiver::session_end_requests_quit_and_waits_for_completion",
+  "spatial-softreceiver::session_end_joins_an_existing_quit_without_losing_smoke_failure",
+  "spatial-softreceiver::a_dead_control_thread_restores_before_reporting_failure",
+  "spatial-softreceiver::stalled_quit_uses_restore_and_neither_wait_is_unbounded",
+  "spatial-softreceiver::second_launch_requests_window_until_owner_drops_lock",
+  "spatial-softreceiver::login_entry_keeps_product_name_and_quotes_only_the_executable",
+  "spatial-softreceiver::placement_keeps_restore_rectangle_and_maximized_state",
+  "spatial-softreceiver::pending_snapshots_are_fifo_and_only_the_freshest_meter_survives",
   "supervisor::every_fixture_sentence_is_the_supervisors",
 ]
-note = "ADR 0001 (2026-10-15 addendum): apps/spatial-softreceiver is the Tauri 2 shell. A control thread (never the UI thread, so the Windows host can join the multithreaded apartment) owns the supervisor: it takes intents over a channel, polls every 33 ms, emits the `snapshot` event when the phase, an intent or a notice changes it (and every second when the output list differs), emits `meters` (EngineStatus) at the tick rate while Running, and persists supervisor::Settings as %LOCALAPPDATA%\\Spatial SoftReceiver\\settings.json after new and every successful intent. Two commands (dispatch, snapshot) and two events are the whole IPC; the TypeScript bindings (ui/src/bindings.ts) and the snapshot fixtures the screens are tested with are generated from ssr-types by tests/ui_contract.rs and compared in CI. The Windows launcher opens the driver ring and WASAPI (exclusive with shared fallback) with the profile resolved by the supervisor. Tray (open, enable/disable, quit), close to tray, single instance, autostart on login, and a --smoke mode the Windows CI runs (WebView2 draws the screens and asks for a snapshot). The screens (ui/, vitest + gallery screenshots) are the wizard, the status screen with 30 Hz meters, a profile screen, and settings. The installer and Velopack updates are app.installer; the Korean/English catalogues, the language contract and the settings screen's language selector are app.english. ADR 0033: an ordinary launch starts ssr-guard and exits; the guard launches the app with --guarded, and that app writes a one-line heartbeat (ssr_types::app::Heartbeat) to stdout every refresh; --resume (after the guard restarted it) enables once from Ready. At startup a restore point left by a previous instance is restored before the supervisor exists, and the guard's marker becomes a note on the first snapshot (Supervisor::note)"
+note = "ADR 0001 and 0048: apps/spatial-softreceiver is the shell on GPUI. A control thread (never the UI thread, so the Windows host can join the multithreaded apartment) owns the supervisor: it takes intents over a channel, polls every 33 ms, hands out a snapshot when the phase, an intent or a notice changes it (and every second when the output list differs), the meters (EngineStatus) at the tick rate while Running, and persists supervisor::Settings as %LOCALAPPDATA%\\Spatial SoftReceiver\\settings.json after new and every successful intent. A channel carries both to one GPUI foreground task, which updates the screen_kit::Screen entity; the screen reaches back through screen_kit::Backend. The Windows launcher opens the driver ring and WASAPI (exclusive with shared fallback) with the profile resolved by the supervisor. Tray (open, enable/disable, quit), closing the window leaves the app in the tray and opening makes a new window over the same Screen, one instance (app.lock), autostart on login, and a --smoke mode the Windows CI runs (the window opens and draws its first frames, and a picture of it is kept). The screens are app.screen. The installer and Velopack updates are app.installer; the Korean/English catalogues, the language contract and the settings screen's language selector are app.english. ADR 0033: an ordinary launch starts ssr-guard and exits; the guard launches the app with --guarded, and that app writes a one-line heartbeat (ssr_types::app::Heartbeat) to stdout every refresh; --resume (after the guard restarted it) enables once from Ready. At startup a restore point left by a previous instance is restored before the supervisor exists, and the guard's marker becomes a note on the first snapshot (Supervisor::note)"
 
 [[feature]]
 id = "app.english"
@@ -1690,8 +1696,6 @@ tests = [
   "supervisor::every_message_renders_nonempty_and_distinct_in_both_languages",
   "supervisor::language_defaults_overrides_resets_and_rerenders_errors_in_every_phase",
   "supervisor::default_language_and_failed_profile_errors_follow_language_changes",
-  "ssr-types::typescript_bindings_match_the_types",
-  "ssr-types::snapshot_fixtures_match_the_types",
   "supervisor::every_fixture_sentence_is_the_supervisors",
   "ssr-guard::every_marker_reason_has_both_languages_without_changing_the_record",
   "ssr-guard::only_a_supported_envelope_with_explicit_language_overrides_the_os",
@@ -1702,7 +1706,7 @@ tests = [
   "spatial-softreceiver::apply_errors_render_in_both_languages_and_keep_the_detail",
   "spatial-softreceiver::an_update_error_speaks_the_language_and_never_quits",
 ]
-note = "ADR 0001: Language Ko/En, SetLanguage(Some) override and None OS fallback; resolved Snapshot.language selects matching Korean/English UI catalogues and document language. Supervisor Message renders user sentences in the selected language. Shell tray labels and guard marker sentences follow that choice; sys-locale supplies the OS default. UI vitest test/i18n.test.ts checks recursive catalogue keys/function signatures, every fixture on status/profile/settings/wizard screens without UI-owned Hangul, live language switches, source-data preservation, picker text and bridge validation, and the settings screen's language select (auto/ko/en sends SetLanguage). The guard's toast and the shell's update errors render in the resolved language too."
+note = "ADR 0001: Language Ko/En, SetLanguage(Some) override and None OS fallback; resolved Snapshot.language selects matching Korean/English UI catalogues and document language. Supervisor Message renders user sentences in the selected language. Shell tray labels and guard marker sentences follow that choice; sys-locale supplies the OS default. Both languages' screen text is one generated static table each (ssr_i18n::screen), so a missing sentence does not compile; the skins' tests and the gallery check every fixture on every page for Hangul on an English screen. The guard's toast and the shell's update errors render in the resolved language too."
 
 [[feature]]
 id = "app.skins"
@@ -1713,8 +1717,45 @@ tests = [
   "supervisor::skin_changes_in_every_phase_and_is_refused_after_quit",
   "supervisor::skin_change_keeps_the_current_error",
   "supervisor::skin_settings_migrate_and_survive_a_supervisor_restart",
+  "screen::another_skin_takes_over_without_a_new_window",
+  "screen::tab_works_after_the_focused_control_is_gone",
+  "screen-model::the_playground_asks_on_the_way_in_and_twice_on_the_way_out",
+  "screen-model::the_closing_screen_keeps_its_skin",
+  "skin-standard::every_control_sends_its_intent",
+  "skin-standard::no_intent_is_without_a_control",
+  "skin-standard::the_keyboard_reaches_every_control_that_sends",
+  "skin-pedal::the_settings_face_sends",
+  "skin-pedal::the_keyboard_reaches_every_kind_of_part",
+  "skin-pedal::a_bar_graph_follows_every_status",
+  "skin-console::every_state_is_drawn_on_every_page_in_both_languages",
+  "skin-console::the_settings_page_sends_every_choice",
 ]
-note = "ADR 0041: screen skins are whole renderers of the same contract. Intent::SetSkin and Snapshot.skin (the supervisor saves the choice like the language; every phase but Quit; a kept error survives). The screen loads one skin's chunk and stylesheet per page and reloads when the snapshot names another skin (ui/src/main.ts); every skin draws through the shared controller (ui/src/skins/controller.ts) so sending, the settle wait, error bands and focus behave the same. Skins: standard (the original screen), pedal (ADR 0046: an effects pedal of today whose every face is parts, replacing the receiver front panel; a stored panel reads as pedal), console (health line, pipeline map, tables, command palette). playground (ADR 0047: the console renderer under overblown SaaS copy laid over the catalog from i18n/playground, with tips, PRO chips and modals that ask after an intent has gone; vitest test/skin-playground.test.ts, ssr-i18n::playground_has_fifty_unique_tips_per_language). The gallery shoots every scene in every skin and posts one review issue per skin. Partial until the pedal and console skins reach every capability of the standard skin (vitest test/skin-*.test.ts) and the skin switch is checked in the installed app."
+note = "ADR 0041 and 0048: screen skins are whole renderers of the same contract, a crate each. Intent::SetSkin and Snapshot.skin (the supervisor saves the choice like the language; every phase but Quit; a kept error survives). crates/screen shows the skin the snapshot names and swaps the view in place when it names another; every skin draws from screen_kit::Frame over the one controller (screen-model) so sending, the settle wait and error bands behave the same. Skins: standard (a quiet utility), pedal (ADR 0046: an effects pedal of today whose every face is parts; a stored panel reads as pedal), console (health line, pipeline map, tables, command palette), playground (ADR 0047: the console renderer under overblown SaaS copy laid over the catalog from i18n/playground, with tips, PRO chips and modals that ask after an intent has gone). The gallery (apps/ssr-gallery) takes a picture of every scene in every skin and ui-gallery.yml posts one review issue per skin. Partial until the skin switch is checked in the installed app."
+
+[[feature]]
+id = "app.screen"
+kind = "app"
+milestone = "M4"
+status = "partial"
+tests = [
+  "screen-model::one_intent_at_a_time_until_the_snapshot_after_the_reply",
+  "screen-model::a_refusal_stays_until_the_state_moves_on",
+  "screen-model::a_closed_error_comes_back_when_its_sentence_changes",
+  "screen-model::live_inputs_and_meter_groups_use_the_latest_frame",
+  "screen-model::dense_names_neither_overlap_nor_cover_another_direction",
+  "screen-kit::a_control_sends_and_a_refusal_is_told",
+  "screen-kit::a_held_intent_keeps_the_control_busy",
+  "screen-kit::no_korean_word_is_split_over_two_lines",
+  "screen-kit::the_fonts_are_the_ones_the_readme_names",
+  "screen::sounds_move_between_two_drawings_of_the_page",
+  "screen::numbers_wait_for_the_page",
+  "screen::a_kept_page_never_shows_what_is_past",
+  "screen::the_last_sound_goes_with_the_engine",
+  "screen-kit::a_very_long_text_is_laid_out_once_not_once_per_letter",
+  "screen-kit::a_line_is_never_cut_inside_a_letter",
+  "ssr-gallery::every_fixture_in_both_languages_and_every_main_tab",
+]
+note = "ADR 0048: the screens are Rust on GPUI 0.3 through GPUI Kit 1.0, without WebView2, JavaScript or Node. screen-model holds what needs no toolkit (the controller, formats, entrances, health, map geometry), screen-kit the parts every skin shares (the Screen entity, text that ends its lines between Korean words, SVG rasters, the parts that keep the meters' 30 Hz over a page drawn five times a second, the built-in fonts, the headless stage), screen-fixtures one snapshot per screen state. The skins' tests press every control on the stage; apps/ssr-gallery draws every scene with a software Vulkan driver on Linux and checks handles, sideways overflow, missing glyphs and Hangul on English screens. Partial until the app is used on a real PC: the runners show its window only through the smoke test."
 
 [[feature]]
 id = "app.i18n_catalog"
@@ -1724,24 +1765,22 @@ status = "implemented"
 tests = [
   "ssr-i18n::catalog_files_match_sources",
   "ssr-i18n::inf_names_match_catalog",
-  "ssr-i18n::typescript_screen_shapes_are_generated",
+  "ssr-i18n::screen_catalog_file_matches_sources",
+  "ssr-i18n::every_screen_text_has_a_reader",
   "ssr-i18n::repeated_placeholders_share_one_argument",
-  "ssr-i18n::literal_braces_are_decoded_by_both_generators",
-  "ssr-i18n::dollars_and_template_literals_are_escaped",
+  "ssr-i18n::literal_braces_are_decoded_for_strings_and_formats",
   "ssr-i18n::unmatched_braces_are_rejected",
   "ssr-i18n::identifiers_and_keywords_are_validated",
   "ssr-i18n::empty_strings_are_rejected_at_every_leaf",
   "ssr-i18n::endpoint_names_count_utf16_units",
   "ssr-i18n::multiline_docs_and_selector_collisions_generate_safe_rust",
-  "ssr-i18n::typescript_object_keys_are_always_quoted",
   "ssr-i18n::powershell_catalog_has_a_bom_equal_keys_and_escaped_apostrophes",
-  "ssr-i18n::playground_catalog_file_matches_sources",
   "ssr-i18n::playground_has_fifty_unique_tips_per_language",
   "ssr-live::english_help_is_the_derived_help_and_korean_help_is_complete",
   "ssr-replay::english_help_is_the_derived_help_and_korean_help_is_complete",
   "ssr-setup::english_help_is_the_derived_help_and_korean_help_is_complete",
 ]
-note = "한국어와 영어 TOML을 사용자 문구의 단일 원본으로 삼고, 시험이 Rust·TypeScript·PowerShell 카탈로그 생성 결과와 커밋된 파일을 대조합니다. PowerShell 자료는 UTF-8 BOM, 같은 키·자리표시자와 작은따옴표 이스케이프를 검사하고, INF 이름도 같은 원본과 일치하는지 검사합니다. 명령줄 도구의 도움말은 영어가 clap derive와 바이트까지 같고 한국어에는 영어 설명이나 머리말이 남지 않는지 도구마다 검사합니다."
+note = "한국어와 영어 TOML을 사용자 문구의 단일 원본으로 삼고, 시험이 Rust(문장 함수와 화면의 정적 표)·PowerShell 카탈로그 생성 결과와 커밋된 파일을 대조합니다. PowerShell 자료는 UTF-8 BOM, 같은 키·자리표시자와 작은따옴표 이스케이프를 검사하고, INF 이름도 같은 원본과 일치하는지 검사합니다. 명령줄 도구의 도움말은 영어가 clap derive와 바이트까지 같고 한국어에는 영어 설명이나 머리말이 남지 않는지 도구마다 검사합니다."
 
 [[feature]]
 id = "app.profile_intents"
