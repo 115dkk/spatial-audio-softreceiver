@@ -36,8 +36,10 @@ pub trait Backend: 'static {
     /// Whether the app starts at login; `None` when the OS does not say.
     fn autostart(&self, cx: &mut App) -> Task<Option<bool>>;
 
-    /// Answers with what the OS holds afterwards.
-    fn set_autostart(&self, enabled: bool, cx: &mut App) -> Task<Option<bool>>;
+    /// Answers with what the OS holds afterwards and, when that is not what was
+    /// asked for, why.
+    fn set_autostart(&self, enabled: bool, cx: &mut App)
+    -> Task<(Option<bool>, Option<UserError>)>;
 
     fn open_link(&self, link: Link, cx: &mut App);
 

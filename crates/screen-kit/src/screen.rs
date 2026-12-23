@@ -244,8 +244,11 @@ impl Screen {
         self.view(|view| view.autostart_wanted = Some(enabled), cx);
         let set = self.backend.clone().set_autostart(enabled, cx);
         cx.spawn(async move |this, cx| {
-            let held = set.await;
+            let (held, refused) = set.await;
             this.update(cx, |this, cx| {
+                if let Some(refused) = refused {
+                    this.report(refused, cx);
+                }
                 this.view(
                     |view| {
                         view.autostart = held.or(view.autostart);

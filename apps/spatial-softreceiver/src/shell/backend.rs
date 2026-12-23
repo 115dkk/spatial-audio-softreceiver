@@ -9,7 +9,7 @@ use futures_channel::oneshot;
 use gpui_kit::{AnyWindowHandle, App, SharedString, Task};
 use rfd::AsyncFileDialog;
 use screen_kit::{Backend, FileKind, Link};
-use ssr_types::app::{Intent, UserError};
+use ssr_types::app::{Intent, NextAction, UserError};
 
 use super::{Event, Events, post};
 use crate::{control::Bridge, desktop, ending::Ending, log, update};
@@ -104,10 +104,14 @@ impl Backend for Port {
     }
 
     fn autostart(&self, cx: &mut App) -> Task<Option<bool>> {
-        cx.background_executor().spawn(async { login(None) })
+        cx.background_executor().spawn(async { login(None).0 })
     }
 
-    fn set_autostart(&self, enabled: bool, cx: &mut App) -> Task<Option<bool>> {
+    fn set_autostart(
+        &self,
+        enabled: bool,
+        cx: &mut App,
+    ) -> Task<(Option<bool>, Option<UserError>)> {
         cx.background_executor()
             .spawn(async move { login(Some(enabled)) })
     }
@@ -128,19 +132,34 @@ impl Backend for Port {
     }
 }
 
-fn login(change: Option<bool>) -> Option<bool> {
-    let auto = desktop::login(&std::env::current_exe().ok()?).ok()?;
-    if let Some(enable) = change {
-        let result = if enable {
-            auto.enable()
-        } else {
-            auto.disable()
-        };
-        if let Err(error) = result {
-            log::line(&format!("shell: change autostart: {error}"));
-        }
-    }
-    auto.is_enabled()
+/// What the OS holds, after the change if there is one, and why that failed.
+/// The reason is the system's own words, such as a policy's.
+fn login(change: Option<bool>) -> (Option<bool>, Option<UserError>) {
+    let refused = |error: String| {
+        log::line(&format!("shell: change autostart: {error}"));
+        change.map(|_| UserError {
+            message: error,
+            next: NextAction::None,
+        })
+    };
+    let auto = match std::env::current_exe()
+        .map_err(|error| error.to_string())
+        .and_then(|exe| desktop::login(&exe).map_err(|error| error.to_string()))
+    {
+        Ok(auto) => auto,
+        Err(error) => return (None, refused(error)),
+    };
+    let changed = match change {
+        Some(true) => auto.enable(),
+        Some(false) => auto.disable(),
+        None => Ok(()),
+    };
+    let held = auto
+        .is_enabled()
         .inspect_err(|error| log::line(&format!("shell: read autostart: {error}")))
-        .ok()
+        .ok();
+    (
+        held,
+        changed.err().and_then(|error| refused(error.to_string())),
+    )
 }

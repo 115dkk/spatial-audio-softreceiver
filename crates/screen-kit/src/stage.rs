@@ -144,9 +144,12 @@ impl Backend for ShellHandle {
         Task::ready(self.0.autostart)
     }
 
-    fn set_autostart(&self, enabled: bool, _: &mut App) -> Task<Option<bool>> {
+    fn set_autostart(&self, enabled: bool, _: &mut App) -> Task<(Option<bool>, Option<UserError>)> {
         self.0.ask(Asked::Autostart(enabled));
-        Task::ready(Some(enabled))
+        Task::ready(match self.0.refusals.borrow_mut().pop() {
+            Some(refused) => (self.0.autostart, Some(refused)),
+            None => (Some(enabled), None),
+        })
     }
 
     fn open_link(&self, link: Link, _: &mut App) {
@@ -455,7 +458,8 @@ impl Stage {
             .collect()
     }
 
-    /// The next intent is refused with this.
+    /// The next intent, or the next change of the login start, is refused with
+    /// this.
     pub fn refuse(&mut self, error: UserError) {
         self.shell.refusals.borrow_mut().push(error);
     }

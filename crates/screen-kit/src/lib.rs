@@ -28,6 +28,7 @@ pub mod stage;
 
 pub use art::{Art, art};
 pub use backend::{Backend, FileKind, Link};
+pub use gpui_kit::accesskit::Live as Announce;
 pub use live::{Live, moving};
 pub use print::{Lip, Print, print};
 pub use screen::{Frame, Scheme, Screen};

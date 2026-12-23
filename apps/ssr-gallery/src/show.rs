@@ -41,8 +41,8 @@ impl Backend for Preview {
     fn autostart(&self, _: &mut App) -> Task<Option<bool>> {
         Task::ready(self.autostart)
     }
-    fn set_autostart(&self, enabled: bool, _: &mut App) -> Task<Option<bool>> {
-        Task::ready(Some(enabled))
+    fn set_autostart(&self, enabled: bool, _: &mut App) -> Task<(Option<bool>, Option<UserError>)> {
+        Task::ready((Some(enabled), None))
     }
     fn open_link(&self, link: Link, _: &mut App) {
         eprintln!("{link:?}");

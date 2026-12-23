@@ -2,6 +2,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::Range;
 use std::rc::Rc;
 
+use gpui_kit::accesskit::Live;
 use gpui_kit::{
     App, AvailableSpace, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
     LayoutId, Pixels, Role, ShapedLine, SharedString, Style, TextAlign, TextRun, TextStyle, Window,
@@ -36,6 +37,7 @@ pub fn print(text: impl Into<SharedString>) -> Print {
         balance: false,
         tracking: px(0.),
         lip: None,
+        live: Live::Off,
     }
 }
 
@@ -56,6 +58,7 @@ pub struct Print {
     balance: bool,
     tracking: Pixels,
     lip: Option<Lip>,
+    live: Live,
 }
 
 impl Print {
@@ -63,6 +66,19 @@ impl Print {
     /// already carries it as its label, or decoration.
     pub fn quiet(mut self) -> Self {
         self.id = None;
+        self
+    }
+
+    /// A screen reader says it as soon as it appears or changes: `Assertive`
+    /// for an error, `Polite` for news that can wait for the end of a sentence.
+    /// The role of what holds it (an alert, a status) does not do that.
+    ///
+    /// Put it alone in an element with an id of its own (a band's, a note's):
+    /// that is what tells it from the last one. The other prints are numbered
+    /// through the frame, and one more above would make this a new text.
+    pub fn announced(mut self, live: Live) -> Self {
+        self.id = Some(ElementId::Name("announced".into()));
+        self.live = live;
         self
     }
 
@@ -373,6 +389,9 @@ impl Element for Print {
 
     fn write_a11y_info(&self, node: &mut gpui_kit::accesskit::Node) {
         node.set_value(self.text.to_string());
+        if self.live != Live::Off {
+            node.set_live(self.live);
+        }
     }
 
     fn request_layout(
@@ -511,7 +530,27 @@ impl Element for Print {
 
 #[cfg(test)]
 mod tests {
-    use super::words;
+    use gpui_kit::accesskit::{Live, Node, Role};
+    use gpui_kit::prelude::*;
+
+    use super::{begin_frame, print, words};
+
+    #[test]
+    fn only_what_is_announced_is_live_and_it_stays_the_same_text() {
+        let node = |print: &super::Print| {
+            let mut node = Node::new(Role::Label);
+            print.write_a11y_info(&mut node);
+            node
+        };
+        begin_frame();
+        let error = print("끊김").announced(Live::Assertive);
+        let _one_more_above = print("알림");
+        let again = print("끊김").announced(Live::Assertive);
+        assert_eq!(node(&error).live(), Some(Live::Assertive));
+        assert_eq!(error.id(), again.id());
+        assert_eq!(node(&print("상태")).live(), None);
+        assert_ne!(print("상태").id(), print("상태").id());
+    }
 
     #[test]
     fn a_line_ends_between_korean_words() {
