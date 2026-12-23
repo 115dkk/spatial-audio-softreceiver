@@ -30,6 +30,15 @@ use crate::{kpi, profile_page, settings, setup, shell, sidebar, status, upmix_pa
 const GAP: f32 = 16.;
 /// A page is not wider than this, however wide the window is.
 const WIDEST: f32 = 1680.;
+/// What a page's length by key leaves in sight, and an arrow's step.
+const OVERLAP: f32 = 48.;
+const LINE: f32 = 48.;
+/// The key context of a part that uses every key that scrolls the page: a
+/// slider, an open list.
+pub(crate) const OWN_KEYS: &str = "OwnKeys";
+/// The key context of a part that uses the arrows alone. A select has GPUI
+/// Kit's, `Select`.
+pub(crate) const OWN_ARROWS: &str = "OwnArrows";
 /// An intent in flight for longer shows on the controls that wait for it. An
 /// answer takes them a second more at most, while the snapshot follows.
 const LONG: Duration = Duration::from_millis(1200);
@@ -42,6 +51,8 @@ pub(crate) struct State {
     pub traces: Traces,
     /// The minute of the status history that is read out.
     pub minute: Option<HistorySelection>,
+    /// The pointer is on the status history.
+    pub history_hovered: bool,
     /// The copy button that says it copied.
     pub copied: Option<&'static str>,
     /// The inputs whose errors are listed by kind.
@@ -67,6 +78,12 @@ impl State {
     /// its button, until Escape.
     pub(crate) fn shows_tip(&self, window: &Window) -> bool {
         (self.tip_hovered || self.tip_focus.is_focused(window)) && !self.tip_closed
+    }
+
+    /// The pointer or the keyboard is on the status history. The minute read
+    /// out goes on changing after that, unasked for.
+    pub(crate) fn reads_history(&self, window: &Window) -> bool {
+        self.history_hovered || self.history_focus.iter().any(|it| it.is_focused(window))
     }
 }
 
@@ -133,8 +150,15 @@ impl Console {
                 }
             }
         });
+        // After every element: only a key that nothing in this window has taken.
+        let scrolls = cx.observe_keystrokes(move |this, event, window, cx| {
+            if event.action.is_none() && window.window_handle() == here {
+                this.scroll_by_key(event, window, cx);
+            }
+        });
         let kept = vec![
             keys,
+            scrolls,
             cx.observe(&screen, |this, screen, cx| {
                 this.watch(&screen.read(cx).controller().moment(), cx);
                 cx.notify();
@@ -156,6 +180,7 @@ impl Console {
                 menu_open: false,
                 traces: Traces::default(),
                 minute: None,
+                history_hovered: false,
                 copied: None,
                 errors_open: HashSet::new(),
                 tip_hovered: false,
@@ -255,6 +280,62 @@ impl Console {
         false
     }
 
+    /// The keys that scroll a page: what stands on it without a control, such
+    /// as the facts at the foot of the settings, is out of Tab's reach.
+    fn scroll_by_key(&self, event: &KeystrokeEvent, window: &Window, cx: &mut Context<Self>) {
+        let menu = self.state.menu_open && is_narrow(window);
+        if self.finder.is_some() || menu || self.is_asked(cx) {
+            return;
+        }
+        let key = &event.keystroke;
+        let with = key.modifiers;
+        let space = key.key == "space";
+        if with.control || with.alt || with.platform || with.function || (with.shift && !space) {
+            return;
+        }
+        // Not by what the part did with the key: while its last change is in
+        // flight it is locked and lets the next press of a key held down pass.
+        let on = |context| event.context_stack.iter().any(|it| it.contains(context));
+        let page = self.screen.read(cx).page();
+        let whole = page.bounds().size.height - px(OVERLAP);
+        let step = match key.key.as_str() {
+            _ if on(OWN_KEYS) => return,
+            "up" | "down" if on(OWN_ARROWS) || on("Select") => return,
+            "space" if self.presses(window, cx) => return,
+            "space" if with.shift => -whole,
+            "space" | "pagedown" => whole,
+            "pageup" => -whole,
+            "down" => px(LINE),
+            "up" => px(-LINE),
+            "end" => page.max_offset().y,
+            "home" => -page.max_offset().y,
+            _ => return,
+        };
+        let at = page.offset();
+        let y = (at.y - step).clamp(-page.max_offset().y, px(0.));
+        if y != at.y {
+            page.set_offset(point(at.x, y));
+            cx.notify();
+        }
+    }
+
+    /// The keyboard is on something Space presses, not on the page, on what
+    /// holds the page or on a part of it that is only read.
+    fn presses(&self, window: &Window, cx: &App) -> bool {
+        let state = &self.state;
+        window.focused(cx).is_some_and(|focused| {
+            !focused.contains(&self.main_focus, window)
+                && !state.history_focus.contains(&focused)
+                && !state.section_focus.values().any(|it| *it == focused)
+        })
+    }
+
+    /// A question stands over the page.
+    fn is_asked(&self, cx: &App) -> bool {
+        let view = self.screen.read(cx).controller().view();
+        view.skin_question.is_some() || self.trim.is_asking(cx)
+    }
+
     /// Runs a command of the finder, unless it cannot run now.
     pub(crate) fn run(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         if command.reason.is_some() {
@@ -267,8 +348,7 @@ impl Console {
 
     pub(crate) fn open_finder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let moment = self.screen.read(cx).controller().moment();
-        let asked = moment.view.skin_question.is_some() || self.trim.is_asking(cx);
-        if self.finder.is_some() || asked || moment.snapshot.phase == Phase::Quit {
+        if self.finder.is_some() || self.is_asked(cx) || moment.snapshot.phase == Phase::Quit {
             return;
         }
         self.state.menu_open = false;
@@ -407,6 +487,11 @@ impl Console {
     }
 }
 
+/// The sidebar is put away.
+fn is_narrow(window: &Window) -> bool {
+    f32::from(window.viewport_size().width) < shell::NARROW
+}
+
 /// Milliseconds since the app first moved anything. Never goes back.
 pub(crate) fn steady_ms(cx: &mut App) -> u64 {
     let now = cx.background_executor().now();
@@ -430,9 +515,13 @@ impl Render for Console {
         if !self.state.tip_hovered && !self.state.tip_focus.is_focused(window) {
             self.state.tip_closed = false;
         }
+        if self.laid.as_ref() != Some(&shown) {
+            // What went with its page tells of no pointer leaving it.
+            self.state.history_hovered = false;
+        }
 
         let view = window.viewport_size();
-        let narrow = f32::from(view.width) < shell::NARROW;
+        let narrow = is_narrow(window);
         let margin = if narrow { 16. } else { 24. };
         let side = if narrow { 0. } else { shell::SIDE };
         let wide = (f32::from(view.width) - side - margin * 2.).min(WIDEST);

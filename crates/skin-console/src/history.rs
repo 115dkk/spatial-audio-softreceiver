@@ -8,9 +8,9 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, HitboxBehavior, KeyDownEvent, MouseMoveEvent, Pixels, Role,
-    SharedString, canvas, div, fill as quad_fill, point, px, size,
+    SharedString, Window, canvas, div, fill as quad_fill, point, px, size,
 };
-use screen_kit::print;
+use screen_kit::{Announce, print};
 use screen_model::Text;
 use screen_model::entrance::app_mode;
 use screen_model::health::{History, HistoryRow, HistorySelection, SLOTS, history, readout};
@@ -39,7 +39,7 @@ pub(crate) const fn part_id(part: HealthPart) -> &'static str {
     }
 }
 
-pub(crate) fn panel(d: &Draw, item: usize, cx: &App) -> AnyElement {
+pub(crate) fn panel(d: &Draw, item: usize, window: &Window, cx: &App) -> AnyElement {
     let t = d.t;
     let c = &t.console;
     let p = &d.p;
@@ -81,6 +81,9 @@ pub(crate) fn panel(d: &Draw, item: usize, cx: &App) -> AnyElement {
         .caption()
         .figures()
         .map(|this| match words {
+            Some(words) if d.state.reads_history(window) => {
+                this.child(print(words).announced(Announce::Polite))
+            }
             Some(words) => this.child(print(words).quiet()),
             None => this
                 .text_color(p.text_2)
@@ -93,7 +96,16 @@ pub(crate) fn panel(d: &Draw, item: usize, cx: &App) -> AnyElement {
             .pr(px(if wide { end } else { 10. }))
             .child(inner)
     };
+    let console = d.console.clone();
     let rows = div()
+        .id("history-parts")
+        .on_hover(move |over, _, cx| {
+            let over = *over;
+            console.update(cx, |console, cx| {
+                console.state.history_hovered = over;
+                cx.notify();
+            });
+        })
         .flex()
         .flex_col()
         .gap(px(if wide { 2. } else { 6. }))

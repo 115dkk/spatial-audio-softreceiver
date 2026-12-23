@@ -443,6 +443,7 @@ fn picker(d: &Draw, lane: u16, locked: Option<&'static str>) -> AnyElement {
     d.choose(Choice {
         key: picker_key(lane).into(),
         label: lane_name(t, lane).into(),
+        about: None,
         current,
         items: options
             .into_iter()

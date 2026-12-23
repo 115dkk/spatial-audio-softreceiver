@@ -14,7 +14,8 @@ use gpui_kit::{
 use screen_kit::print;
 use ssr_types::app::Intent;
 
-use crate::controls::Type;
+use crate::console::OWN_KEYS;
+use crate::controls::{Type, named};
 use crate::draw::{Draw, Run};
 use crate::glyph::{Icon, spinner};
 use crate::theme::{CONTROL, INNER, Palette, SOFT};
@@ -32,6 +33,8 @@ pub(crate) struct Item {
 pub(crate) struct Choice {
     pub key: SharedString,
     pub label: SharedString,
+    /// What the label leaves to the row it stands in, for who hears it alone.
+    pub about: Option<SharedString>,
     pub items: Vec<Item>,
     /// `None` shows `placeholder`: a value no option has.
     pub current: Option<usize>,
@@ -75,7 +78,7 @@ impl Draw<'_> {
         }
         Drop {
             key: choice.key,
-            label: choice.label,
+            label: named(choice.about.as_ref(), &choice.label),
             options,
             current,
             placeholder: choice.placeholder,
@@ -360,6 +363,7 @@ fn menu_list(
                 .aria_selected(current == Some(index))
                 .aria_position_in_set(index + 1)
                 .aria_size_of_set(options.len())
+                .when_some(item.blocked.clone(), |this, why| this.aria_description(why))
                 .when(marked, |this| this.aria_active_descendant().bg(p.raised))
                 .flex()
                 .flex_none()
@@ -414,6 +418,7 @@ fn menu_list(
         .id(part(key, "list"))
         .role(Role::ListBox)
         .aria_label(label.clone())
+        .key_context(OWN_KEYS)
         .track_focus(list)
         .track_scroll(scroll)
         .occlude()

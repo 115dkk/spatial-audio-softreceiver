@@ -59,12 +59,12 @@ pub(crate) fn output_way(d: &Draw) -> &'static str {
     }
 }
 
-pub(crate) fn page(d: &Draw, _: &mut Window, cx: &mut App) -> Items {
+pub(crate) fn page(d: &Draw, window: &mut Window, cx: &mut App) -> Items {
     let map = map::panel(d, 4, d.room.half().width);
     let output = output(d);
     vec![
         kpi::panel(d, 0, cx),
-        history::panel(d, 1, cx),
+        history::panel(d, 1, window, cx),
         flow::panel(d, 2, cx),
         entrances::panel(d, 3),
         split(d, map, output),

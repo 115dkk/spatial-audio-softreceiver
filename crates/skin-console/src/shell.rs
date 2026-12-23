@@ -5,7 +5,7 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Div, FocusHandle, Pixels, Role, SharedString, Window, div, px};
-use screen_kit::print;
+use screen_kit::{Announce, print};
 use screen_model::banner::{self, BannerAction};
 use screen_model::health::{HealthAction, health};
 use screen_model::{Tab, Text, Tone};
@@ -254,7 +254,7 @@ pub(crate) fn health_line(d: &Draw) -> AnyElement {
                                 .strong()
                                 .text_size(HEAD)
                                 .line_height(px(23.))
-                                .child(print(state.title)),
+                                .child(print(state.title).announced(Announce::Polite)),
                         )
                         .children(
                             state
@@ -312,7 +312,7 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
         return None;
     }
     let p = &d.p;
-    let bands = d.errors.iter().enumerate().map(|(at, error)| {
+    let bands = d.errors.iter().map(|error| {
         let shown = banner::band(d.frame, error, |intent| d.offers(intent));
         let tint = p.tone(shown.tone);
         let close = |key: String, label: &'static str| {
@@ -320,14 +320,22 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
             let run = from_click(d.frame.does(move |screen, cx| screen.dismiss(&error, cx)));
             d.press(key, label, run).any_time().quiet().draw()
         };
-        let key = format!("banner-{at}");
+        // A refusal comes over the supervisor's error, and either may go first.
+        // Both keep their names: under another a message would be a new text,
+        // announced again, and a button would lose the keyboard.
+        let second = !error.kept && d.snapshot.error.is_some();
+        let (id, key) = if second {
+            ("error-band-1", "banner-1")
+        } else {
+            ("error-band", "banner-0")
+        };
         let controls = d.grouped(d.t.banner.error_label, || {
             let act = match &shown.action {
                 BannerAction::Intent { intent, label } => {
-                    Some(d.act(key.clone(), *label, intent.clone()).draw())
+                    Some(d.act(key, *label, intent.clone()).draw())
                 }
-                BannerAction::ChooseOutput { label } => Some(choose_output(d, key.clone(), label)),
-                BannerAction::Dismiss { label } => Some(close(key.clone(), label)),
+                BannerAction::ChooseOutput { label } => Some(choose_output(d, key, label)),
+                BannerAction::Dismiss { label } => Some(close(key.to_owned(), label)),
                 BannerAction::Nothing => None,
             };
             let extra = (shown.dismissible
@@ -335,13 +343,8 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
             .then(|| close(format!("{key}-close"), d.t.banner.dismiss));
             [act, extra].into_iter().flatten().collect::<Vec<_>>()
         });
-        let id = if at == 0 {
-            "error-band".to_owned()
-        } else {
-            format!("error-band-{at}")
-        };
         div()
-            .id(SharedString::from(id))
+            .id(id)
             .test_support()
             .role(Role::Alert)
             .aria_label(d.t.banner.error_label)
@@ -368,7 +371,7 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
                             .flex_col()
                             .min_w_0()
                             .gap(px(2.))
-                            .child(print(shown.message.to_owned()))
+                            .child(print(shown.message.to_owned()).announced(Announce::Assertive))
                             .children(shown.hint.map(|hint| {
                                 div()
                                     .text_size(CAPTION)
@@ -403,6 +406,7 @@ pub(crate) fn notes(d: &Draw) -> Option<AnyElement> {
         return None;
     }
     let p = &d.p;
+    let notes = &d.snapshot.notes;
     Some(
         div()
             .id("notes")
@@ -411,15 +415,23 @@ pub(crate) fn notes(d: &Draw) -> Option<AnyElement> {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .children(d.snapshot.notes.iter().map(|note| {
+            .children(notes.iter().enumerate().map(|(at, note)| {
+                // By its words, not its place: one before it may come or go.
+                // The same words may be there twice.
+                let same = notes.iter().take(at).filter(|it| *it == note).count();
                 div()
+                    .id((SharedString::from(note.clone()), same))
                     .flex()
                     .gap(AFTER)
                     // With the border of the lines above.
                     .px(EDGE + px(1.))
                     .text_color(p.text_2)
                     .child(mark(Icon::Info.draw(p.text_2, px(18.))))
-                    .child(div().min_w_0().child(print(note.clone())))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .child(print(note.clone()).announced(Announce::Polite)),
+                    )
             }))
             .into_any_element(),
     )

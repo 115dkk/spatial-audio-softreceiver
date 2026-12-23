@@ -221,6 +221,7 @@ fn speakers(d: &Draw) -> AnyElement {
     let layout = d.choose(Choice {
         key: "speaker-layout".into(),
         label: p.layout.into(),
+        about: None,
         current: speakers
             .layout
             .and_then(|now| LAYOUTS.iter().position(|layout| *layout == now)),
@@ -548,17 +549,20 @@ fn tones(d: &Draw) -> AnyElement {
     }
     let columns = columns(directions.len(), d.room.width);
     let buttons = directions.iter().map(|direction| {
+        let (azimuth, elevation) = (
+            direction.azimuth_deg.round(),
+            direction.elevation_deg.round(),
+        );
         d.act(
             format!("direction-{}", direction.id.0),
             direction.name.clone(),
             Intent::TestDirection(direction.id),
         )
         .locked((!running).then_some(t.common.test_after_enable))
-        .under(format!(
-            "{}° / {}°",
-            direction.azimuth_deg.round(),
-            direction.elevation_deg.round()
-        ))
+        .under(
+            format!("{azimuth}° / {elevation}°"),
+            (p.angles)(&azimuth, &elevation),
+        )
         .tile()
         .draw()
     });

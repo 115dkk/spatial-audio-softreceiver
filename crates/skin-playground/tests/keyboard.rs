@@ -205,3 +205,48 @@ fn the_warning_comes_before_the_playground_over_every_other_skin_every_time() {
         assert!(stage.find("playground-warning").is_none());
     }
 }
+
+fn scrolled(stage: &mut Stage) -> f32 {
+    -stage.screen(|screen, _| f32::from(screen.page().offset().y))
+}
+
+/// In the app the keyboard begins on the root view, around the page.
+#[test]
+fn the_keys_scroll_the_page_and_not_under_a_question() {
+    let keys = ["pagedown", "down", "end", "pageup", "home", "shift-space"];
+    for skin in [Skin::Console, Skin::Playground] {
+        let mut stage = stage("ready", skin, Tab::Settings);
+        stage.press("space");
+        let at = scrolled(&mut stage);
+        assert!(at > 0., "{skin:?}");
+        stage.press("shift-space");
+        assert_eq!(scrolled(&mut stage), 0., "{skin:?}");
+        stage.press("space");
+
+        // Between the two skins there is a question either way.
+        let to = match skin {
+            Skin::Playground => Skin::Console,
+            _ => Skin::Playground,
+        };
+        stage.screen(|screen, cx| screen.send(Intent::SetSkin(to), cx));
+        for key in keys {
+            stage.press(key);
+            assert_eq!(scrolled(&mut stage), at, "{skin:?}, {key}");
+        }
+        assert_eq!(stage.sent(), [], "{skin:?}");
+        stage.press("escape");
+        stage.press("home");
+        assert_eq!(scrolled(&mut stage), 0., "{skin:?}");
+    }
+
+    let mut stage = stage("ready", Skin::Playground, Tab::Status);
+    stage.screen(|screen, cx| screen.view(|view| view.tab = Tab::Settings, cx));
+    assert!(stage.shows("playground-later") || stage.shows("playground-close"));
+    for key in keys {
+        stage.press(key);
+        assert_eq!(scrolled(&mut stage), 0., "a favour, {key}");
+    }
+    stage.press("escape");
+    stage.press("pagedown");
+    assert!(scrolled(&mut stage) > 0.);
+}

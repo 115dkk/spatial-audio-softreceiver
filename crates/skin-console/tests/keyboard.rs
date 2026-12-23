@@ -260,6 +260,24 @@ fn the_keyboard_is_somewhere_after_its_control_is_gone() {
     stage.focus("autostart");
 }
 
+/// A refusal comes over the supervisor's error, which keeps its button.
+#[test]
+fn an_error_keeps_the_keyboard_when_another_comes_before_it() {
+    let refusal = |message: &str| ssr_types::app::UserError {
+        message: message.to_owned(),
+        next: ssr_types::app::NextAction::None,
+    };
+    let mut scene = Scene::fixture("ready", Language::Ko, Skin::Console).tab(Tab::Settings);
+    scene.snapshot.error = Some(refusal("기록하지 못했습니다."));
+    let mut stage = open(scene);
+    stage.focus("banner-0");
+    stage.screen(|screen, cx| screen.report(refusal("거절했습니다."), cx));
+    assert!(stage.shows("banner-1"));
+    assert!(has_focus(&mut stage, "banner-0"));
+    let (over, under) = (stage.find("error-band-1"), stage.find("error-band"));
+    assert!(over.unwrap().bounds().bottom() <= under.unwrap().bounds().top());
+}
+
 #[test]
 fn a_select_is_worked_with_the_arrows() {
     let mut stage = stage("ready", Tab::Settings);
@@ -416,4 +434,197 @@ fn a_reading_leaves_a_trace_and_a_stop_clears_it() {
     again.skin = Skin::Console;
     stage.screen(|screen, cx| screen.show(again, cx));
     assert!(differs(&stage.picture().unwrap()) < 400);
+}
+
+/// How far the page is scrolled down.
+fn scrolled(stage: &mut Stage) -> f32 {
+    -stage.screen(|screen, _| f32::from(screen.page().offset().y))
+}
+
+fn low(fixture: &str, tab: Tab) -> Stage {
+    open(
+        Scene::fixture(fixture, Language::Ko, Skin::Console)
+            .tab(tab)
+            .size(1000., 480.),
+    )
+}
+
+/// The keyboard is on the control, which is in sight, and the page can go
+/// either way.
+fn focus_away_from_the_ends(stage: &mut Stage, control: &str) {
+    stage.focus(control);
+    let most = stage.overflow().1;
+    let middle = f32::from(stage.find(control).unwrap().bounds().center().y);
+    stage.screen(|screen, cx| {
+        let at = f32::from(screen.page().offset().y) + 260. - middle;
+        let at = gpui_kit::px(at.clamp(24. - most, -24.));
+        let to = gpui_kit::point(gpui_kit::px(0.), at);
+        screen.page().set_offset(to);
+        cx.notify();
+    });
+    assert!(stage.shows(control), "{control}");
+}
+
+#[test]
+fn the_keys_scroll_the_page() {
+    let mut stage = low("ready", Tab::Settings);
+    let below = stage.overflow().1;
+    let mut last = 0.;
+    for key in ["pagedown", "space", "down", "right"] {
+        stage.press(key);
+        let now = scrolled(&mut stage);
+        let expected = match key {
+            "pagedown" | "space" => 200_f32..480.,
+            "down" => 1_f32..200.,
+            // The page has nothing to the side.
+            _ => 0_f32..0.5,
+        };
+        assert!(expected.contains(&(now - last)), "{key}: {last} to {now}");
+        last = now;
+    }
+    for key in ["up", "shift-space", "pageup"] {
+        stage.press(key);
+        let now = scrolled(&mut stage);
+        assert!(now < last, "{key}: {last} to {now}");
+        last = now;
+    }
+    stage.press("end");
+    assert!((scrolled(&mut stage) - below).abs() < 1.);
+    stage.press("pagedown");
+    assert!((scrolled(&mut stage) - below).abs() < 1., "and no further");
+    stage.press("home");
+    assert_eq!(scrolled(&mut stage), 0.);
+    stage.press("up");
+    assert_eq!(scrolled(&mut stage), 0.);
+    // Another key with it is another command's.
+    for key in ["ctrl-end", "alt-down", "shift-pagedown", "ctrl-space"] {
+        stage.press(key);
+        assert_eq!(scrolled(&mut stage), 0., "{key}");
+    }
+}
+
+/// Where the keyboard is on something that has no use for a key, the page has.
+#[test]
+fn a_key_a_control_does_not_know_scrolls_the_page() {
+    for (tab, control, keys) in [
+        (
+            Tab::Settings,
+            "record",
+            &["pagedown", "down", "end", "up", "home"][..],
+        ),
+        (Tab::Settings, "language", &["pageup", "pagedown"]),
+        (Tab::Upmix, "upmixer-1-off", &["pagedown", "home"]),
+        (Tab::Profile, "profile-tab-speakers", &["down", "up"]),
+        // A part of the history is read, not pressed.
+        (Tab::Status, "history-output", &["down", "up", "space"]),
+    ] {
+        let mut stage = low("ready", tab);
+        for key in keys {
+            focus_away_from_the_ends(&mut stage, control);
+            let before = scrolled(&mut stage);
+            stage.press(key);
+            assert_ne!(scrolled(&mut stage), before, "{control}, {key}");
+        }
+    }
+    // The way past the sidebar ends on the page, which Space scrolls.
+    let mut stage = low("ready", Tab::Settings);
+    stage.focus("cn-skip");
+    stage.press("enter");
+    stage.press("space");
+    assert!(scrolled(&mut stage) > 0.);
+}
+
+/// What a control does with a key is all that happens.
+#[test]
+fn the_keys_of_a_control_do_not_scroll_the_page() {
+    let all = [
+        "up",
+        "down",
+        "pageup",
+        "pagedown",
+        "home",
+        "end",
+        "space",
+        "shift-space",
+    ];
+    for (tab, control, keys) in [
+        (Tab::Settings, "asio-attenuation", &all[..]),
+        (Tab::Settings, "language", &["up", "down", "space"]),
+        (Tab::Settings, "record", &["space", "shift-space"]),
+        (Tab::Settings, "autostart", &["space", "shift-space"]),
+        (Tab::Upmix, "upmixer-1-off", &["up", "down", "space"]),
+        (
+            Tab::Profile,
+            "profile-tab-speakers",
+            &["home", "end", "left", "right", "space"],
+        ),
+        (
+            Tab::Status,
+            "history-output",
+            &["left", "right", "home", "end"],
+        ),
+    ] {
+        let mut stage = low("ready", tab);
+        for key in keys {
+            focus_away_from_the_ends(&mut stage, control);
+            let before = scrolled(&mut stage);
+            // Held down, it comes again while the first is being answered and
+            // the control is locked.
+            for _ in 0..2 {
+                stage.press(key);
+                assert_eq!(scrolled(&mut stage), before, "{control}, {key}");
+            }
+            // The list closes and the answer lands.
+            stage.press("escape");
+            stage.wait(Duration::from_secs(1));
+        }
+    }
+}
+
+#[test]
+fn an_open_list_the_palette_and_the_menu_hold_the_page_still() {
+    let all = [
+        "pagedown",
+        "down",
+        "end",
+        "pageup",
+        "up",
+        "home",
+        "shift-space",
+    ];
+    let holds = |stage: &mut Stage, what: &str| {
+        for key in all {
+            stage.press(key);
+            assert_eq!(scrolled(stage), 0., "{what}, {key}");
+        }
+    };
+    let mut list = open(
+        Scene::fixture("ready", Language::Ko, Skin::Console)
+            .tab(Tab::Settings)
+            .size(1000., 640.),
+    );
+    list.click("language");
+    assert!(list.shows("language-ko"));
+    holds(&mut list, "a list");
+    assert!(list.shows("language-ko"));
+
+    let mut finder = low("ready", Tab::Settings);
+    finder.press("ctrl-k");
+    holds(&mut finder, "the palette");
+    finder.press("space");
+    assert_eq!(scrolled(&mut finder), 0.);
+    finder.press("escape");
+    finder.press("pagedown");
+    assert!(scrolled(&mut finder) > 0., "it is let go again");
+
+    let mut menu = open(
+        Scene::fixture("ready", Language::Ko, Skin::Console)
+            .tab(Tab::Settings)
+            .size(720., 480.),
+    );
+    menu.click("cn-menu");
+    holds(&mut menu, "the menu");
+    menu.press("escape");
+    menu.press("pagedown");
+    assert!(scrolled(&mut menu) > 0.);
 }

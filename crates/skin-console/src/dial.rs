@@ -11,6 +11,7 @@ use gpui_kit::{
 use screen_kit::{Screen, print};
 use ssr_types::app::Intent;
 
+use crate::console::OWN_KEYS;
 use crate::controls::Type;
 use crate::draw::Draw;
 
@@ -188,6 +189,7 @@ impl Draw<'_> {
                     .id(dial.key)
                     .test_support()
                     .track_focus(&dial.frame)
+                    .key_context(OWN_KEYS)
                     .group(dial.key)
                     .flex_1()
                     .min_w(px(100.))

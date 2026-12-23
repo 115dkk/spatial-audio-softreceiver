@@ -2,6 +2,7 @@
 //! palette (law 5) and shows the same states: under the pointer, pressed,
 //! focused, locked and waiting for its answer.
 
+use std::fmt::Display;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -64,7 +65,8 @@ pub(crate) struct Press<'d> {
     pending_label: Option<&'static str>,
     keeps_width: bool,
     min_width: f32,
-    under: Option<SharedString>,
+    about: Option<SharedString>,
+    under: Option<(SharedString, SharedString)>,
     expanded: Option<bool>,
     fills: bool,
 }
@@ -105,6 +107,7 @@ impl<'d> Draw<'d> {
             pending_label: None,
             keeps_width: false,
             min_width: 0.,
+            about: None,
             under: None,
             expanded: None,
             fills: false,
@@ -178,9 +181,19 @@ impl Press<'_> {
         self
     }
 
-    /// A second, smaller line.
-    pub(crate) fn under(mut self, line: impl Into<SharedString>) -> Self {
-        self.under = Some(line.into());
+    /// What the label leaves to the row it stands in, for who hears it alone.
+    pub(crate) fn about(mut self, about: impl Into<SharedString>) -> Self {
+        self.about = Some(about.into());
+        self
+    }
+
+    /// A second, smaller line, and what it says aloud.
+    pub(crate) fn under(
+        mut self,
+        line: impl Into<SharedString>,
+        says: impl Into<SharedString>,
+    ) -> Self {
+        self.under = Some((line.into(), says.into()));
         self
     }
 
@@ -200,7 +213,8 @@ impl Press<'_> {
         let d = self.d;
         let p = &d.p;
         let faint = !self.pending && d.is_faint(self.locked.is_some(), self.follows_busy);
-        let reason = match self.locked {
+        let why = self.locked;
+        let reason = match why.clone() {
             Some(own) => Some(own),
             None if self.follows_busy => d.lock(None),
             None => None,
@@ -242,9 +256,14 @@ impl Press<'_> {
                     .child(print(shown.clone()).quiet()),
             )
             .children(d.trim.chip(&self.key, d.frame));
+        let mut called = named(self.about.as_ref(), &said);
+        if let Some((_, says)) = &self.under {
+            called = format!("{called}, {says}").into();
+        }
         let run = self.run;
         let button = Button::new(self.key.clone())
-            .accessibility_label(said)
+            .accessibility_label(called)
+            .when_some(why, |this, why| this.aria_description(why))
             .disabled(reason.is_some())
             .on_click(move |_, window, cx| run(window, cx))
             .relative()
@@ -296,7 +315,7 @@ impl Press<'_> {
             .when(self.under.is_some(), |this| this.flex_col())
             .when(self.fills, |this| this.w_full().px(px(4.)))
             .child(words)
-            .children(self.under.map(|line| {
+            .children(self.under.map(|(line, _)| {
                 div()
                     .caption()
                     .figures()
@@ -352,6 +371,7 @@ impl Draw<'_> {
             busy,
         } = toggle;
         let faint = !busy && self.is_faint(locked.is_some(), follows_busy);
+        let why = locked.clone();
         let locked = if follows_busy {
             self.lock(locked)
         } else {
@@ -363,14 +383,12 @@ impl Draw<'_> {
         } else {
             self.t.common.turn_on
         };
-        let said: SharedString = match about {
-            Some(about) => format!("{about}: {label}").into(),
-            None => label.into(),
-        };
+        let said = named(about, label);
         self.command(key, said.clone(), Some(word), locked.clone(), run.clone());
         let off = locked.is_some();
         Switch::new(key)
             .accessibility_label(said)
+            .when_some(why, |this, why| this.aria_description(why))
             .checked(on)
             .disabled(off)
             .on_change(move |_, _, window, cx| run(window, cx))
@@ -479,6 +497,15 @@ impl Draw<'_> {
             .child(icon.draw(ink, px(14.)))
             .when(worded, |this| this.child(print(words).quiet()))
             .into_any_element()
+    }
+}
+
+/// A control's name with what it is about, for who does not see the row it
+/// stands in.
+pub(crate) fn named(about: Option<impl Display>, label: &str) -> SharedString {
+    match about {
+        Some(about) => format!("{about}: {label}").into(),
+        None => label.to_owned().into(),
     }
 }
 

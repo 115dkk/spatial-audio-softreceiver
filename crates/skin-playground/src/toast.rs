@@ -12,7 +12,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, ElementId, Entity, FontWeight, Pixels, Role,
     deferred, div, ease_out_quint, px,
 };
-use screen_kit::print;
+use screen_kit::{Announce, print};
 use ssr_i18n::screen::Own;
 
 use crate::emoji;
@@ -109,7 +109,11 @@ fn draw(b: &Brand, hype: &Entity<Hype>, toast: &Toast) -> impl IntoElement {
                         .text_size(px(14.))
                         .line_height(px(20.))
                         .font_weight(FontWeight::BOLD)
-                        .child(print(emoji::hold(&title)).balance()),
+                        .child(
+                            print(emoji::hold(&title))
+                                .balance()
+                                .announced(Announce::Polite),
+                        ),
                 )
                 .child(
                     div()

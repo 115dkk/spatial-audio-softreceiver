@@ -19,6 +19,7 @@ use ssr_types::app::{
     EndpointUpmixView, Intent, PluginChoice, ProfileKind, UpmixerChoice, UpmixerSetting,
 };
 
+use crate::console::OWN_ARROWS;
 use crate::controls::{Type, actions};
 use crate::draw::Draw;
 use crate::glyph::{Icon, spinner};
@@ -297,6 +298,7 @@ fn chooser(d: &Draw, view: &EndpointUpmixView) -> Vec<AnyElement> {
             .checked(checked)
             .disabled(off)
             .accessibility_label(format!("{}. {}", choice.name, choice.body))
+            .when_some(blocked, |this, why| this.aria_description(why))
             .on_change(move |_, _, window, cx| run(window, cx))
             .flex()
             .gap(px(12.))
@@ -360,6 +362,7 @@ fn chooser(d: &Draw, view: &EndpointUpmixView) -> Vec<AnyElement> {
             endpoint_name(t, endpoint),
             t.upmix.choice_label
         ))
+        .key_context(OWN_ARROWS)
         .flex()
         .flex_col()
         .gap(px(8.))

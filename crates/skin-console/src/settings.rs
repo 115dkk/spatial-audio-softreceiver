@@ -85,6 +85,7 @@ fn general(d: &Draw) -> AnyElement {
     let language = d.choose(Choice {
         key: "language".into(),
         label: s.language.into(),
+        about: None,
         current: languages
             .iter()
             .position(|(_, _, value)| *value == d.snapshot.language_choice),
@@ -110,6 +111,7 @@ fn general(d: &Draw) -> AnyElement {
     let skin = d.choose(Choice {
         key: "skin".into(),
         label: t.skins.label.into(),
+        about: None,
         current: skins
             .iter()
             .position(|(value, _)| *value == d.snapshot.skin),
@@ -163,6 +165,7 @@ fn entrance(d: &Draw) -> AnyElement {
     let choice = d.choose(Choice {
         key: "entrance".into(),
         label: e.label.into(),
+        about: None,
         current: ENTRANCE_KINDS.iter().position(|kind| *kind == current),
         items: ENTRANCE_KINDS
             .into_iter()
@@ -239,6 +242,7 @@ fn output_path(d: &Draw) -> AnyElement {
     let choice = d.choose(Choice {
         key: "output-path".into(),
         label: s.output_path.into(),
+        about: None,
         current: paths.iter().position(|(path, ..)| *path == current),
         items: paths
             .into_iter()
@@ -371,6 +375,7 @@ fn playing_apps(d: &Draw, locked: Option<&'static str>) -> AnyElement {
             d.choose(Choice {
                 key: format!("routing-rule-{}", app.exe).into(),
                 label: s.routing_rule.into(),
+                about: Some(app.display_name.clone().into()),
                 current: rules.clone().position(|rule| rule == app.rule),
                 items: rules
                     .clone()
@@ -450,6 +455,7 @@ fn other_rules(d: &Draw, locked: Option<&'static str>) -> Option<AnyElement> {
                 None => d.muted(row.label).into_any_element(),
                 Some(intent) => d.grouped(rule.exe.clone(), || {
                     d.act(format!("routing-remove-{}", rule.exe), row.label, intent)
+                        .about(rule.exe.clone())
                         .quiet()
                         .locked(locked)
                         .draw()
@@ -499,6 +505,7 @@ fn asio(d: &Draw, window: &mut Window, cx: &mut App) -> AnyElement {
     let layouts = d.choose(Choice {
         key: "asio-layout".into(),
         label: s.asio_layout.into(),
+        about: None,
         current: AsioLayout::ALL.iter().position(|it| *it == now.layout),
         items: AsioLayout::ALL
             .into_iter()
