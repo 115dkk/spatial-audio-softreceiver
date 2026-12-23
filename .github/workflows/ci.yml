@@ -209,9 +209,10 @@ jobs:
       # The shell starts for real: the window opens, Direct3D draws the screen
       # (with WARP, the runners have no GPU) and the app quits with 0 (ADR
       # 0048). Without the driver it shows the wizard's first step, which is
-      # all the smoke needs.
+      # all the smoke needs. It runs after a failed test too: its pictures are
+      # often what explains one.
       - name: The app starts, draws the screen and quits (--smoke)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90 -Pictures (Join-Path $env:RUNNER_TEMP 'app-smoke')
