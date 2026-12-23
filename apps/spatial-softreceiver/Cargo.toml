@@ -19,7 +19,6 @@ workspace = true
 updater = ["dep:velopack"]
 
 [dependencies]
-async-channel.workspace = true
 log.workspace = true
 screen-model.workspace = true
 ssr-types.workspace = true
@@ -33,6 +32,7 @@ ssr-guard.workspace = true
 vst-audio-protocol.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+async-channel.workspace = true
 ssr-sys.workspace = true
 vst-audio.workspace = true
 auto-launch.workspace = true
@@ -48,5 +48,6 @@ velopack = { workspace = true, optional = true }
 embed-resource.workspace = true
 
 [dev-dependencies]
+async-channel.workspace = true
 auto-launch.workspace = true
 gpui-kit.workspace = true
