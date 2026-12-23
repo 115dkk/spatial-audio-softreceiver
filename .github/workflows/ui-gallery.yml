@@ -154,6 +154,10 @@ jobs:
           name: ssr-gallery
           path: ${{ runner.temp }}/bin
 
+      # The tool links GPUI, also to write text.
+      - uses: ./.github/actions/gpui-linux
+        if: steps.current.outputs.current == 'true'
+
       - name: Where this gallery belongs
         if: steps.current.outputs.current == 'true'
         id: context
@@ -227,6 +231,8 @@ jobs:
           # empty the ones a shorter gallery no longer needs.
           gallery="$RUNNER_TEMP/bin/ssr-gallery"
           chmod +x "$gallery"
+          # On its own line, so that a tool that does not start fails the job.
+          skins="$("$gallery" skins)"
           while IFS=$'\t' read -r skin name <&3; do
             if [ "$skin" = standard ]; then SKIN_TITLE="$TITLE"; else SKIN_TITLE="$TITLE · $name"; fi
             export SKIN_TITLE
@@ -280,7 +286,7 @@ jobs:
               fi
             fi
             echo "### 화면 갤러리, $name: #$issue" >> "$GITHUB_STEP_SUMMARY"
-          done 3< <("$gallery" skins)
+          done 3<<< "$skins"
 
   close:
     name: close the closed PR's gallery
