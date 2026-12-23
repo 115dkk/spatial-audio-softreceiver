@@ -213,7 +213,8 @@ try {
     Invoke-Stage 'installed-files-and-old-version' {
         Wait-Condition { (Read-InstalledVersion) -ceq $OldVersion } "installed version $OldVersion"
         $files = @('spatial-softreceiver.exe', 'ssr-guard.exe', 'ssr-setup.exe', 'ssr-plughost.exe', 'ssrasio.dll',
-            'LICENSE-GPL-3.0.txt')
+            'LICENSE-GPL-3.0.txt', 'licenses\Apache-2.0.txt',
+            'licenses\IBMPlexSansKR-LICENSE.txt', 'licenses\Pretendard-LICENSE.txt')
         foreach ($file in $files) {
             if (-not (Test-Path -LiteralPath (Join-Path $installRoot "current\$file") -PathType Leaf)) { throw "Missing $file" }
         }

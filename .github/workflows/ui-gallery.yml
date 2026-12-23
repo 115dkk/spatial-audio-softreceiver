@@ -1,12 +1,11 @@
 name: ui-gallery
 
 # 화면 갤러리. 앱의 모든 화면 상태를 한국어와 영어, 밝은 팔레트와 어두운
-# 팔레트로 찍어(apps/spatial-softreceiver/ui/e2e/gallery.json의 장면 표,
-# e2e/gallery.spec.ts) ui-gallery 브랜치에 올리고, 리뷰 이슈 하나에 모아
-# 보여 줍니다. 앱을 띄우지 않고 실제 화면 코드를 Rust가 만든 시험 자료와
-# 모의 감독자(ui/src/mock.ts) 위에서 그립니다.
+# 팔레트로 찍어(apps/ssr-gallery/src/scenes.rs의 장면 표) ui-gallery
+# 브랜치에 올리고, 리뷰 이슈 하나에 모아 보여 줍니다. 앱을 띄우지 않고 실제
+# 화면 코드를 시험 자료(crates/screen-fixtures)로 창 없이 표시합니다(ADR 0048).
 #
-#   render   장면을 찍고 tools/ui-gallery-issue.mjs --check로 장면 표와
+#   render   장면을 찍고 ssr-gallery check로 장면 표와
 #            대조합니다(빠진 그림, 빈 그림, 표에 없는 그림, 어느 장면에도 없는
 #            시험 자료가 있으면 실패). 그림은 ui-gallery 아티팩트로 남깁니다.
 #   publish  그림을 ui-gallery 브랜치의 맥락 폴더(pr-<번호>, master,
@@ -36,20 +35,22 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
     paths:
-      - "apps/spatial-softreceiver/ui/**"
+      - "apps/ssr-gallery/**"
+      - "crates/screen/**"
+      - "crates/screen-*/**"
+      - "crates/skin-*/**"
       - "i18n/**"
-      - "tools/ui-fonts.mjs"
-      - "tools/ui-gallery-issue.mjs"
-      - ".github/actions/ui-dist/**"
+      - ".github/actions/gpui-linux/**"
       - ".github/workflows/ui-gallery.yml"
   push:
     branches: [master]
     paths:
-      - "apps/spatial-softreceiver/ui/**"
+      - "apps/ssr-gallery/**"
+      - "crates/screen/**"
+      - "crates/screen-*/**"
+      - "crates/skin-*/**"
       - "i18n/**"
-      - "tools/ui-fonts.mjs"
-      - "tools/ui-gallery-issue.mjs"
-      - ".github/actions/ui-dist/**"
+      - ".github/actions/gpui-linux/**"
       - ".github/workflows/ui-gallery.yml"
   workflow_dispatch:
 
@@ -70,18 +71,29 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/ui-dist
+      - uses: ./.github/actions/rust-toolchain
+        with:
+          cache-key: ui
 
-      - name: Every scene in every skin, Korean and English, light and dark (Playwright, Chromium)
-        working-directory: apps/spatial-softreceiver/ui
-        env:
-          SSR_UI_SHOTS_DIR: ${{ runner.temp }}/ui-gallery
+      - uses: ./.github/actions/gpui-linux
+        with:
+          render: 'true'
+
+      - name: Every scene in every skin, Korean and English, light and dark (apps/ssr-gallery)
         run: |
-          npx playwright install --with-deps chromium
-          npm run shots
+          cargo build --locked --profile gallery -p ssr-gallery
+          target/gallery/ssr-gallery shoot --out "$RUNNER_TEMP/ui-gallery"
 
       - name: The pictures match the scene table
-        run: node tools/ui-gallery-issue.mjs --check --shots "$RUNNER_TEMP/ui-gallery"
+        run: target/gallery/ssr-gallery check --shots "$RUNNER_TEMP/ui-gallery"
+
+      # The publish job writes the issue's text with it and builds nothing.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ssr-gallery
+          path: target/gallery/ssr-gallery
+          if-no-files-found: error
+          retention-days: 1
 
       - uses: actions/upload-artifact@v7
         with:
@@ -135,6 +147,16 @@ jobs:
         with:
           name: ui-gallery
           path: ${{ runner.temp }}/ui-gallery
+
+      - uses: actions/download-artifact@v8
+        if: steps.current.outputs.current == 'true'
+        with:
+          name: ssr-gallery
+          path: ${{ runner.temp }}/bin
+
+      # The tool links GPUI, also to write text.
+      - uses: ./.github/actions/gpui-linux
+        if: steps.current.outputs.current == 'true'
 
       - name: Where this gallery belongs
         if: steps.current.outputs.current == 'true'
@@ -207,11 +229,15 @@ jobs:
           # parts, part 1 for the body and the rest for comments whose first
           # line names the part. Later runs edit those comments in place and
           # empty the ones a shorter gallery no longer needs.
+          gallery="$RUNNER_TEMP/bin/ssr-gallery"
+          chmod +x "$gallery"
+          # On its own line, so that a tool that does not start fails the job.
+          skins="$("$gallery" skins)"
           while IFS=$'\t' read -r skin name <&3; do
             if [ "$skin" = standard ]; then SKIN_TITLE="$TITLE"; else SKIN_TITLE="$TITLE · $name"; fi
             export SKIN_TITLE
             parts_dir="$RUNNER_TEMP/gallery-parts/$skin"
-            count="$(node tools/ui-gallery-issue.mjs --shots "$RUNNER_TEMP/ui-gallery" --skin "$skin" \
+            count="$("$gallery" issue --shots "$RUNNER_TEMP/ui-gallery" --skin "$skin" \
               --base "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GALLERY_SHA/$DIR" \
               --tree "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/$GALLERY_SHA/$DIR" \
               --run "$run_url" --run-number "$GITHUB_RUN_NUMBER" \
@@ -260,7 +286,7 @@ jobs:
               fi
             fi
             echo "### 화면 갤러리, $name: #$issue" >> "$GITHUB_STEP_SUMMARY"
-          done 3< <(node tools/ui-gallery-issue.mjs --list-skins)
+          done 3<<< "$skins"
 
   close:
     name: close the closed PR's gallery

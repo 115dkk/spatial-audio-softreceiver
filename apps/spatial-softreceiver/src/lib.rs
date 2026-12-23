@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Spatial SoftReceiver: the Tauri 2 shell around the supervisor (ADR 0001).
+//! Spatial SoftReceiver: the GPUI shell around the supervisor (ADR 0001, 0048).
 //!
 //! The library holds what the binary runs, so the integration tests can reach
 //! the parts that build on every OS:
@@ -13,7 +13,7 @@
 //! * [`plugin_host`]: the supervisor's plugin host port, `ssr-plughost.exe`
 //!   on Windows (ADR 0035).
 //! * `launcher` (Windows): starts the engine on the driver ring and WASAPI.
-//! * `shell` (Windows): the Tauri wiring: commands, events, tray, window.
+//! * `shell` (Windows): the GPUI backend, event pump, tray and window.
 //! * `update` (Windows): Velopack's install hooks and the update check.
 
 pub mod control;
@@ -30,3 +30,10 @@ pub mod launcher;
 #[cfg(windows)]
 pub mod shell;
 pub mod update;
+
+#[cfg(any(windows, test))]
+mod desktop;
+#[cfg(windows)]
+pub use desktop::with_update_locks;
+#[cfg(any(windows, test))]
+mod ending;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the Spatial SoftReceiver mark and writes the app icons.
+"""Draws the Spatial SoftReceiver mark and writes the app's icon.
 
 The mark is geometry, not a traced picture: three level bars (the sound the
 receiver takes in) between two chamfered brackets (the space around the
@@ -9,8 +9,8 @@ level toward the bars. At the 16 px tray size it still reads as a pair of
 brackets around a tall bar.
 
 It is drawn on a 1024-unit square, rendered at four times that and reduced,
-so every size is antialiased. `apps/spatial-softreceiver/ui/public/mark.svg`
-is the same mark written by hand with the same numbers; change both together.
+so every size is antialiased. `crates/skin-standard/src/mark.svg` is the
+same mark written by hand with the same numbers; change both together.
 
 Usage: python3 tools/ui-icons.py   (needs Pillow)
 """
@@ -81,14 +81,6 @@ def sized(image: Image.Image, pixels: int) -> Image.Image:
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     mark = master()
-    for name, pixels in (
-        ("32x32.png", 32),
-        ("128x128.png", 128),
-        ("128x128@2x.png", 256),
-        ("icon.png", 512),
-    ):
-        sized(mark, pixels).save(OUT / name, optimize=True)
-        print(f"ui-icons: {name} {pixels}px")
     ico_sizes = (16, 32, 48, 256)
     images = [sized(mark, pixels) for pixels in ico_sizes]
     images[-1].save(

@@ -12,7 +12,6 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct SceneObject {
     pub lane: u8,
     pub index: u8,
@@ -28,7 +27,6 @@ pub const ENGINE_ENDPOINTS: usize = 4;
 
 /// Stable chain-error classifications published by the live engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum ChainErrorKind {
@@ -49,7 +47,6 @@ pub enum ChainErrorKind {
 
 /// Why an entrance's current source format cannot be decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 #[repr(u8)]
 pub enum UnsupportedReason {
@@ -150,19 +147,11 @@ impl ChainErrorKind {
 
 /// Serializes as a map from [`ChainErrorKind::name`] to the count (every kind,
 /// zeros included); a map read back ignores names it does not know and takes
-/// missing ones as zero, so a screen built against an older or newer list
-/// still reads it. The TypeScript side sees `ChainErrorMap`.
+/// missing ones as zero so older dumps remain readable.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ChainErrorCounts {
     counts: [u64; ChainErrorKind::COUNT],
 }
-
-/// What [`ChainErrorCounts`] looks like on the wire: a record keyed by the
-/// kind's name. Only the TypeScript bindings use this type.
-#[cfg(feature = "ts")]
-#[derive(Debug, specta::Type)]
-#[allow(dead_code)]
-pub struct ChainErrorMap(std::collections::BTreeMap<String, u64>);
 
 impl serde::Serialize for ChainErrorCounts {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -210,7 +199,6 @@ impl ChainErrorCounts {
 /// device's playback QPC (the time inside the source application is not part
 /// of it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct LatencyStats {
     pub p50_ms: f32,
     pub p99_ms: f32,
@@ -220,7 +208,6 @@ pub struct LatencyStats {
 
 /// Why the engine stopped making sound on its own.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum EngineFault {
     CaptureLost(String),
@@ -229,7 +216,6 @@ pub enum EngineFault {
 
 /// The clock-domain strategy selected when the engine starts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ClockStatus {
     Trim,
@@ -238,7 +224,6 @@ pub enum ClockStatus {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct EndpointStatus {
     pub format: Option<SourceFormat>,
     pub epoch: u32,
@@ -251,7 +236,6 @@ pub struct EndpointStatus {
     /// the entrance and never faults the other entrances.
     pub unsupported: Option<UnsupportedReason>,
     /// Every chain error attributed to this entrance, by stable kind.
-    #[cfg_attr(feature = "ts", specta(type = ChainErrorMap))]
     pub chain_errors: ChainErrorCounts,
 }
 
@@ -259,7 +243,6 @@ pub struct EndpointStatus {
 /// to tell an empty ring from one the output could not take from. Frame
 /// counts are in scene frames.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct UnderrunSnapshot {
     /// Frames in the ring's audio samples when the period began.
     pub ring_frames: u32,
@@ -278,7 +261,6 @@ pub struct UnderrunSnapshot {
 
 /// The ASIO client that currently holds the entrance; absent without a client.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct AsioStatus {
     pub client_pid: u32,
     pub client_exe: String,
@@ -293,7 +275,6 @@ pub struct AsioStatus {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct EngineStatus {
     /// Populated only while an ASIO client exists, not merely when enabled.
     #[serde(default)]
@@ -305,7 +286,6 @@ pub struct EngineStatus {
     pub scene: Vec<SceneObject>,
     pub endpoints: [EndpointStatus; ENGINE_ENDPOINTS],
     /// Chain errors whose malformed record did not identify an entrance.
-    #[cfg_attr(feature = "ts", specta(type = ChainErrorMap))]
     pub unattributed_chain_errors: ChainErrorCounts,
     /// Records naming an endpoint beyond the driver's range.
     pub skipped_records: u64,

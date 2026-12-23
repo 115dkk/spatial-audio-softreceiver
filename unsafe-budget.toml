@@ -26,7 +26,8 @@
 # PROPVARIANT and a completion handler, including the heap-owned activation
 # lifetime, the capture client's initialize, event, start and stop, packet reads
 # and the event wait. The CI tone helper's session experiment is included too.
-ssr-sys = 209
+# Session-end window, message loop and synchronous callback (ADR 0048, +10).
+ssr-sys = 219
 # The administrator tasks of ssr-setup (ADR 0032): COM endpoint enumeration
 # and the exclusive-mode property store, cfgmgr32 device nodes, SetupAPI root
 # device install and removal, the local machine certificate stores, and the

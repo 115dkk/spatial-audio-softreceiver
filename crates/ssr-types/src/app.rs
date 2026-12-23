@@ -13,7 +13,6 @@ use crate::position::Speaker;
 use crate::status::EngineStatus;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     Ko,
@@ -23,7 +22,6 @@ pub enum Language {
 /// How the screen draws itself (ADR 0041). Only the screen reads it; the
 /// supervisor stores the choice and puts it in every snapshot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Skin {
     /// The original screen: a column of tabs and cards.
@@ -41,7 +39,6 @@ pub enum Skin {
 
 /// One of the driver's portable application entrances (ADR 0028).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum Entrance {
     Main,
@@ -51,7 +48,6 @@ pub enum Entrance {
 
 /// How sound enters the engine.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum EntranceKind {
     #[default]
@@ -61,7 +57,6 @@ pub enum EntranceKind {
 
 /// One application selected for an app-capture lane.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct CaptureApp {
     /// ASCII-lowercase executable basename.
     pub exe: String,
@@ -70,7 +65,6 @@ pub struct CaptureApp {
 
 /// Saved settings for the driverless app-sound entrance.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(default)]
 pub struct AppCaptureSettings {
     pub discard: Option<OutputChoice>,
@@ -82,14 +76,12 @@ pub struct AppCaptureSettings {
 
 /// [`Intent::ChooseCaptureApp`]. `None` clears the lane.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct CaptureAppChoice {
     pub lane: u16,
     pub exe: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum CaptureState {
     NotRunning,
@@ -99,7 +91,6 @@ pub enum CaptureState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct CaptureLaneView {
     pub exe: String,
     pub display_name: String,
@@ -107,7 +98,6 @@ pub struct CaptureLaneView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct CaptureAppView {
     pub exe: String,
     pub display_name: String,
@@ -115,7 +105,6 @@ pub struct CaptureAppView {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(default)]
 pub struct AppCaptureView {
     pub supported: bool,
@@ -133,7 +122,6 @@ pub struct AppCaptureView {
 /// off, so the app is treated like any app without a rule. An override equal
 /// to the built-in rule is not kept.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct AppRule {
     pub exe: String,
     pub entrance: Option<Entrance>,
@@ -143,7 +131,6 @@ pub struct AppRule {
 /// same executable. There is a row for every built-in rule and every saved
 /// override.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct RuleView {
     pub exe: String,
     pub entrance: Option<Entrance>,
@@ -151,7 +138,6 @@ pub struct RuleView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(default)]
 pub struct RoutingSettings {
     pub enabled: bool,
@@ -188,7 +174,6 @@ pub fn built_in_rule(exe: &str) -> Option<Entrance> {
 
 /// One process/session shown by the routing settings screen.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct RoutedApp {
     pub exe: String,
     pub display_name: String,
@@ -199,7 +184,6 @@ pub struct RoutedApp {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct RoutingView {
     pub available: bool,
     pub enabled: bool,
@@ -230,7 +214,6 @@ impl Default for RoutingView {
 
 /// How the engine reaches the selected DAC.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum OutputPath {
     #[default]
@@ -247,7 +230,6 @@ pub struct Heartbeat {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Intent {
     SetLanguage(Option<Language>),
@@ -307,7 +289,6 @@ pub enum Intent {
 
 /// The first-run wizard's steps, in the order the checks run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum SetupStep {
     Welcome,
@@ -325,7 +306,6 @@ pub enum SetupStep {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Phase {
     Setup(SetupStep),
@@ -338,7 +318,6 @@ pub enum Phase {
 /// The two outputs a profile offers. One is in use at a time and each keeps
 /// its own settings, so switching back finds them as they were (ADR 0034).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum ProfileKind {
     /// Binaural over headphones through the imported BRIR set.
@@ -351,7 +330,6 @@ pub enum ProfileKind {
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub enum AsioLayout {
     #[serde(rename = "2.0")]
     Stereo,
@@ -380,7 +358,6 @@ pub enum AsioLayout {
 
 /// Saved ASIO entrance settings. Missing fields keep the original defaults.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(default)]
 pub struct AsioSettings {
     pub enabled: bool,
@@ -414,7 +391,6 @@ impl AsioSettings {
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub enum SpeakerLayout {
     #[default]
     #[serde(rename = "2.0")]
@@ -598,7 +574,6 @@ impl AsioLayout {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct ProfileView {
     /// The output in use: the one Enable starts, or the running engine plays.
     pub kind: ProfileKind,
@@ -620,14 +595,12 @@ pub struct ProfileView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct HeadphonesView {
     /// Imported BRIR set (folder, hesuvi.wav, or hrir.wav).
     pub brir: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct SpeakersView {
     /// The stored app layout, used while no correction is imported; `None`
     /// when a speaker `profile.toml` lays the speakers out its own way.
@@ -641,7 +614,6 @@ pub struct SpeakersView {
 
 /// An imported SECS 2 / SECS 2R correction (ADR 0034).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct CorrectionView {
     /// The CamillaDSP configuration file.
     pub path: String,
@@ -650,7 +622,6 @@ pub struct CorrectionView {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct SpeakerChannelView {
     /// The speaker on this channel (`"L"`, `"Tfl"`), `"LFE"` for the layout's
     /// subwoofer, or the correction's output name (`"Lb"`, `"SW2"`).
@@ -662,7 +633,6 @@ pub struct SpeakerChannelView {
 
 /// The upmixers an endpoint's sound may go through (ADR 0035).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum UpmixerChoice {
     /// The first-party upmixer (ADR 0020). Not built yet; it becomes the
@@ -675,7 +645,6 @@ pub enum UpmixerChoice {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub enum PluginFormat {
     #[serde(rename = "vst2")]
     Vst2,
@@ -685,7 +654,6 @@ pub enum PluginFormat {
 
 /// [`Intent::SetUpmixer`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct UpmixerSetting {
     /// Endpoint number: 0 main, 1 music, 2 PASS (ADR 0035, the 2026-10-16
     /// correction).
@@ -695,7 +663,6 @@ pub struct UpmixerSetting {
 
 /// [`Intent::ChoosePlugin`].
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct PluginChoice {
     pub endpoint: u16,
     pub path: PathBuf,
@@ -703,7 +670,6 @@ pub struct PluginChoice {
 
 /// [`Intent::SetUpmixApply`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct UpmixApply {
     pub kind: ProfileKind,
     pub on: bool,
@@ -711,7 +677,6 @@ pub struct UpmixApply {
 
 /// Why an endpoint's sound plays as it came while its upmixer runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum UpmixBypass {
     /// The source playing now is native surround (more than two channels
@@ -725,7 +690,6 @@ pub enum UpmixBypass {
 
 /// A chosen upmixer plugin.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct PluginView {
     /// The `.vst3` bundle or `.dll`.
     pub path: String,
@@ -737,7 +701,6 @@ pub struct PluginView {
 
 /// What an endpoint's upmixer is doing.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum UpmixState {
     /// Not running: upmixing is off for this endpoint, the output kind in use
@@ -754,7 +717,6 @@ pub enum UpmixState {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct EndpointUpmixView {
     /// Endpoint number: 0 main, 1 music, 2 PASS.
     pub endpoint: u16,
@@ -777,7 +739,6 @@ pub struct EndpointUpmixView {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct UpmixView {
     /// The main, music and PASS endpoints, in endpoint order.
     pub endpoints: Vec<EndpointUpmixView>,
@@ -792,7 +753,6 @@ pub struct UpmixView {
 
 /// An output the user may choose, or has chosen.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct OutputChoice {
     pub id: DeviceId,
     pub name: String,
@@ -800,7 +760,6 @@ pub struct OutputChoice {
 
 /// One part of the chain in the status history (ADR 0041).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum HealthPart {
     Driver,
@@ -812,7 +771,6 @@ pub enum HealthPart {
 /// How one part fared over one minute: the worst state seen in it wins
 /// (Down > Degraded > Good > Idle > NoRecord).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum MinuteState {
     /// Nobody was watching: before the supervisor started, or a gap (the PC slept).
@@ -828,7 +786,6 @@ pub enum MinuteState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct HealthMinute {
     pub driver: MinuteState,
     pub engine: MinuteState,
@@ -842,7 +799,6 @@ pub struct HealthMinute {
 
 /// A stretch of consecutive minutes in which one part was Degraded or Down.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct HealthIncident {
     pub part: HealthPart,
     /// The worst state in the stretch.
@@ -858,7 +814,6 @@ pub struct HealthIncident {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct HealthHistory {
     /// One entry per minute, oldest first, at most 90; the last is the minute
     /// in progress. Empty before the first tick.
@@ -868,7 +823,6 @@ pub struct HealthHistory {
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct Snapshot {
     /// The resolved language. An OS-following setting is resolved before the
     /// snapshot crosses the UI contract.
@@ -915,7 +869,6 @@ pub struct Snapshot {
 
 /// An error the screen shows as is: the sentence and the next action.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[error("{message}")]
 pub struct UserError {
     pub message: String,
@@ -923,7 +876,6 @@ pub struct UserError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum NextAction {
     Retry,

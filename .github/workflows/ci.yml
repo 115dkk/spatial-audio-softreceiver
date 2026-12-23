@@ -9,15 +9,15 @@ name: CI
 #             ssr-policy gates (forbid unsafe, unsafe budget, feature registry,
 #             Windows code only in ssr-sys), the release gate's unit tests and
 #             the CI tools' unit tests
-#   ui        the app's screens (apps/spatial-softreceiver/ui): fonts pinned
-#             by SHA-256, tsc, vitest, the generated TypeScript bindings and
-#             snapshot fixtures compared with ssr-types (tests/ui_contract.rs),
-#             and the screen gallery (every scene in every skin, Korean and English, light
-#             and dark) as an artifact; ui-gallery.yml posts it to an issue
+#   ui        the screen gallery (apps/ssr-gallery, ADR 0048): every scene in
+#             every skin, Korean and English, light and dark, drawn by the
+#             app's own screen code without a window, checked and kept as an
+#             artifact; ui-gallery.yml posts it to an issue. What the screens
+#             do is tested with the rest of the workspace (crates/skin-*)
 #   test      cargo test on Linux, Windows Server 2022 and 2025 (x64) and
 #             Windows 11 (ARM64), debug and release; on Windows also the app
-#             started for real (--smoke: WebView2 draws the screens and asks
-#             for a snapshot); on x64 Windows also the generated driver header
+#             started for real (--smoke: its window draws the screen, and a
+#             picture of it is kept); on x64 Windows also the generated driver header
 #             compiled as C89, C11 and C++17
 #   replay    the replay fixtures rendered twice (hashes must match) and,
 #             on pull requests, against the base commit (reported, not failed)
@@ -84,16 +84,17 @@ jobs:
           cache-key: lint
           targets: x86_64-pc-windows-msvc aarch64-pc-windows-msvc
 
+      - uses: ./.github/actions/gpui-linux
+
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
 
       - name: cargo clippy (deny warnings)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # The app embeds ui/dist at compile time (tauri::generate_context!), so
-      # the screens are built before any Windows-target step; tauri-build also
-      # compiles the app's Windows resource file, which needs llvm-rc here.
-      - uses: ./.github/actions/ui-dist
+      # The app's build script compiles its Windows resource file, which needs
+      # llvm-rc here. GPUI puts empty shaders in a debug build that has no
+      # fxc.exe, which is enough to lint.
       - uses: ./.github/actions/windows-cross-tools
 
       # Type-checking needs no linker, so the Windows targets are linted here
@@ -126,8 +127,11 @@ jobs:
           python -m unittest discover -s tools/ci -p "test_*.py" -v
 
   ui:
+    # The "Required checks" ruleset of master names this check, so it keeps its
+    # first name although tsc and vitest are gone (ADR 0048).
     name: screens (tsc, vitest, contract, screenshots)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -135,36 +139,25 @@ jobs:
         with:
           cache-key: ui
 
-      - uses: ./.github/actions/ui-dist
+      - uses: ./.github/actions/gpui-linux
+        with:
+          render: 'true'
 
-      - name: Type check and unit tests (apps/spatial-softreceiver/ui)
-        working-directory: apps/spatial-softreceiver/ui
+      # Every scene of apps/ssr-gallery/src/scenes.rs in every skin (ADR 0041):
+      # each control the scene presses is there, nothing runs out to the right,
+      # every glyph is in the skin's own typeface, and an English screen has
+      # no Hangul. ui-gallery.yml takes the same pictures and posts them to a
+      # review issue.
+      - name: Take a picture of every screen state (apps/ssr-gallery)
         run: |
-          npm run check
-          npm test
+          cargo build --locked --profile gallery -p ssr-gallery
+          target/gallery/ssr-gallery shoot --out "$RUNNER_TEMP/ui-shots"
 
-      # The bindings the screens compile against and the fixtures they are
-      # tested with are generated from ssr-types; a type change without its
-      # regenerated files fails here (SSR_UI_BLESS=1 regenerates them).
-      - name: The committed bindings and fixtures match ssr-types (tests/ui_contract.rs)
-        run: cargo test -p ssr-types --features ts --test ui_contract --locked
-
-      # Every scene of ui/e2e/gallery.json in every skin (ADR 0041), Korean and English, light and
-      # dark: no console error, the font loaded, no sideways scroll and no
-      # Hangul on an English screen. ui-gallery.yml takes the same pictures
-      # and posts them to a review issue.
-      - name: Gallery screenshots of every screen state (Playwright, Chromium)
-        working-directory: apps/spatial-softreceiver/ui
-        env:
-          SSR_UI_SHOTS_DIR: ${{ runner.temp }}/ui-shots
-        run: |
-          npx playwright install --with-deps chromium
-          npm run shots
-
-      - name: The pictures match the scene table (tools/ui-gallery-issue.mjs)
-        run: node tools/ui-gallery-issue.mjs --check --shots "$RUNNER_TEMP/ui-shots"
+      - name: The pictures match the scene table
+        run: target/gallery/ssr-gallery check --shots "$RUNNER_TEMP/ui-shots"
 
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: ui-shots
           path: ${{ runner.temp }}/ui-shots
@@ -184,6 +177,11 @@ jobs:
     env:
       PROFILE_FLAG: ${{ matrix.profile == 'release' && '--release' || '' }}
       UPDATER_FLAG: ${{ startsWith(matrix.os, 'windows') && '--features spatial-softreceiver/updater' || '' }}
+      # Link-time optimization of every test binary, GPUI in a dozen of them,
+      # would take longer than all the tests. The installer job builds and
+      # starts the app as it ships.
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
 
@@ -191,7 +189,10 @@ jobs:
         with:
           cache-key: test-${{ matrix.profile }}
 
-      - uses: ./.github/actions/ui-dist
+      # The stage's tests also take a picture where they can.
+      - uses: ./.github/actions/gpui-linux
+        with:
+          render: 'true'
 
       # --no-fail-fast: one failing test binary must not hide the others,
       # many of which (ssr-sys, ssr-live platform) run only on Windows.
@@ -205,46 +206,25 @@ jobs:
         if: matrix.profile == 'debug'
         run: cargo test --workspace --doc --locked
 
-      # The shell starts for real: WebView2 loads the built screens, the
-      # screen asks for its first snapshot over the IPC and the app quits
-      # with 0 (ADR 0001, 2026-10-15). Without the driver it shows the
-      # wizard's first step, which is all the smoke needs.
-      #
-      # app-smoke.ps1 runs `cargo run ... -- --smoke 90` and ends with its
-      # exit code; it adds nothing to the test. A failed smoke says only that
-      # no snapshot was asked for in 90 s. Between 2026-10-29 and the morning
-      # of 2026-12-03 that happened in 3 of 76 windows-2022 jobs and in none
-      # of 161 on the other Windows images; that evening it happened once on
-      # windows-11-arm (release, image 20261123.225.2, PR #129's run), before
-      # this script was on master. So when the app is still waiting after
-      # 20 s the script prints the app's processes and the WebView2 runtime's
-      # state, and after a failure the app's log and Edge Update's. What is
-      # known so far (PR #127):
-      # * windows-2022 (image 20261123.376.1) has WebView2 runtime
-      #   131.0.2903.86 where windows-latest and windows-11-arm have 158. The
-      #   windows-11-arm failure says the old runtime is not what it takes.
-      # * The runners' Edge Update is disabled, so the runtime does not change
-      #   during a job.
-      # * A runtime that cannot be found ends the app at once with an error,
-      #   not with this silence.
-      # * On runtime 131 a screen whose script is switched off
-      #   (--blink-settings=scriptEnabled=false) gives exactly this silence,
-      #   with the browser's processes up under the app and its window there.
-      - name: The app starts, draws the screens and quits (--smoke)
-        if: runner.os == 'Windows'
+      # The shell starts for real: the window opens, Direct3D draws the screen
+      # (with WARP, the runners have no GPU) and the app quits with 0 (ADR
+      # 0048). Without the driver it shows the wizard's first step, which is
+      # all the smoke needs. It runs after a failed test too: its pictures are
+      # often what explains one.
+      - name: The app starts, draws the screen and quits (--smoke)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         timeout-minutes: 10
         run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90 -Pictures (Join-Path $env:RUNNER_TEMP 'app-smoke')
 
-      # Only a smoke that was still waiting after 20 s leaves pictures: the
-      # app's window and the screen, which say what the window showed.
-      - name: Upload the pictures of a waiting smoke
+      # The only sight of the app on Windows before it is released.
+      - name: Upload the pictures of the window
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7
         with:
           name: app-smoke-${{ matrix.os }}-${{ matrix.profile }}
           path: ${{ runner.temp }}/app-smoke
-          if-no-files-found: ignore
+          if-no-files-found: warn
 
       - name: Driver header compiles as C89, C11 and C++17 (MSVC)
         if: runner.os == 'Windows' && runner.arch == 'X64' && matrix.profile == 'debug'
@@ -934,8 +914,6 @@ jobs:
           --skip audio_thread_automate_is_reported_without_allocating
           --skip parameter_edit_overflow_keeps_latest_value_and_reports_refresh
 
-      - uses: ./.github/actions/ui-dist
-
       # The Windows adapter in the app (plugin_host.rs): load, audio through
       # the BlockEndpoint, a rate hand-over, shutdown and the state files. A
       # renamed test would otherwise pass as zero tests run.
@@ -971,8 +949,6 @@ jobs:
         with:
           cache-key: installer
 
-      - uses: ./.github/actions/ui-dist
-
       - name: Build the app, the guard, the setup tool and the plugin host
         run: cargo build --release --locked -p spatial-softreceiver --features spatial-softreceiver/updater -p ssr-guard -p ssr-setup -p ssr-plughost -p ssr-asio
 
@@ -985,6 +961,10 @@ jobs:
           # The same app folder as release.yml stages, the ASIO DLL included.
           Copy-Item target/release/ssrasio.dll stage/
           Copy-Item crates/asio-sys/LICENSE stage/LICENSE-GPL-3.0.txt
+          # The app holds both typefaces (OFL-1.1) and GPUI (Apache-2.0), whose
+          # licences ask for their texts in every copy.
+          $null = New-Item -ItemType Directory -Force stage/licenses
+          Copy-Item licenses/*.txt, crates/screen-kit/fonts/*-LICENSE.txt stage/licenses/
           Copy-Item apps/spatial-softreceiver/icons/icon.ico stage/spatial-softreceiver.ico
           Copy-Item docs/profiles/*.toml stage/profiles/
 
@@ -1064,12 +1044,13 @@ jobs:
         with:
           cache-key: docs
 
+      - uses: ./.github/actions/gpui-linux
+
       - name: cargo doc
         env:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --no-deps --document-private-items --locked
 
-      - uses: ./.github/actions/ui-dist
       - uses: ./.github/actions/windows-cross-tools
 
       - name: cargo doc for the Windows target (the cfg(windows) modules)
@@ -1160,6 +1141,8 @@ jobs:
         with:
           cache-key: coverage
           components: llvm-tools-preview
+
+      - uses: ./.github/actions/gpui-linux
 
       - uses: taiki-e/install-action@v2
         with:

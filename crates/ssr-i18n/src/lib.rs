@@ -7,10 +7,30 @@
 mod catalog;
 #[cfg(feature = "clap")]
 pub mod clap_help;
+pub mod screen;
 
 pub use catalog::*;
 
-use ssr_types::app::Language;
+use ssr_types::app::{Language, Skin};
+
+/// The screens' words in `language`, as `skin` says them (the playground lays
+/// its own over the catalog, ADR 0047).
+pub fn screen_text(language: Language, skin: Skin) -> &'static screen::Text {
+    match (language, skin) {
+        (Language::Ko, Skin::Playground) => &screen::PLAYGROUND_KO,
+        (Language::En, Skin::Playground) => &screen::PLAYGROUND_EN,
+        (Language::Ko, _) => &screen::KO,
+        (Language::En, _) => &screen::EN,
+    }
+}
+
+/// The playground's own words.
+pub fn playground_text(language: Language) -> &'static screen::Own {
+    match language {
+        Language::Ko => &screen::OWN_KO,
+        Language::En => &screen::OWN_EN,
+    }
+}
 
 /// Accept Windows language tags and POSIX locales without their encoding or
 /// modifier. Korean without a region also denotes the Korean UI.

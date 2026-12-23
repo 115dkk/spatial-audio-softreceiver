@@ -49,6 +49,8 @@ class ShipsTest(unittest.TestCase):
             "crates/ssr-abi/fuzz/fuzz_targets/records.rs",
             "crates/engine/README.md",
             "crates/ssr-policy/tests/gates.rs",
+            "crates/screen-fixtures/src/scenes.rs",
+            "apps/ssr-gallery/src/scenes.rs",
             "features.toml",
             "unsafe-budget.toml",
             "docs/adr/0001-shell.md",

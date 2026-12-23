@@ -20,12 +20,14 @@
 //! the same names are stubs.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ssr_types::app::{Language, NextAction, UserError};
 
 use crate::log;
 
 pub use real::*;
+pub use screen_model::UpdateState;
 
 #[cfg(any(test, all(windows, feature = "updater")))]
 #[derive(Debug, PartialEq, Eq)]
@@ -85,7 +87,7 @@ impl OnceResult {
 }
 
 /// Check, download and request apply, then let main exit immediately. No guard,
-/// Tauri, background polling or wait for the replacement process is involved.
+/// GPUI, background polling or wait for the replacement process is involved.
 pub fn run_once(path: &std::path::Path) -> Result<(), String> {
     let mut result = OnceResult::default();
     // Fail before requesting an update if the report cannot be written.
@@ -98,11 +100,23 @@ pub fn run_once(path: &std::path::Path) -> Result<(), String> {
     outcome
 }
 
-/// What the shell's `apply_update` command does once Tauri handed over its
-/// state: without a downloaded update, or when the updater does not start,
+impl Updater {
+    pub fn apply(&self, language: Language, quit: impl FnOnce()) -> Result<(), UserError> {
+        self.apply_once(|| apply(language, self.pending(), quit))
+    }
+
+    fn apply_once(&self, start: impl FnOnce() -> Result<(), UserError>) -> Result<(), UserError> {
+        if self.applying.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
+        start().inspect_err(|_| self.applying.store(false, Ordering::Release))
+    }
+}
+
+/// The screen's `apply_update` request: without a downloaded update, or when the updater does not start,
 /// the error in `language`; otherwise `quit` runs, since the updater is now
 /// waiting for the exit.
-pub fn apply(
+fn apply(
     language: Language,
     pending: Option<Arc<Pending>>,
     quit: impl FnOnce(),
@@ -170,13 +184,14 @@ mod real {
     use velopack::sources::{FileSource, GithubSource, NoneSource};
     use velopack::{UpdateCheck, UpdateManager, VelopackApp, VelopackAsset};
 
+    use super::UpdateState;
     use crate::log;
 
     /// Where the releases are.
     pub const REPO_URL: &str = "https://github.com/115dkk/spatial-audio-softreceiver";
     /// The Application User Model ID of the app, its shortcut (`vpk --aumid`)
-    /// and the toasts: the same as `tauri.conf.json`'s identifier.
-    pub const APP_USER_MODEL_ID: &str = "io.github.115dkk.spatial-softreceiver";
+    /// and the toasts.
+    pub const APP_USER_MODEL_ID: &str = ssr_sys::toast::APP_USER_MODEL_ID;
     /// The first check waits for the app to settle.
     const FIRST_CHECK: Duration = Duration::from_secs(20);
     const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -237,10 +252,15 @@ mod real {
                 log::line("update: before-uninstall hook");
                 // On a thread of its own: the host's COM calls want one.
                 let _ =
-                    thread::spawn(move || drop(crate::shell::last_resort_restore(&restore_dir)))
+                    thread::spawn(move || crate::shell::last_resort_restore(&restore_dir, false))
                         .join();
             })
             .run();
+    }
+
+    /// Velopack sets the process identity only if it can locate an install.
+    pub(crate) fn sets_identity() -> bool {
+        UpdateManager::new(NoneSource {}, None, None).is_ok()
     }
 
     /// Applies an update downloaded by an earlier run and starts the app again
@@ -266,15 +286,6 @@ mod real {
                 asset.Version
             ));
         }
-    }
-
-    /// What the settings screen shows.
-    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-    pub struct UpdateState {
-        /// The running version.
-        pub current: String,
-        /// The version downloaded and waiting for a restart.
-        pub ready: Option<String>,
     }
 
     /// A downloaded update, ready to apply.
@@ -312,6 +323,7 @@ mod real {
     #[derive(Clone, Debug)]
     pub struct Updater {
         state_dir: PathBuf,
+        pub(super) applying: super::Arc<super::AtomicBool>,
         pending: Arc<Mutex<Option<Arc<Pending>>>>,
     }
 
@@ -325,6 +337,7 @@ mod real {
             let updater = Self {
                 state_dir,
                 pending: Arc::new(Mutex::new(None)),
+                applying: Default::default(),
             };
             let shared = updater.clone();
             thread::spawn(move || shared.check_loop(notify));
@@ -395,6 +408,7 @@ mod real {
 mod real {
     use std::path::{Path, PathBuf};
 
+    use super::UpdateState;
     use crate::log;
 
     /// Where the releases are.
@@ -406,20 +420,16 @@ mod real {
         Err("updater unavailable: requires Windows and the updater feature".to_owned())
     }
 
+    #[cfg(windows)]
+    pub(crate) fn sets_identity() -> bool {
+        false
+    }
+
     /// Nothing: this build has no updater.
     pub fn startup(_state_dir: &Path) {}
 
     /// Nothing: this build has no updater.
     pub fn apply_pending() {}
-
-    /// What the settings screen shows.
-    #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
-    pub struct UpdateState {
-        /// The running version.
-        pub current: String,
-        /// The version downloaded and waiting for a restart.
-        pub ready: Option<String>,
-    }
 
     /// A downloaded update, ready to apply; never exists in this build.
     #[derive(Debug)]
@@ -439,12 +449,16 @@ mod real {
     #[derive(Clone, Debug)]
     pub struct Updater {
         state_dir: PathBuf,
+        pub(super) applying: super::Arc<super::AtomicBool>,
     }
 
     impl Updater {
         pub fn spawn(state_dir: PathBuf, _notify: impl Fn(&UpdateState) + Send + 'static) -> Self {
             log::line("update: built without the updater feature; no update checks");
-            Self { state_dir }
+            Self {
+                state_dir,
+                applying: Default::default(),
+            }
         }
 
         pub fn state_dir(&self) -> &Path {
@@ -572,6 +586,30 @@ mod tests {
         let error = finish(Language::Ko, failed(), "1.2.3", || quit = true).unwrap_err();
         assert_eq!(error.message, "업데이트를 적용하지 못했습니다: exit code 3");
         assert!(!quit, "a failed apply must not quit the app");
+    }
+
+    #[test]
+    fn clones_skip_duplicate_applies_and_retry_only_after_failure() {
+        let updater = Updater::spawn(Default::default(), |_| {});
+        let other = updater.clone();
+        let duplicate = || other.apply_once(|| panic!("duplicate update"));
+        assert!(
+            updater
+                .apply_once(|| {
+                    duplicate()?;
+                    Err(user_error("failed"))
+                })
+                .is_err()
+        );
+        let mut started = false;
+        updater
+            .apply_once(|| {
+                started = true;
+                duplicate()
+            })
+            .unwrap();
+        assert!(started);
+        duplicate().unwrap();
     }
 
     #[test]

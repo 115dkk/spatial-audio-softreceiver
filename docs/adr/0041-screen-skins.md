@@ -1,6 +1,6 @@
 # 0041. 화면 스킨: 같은 계약을 서로 다른 제품처럼 표시하는 렌더러
 
-상태: 채택, 2026-10-27. ADR 0001의 화면 규칙을 그대로 두고, 화면을 표시하는 쪽을 여럿으로 늘립니다.
+상태: 채택, 2026-10-27. ADR 0001의 화면 규칙을 그대로 두고, 화면을 표시하는 쪽을 여럿으로 늘립니다. 2026-12-23에 화면을 GPUI로 옮기면서(ADR 0048) 스킨은 크레이트가 되었습니다. 아래의 `src/skins/`, 스타일시트, 페이지 다시 불러오기는 기록이고, 손잡이 표의 `data-key`와 `data-region`은 이제 같은 이름의 `ElementId`입니다. 스킨의 규칙과 법칙은 그대로입니다.
 
 ## 배경
 
@@ -36,6 +36,8 @@
 | `data-key="outputs-toggle"`, `data-region="output-list"` | 출력 목록을 여는 컨트롤과 그 목록(안에 출력마다 단추) |
 | `data-key="profile-tab-headphones"`, `data-region="profile-headphones"` | 헤드폰 설정을 여는 컨트롤과 그 설정 (스피커도 같은 꼴) |
 | `data-key="record"`, `data-region="error-band"` | 진단 녹음과 오류 띠 |
+
+2026-12-23에 덧붙였습니다. 감독자의 오류가 있는 동안 온 거절은 `error-band-1`이고, 감독자의 오류는 늘 `error-band`입니다(ADR 0048의 '접근성'). 지금은 `data-key`와 `data-region`이 아니라 GPUI의 `ElementId`가 이 이름을 가집니다.
 
 컨트롤이 기본 스킨과 너무 달라 갤러리의 단계를 따를 수 없으면, 장면 표(`e2e/gallery.json`)의 `skinSteps`에 그 스킨의 단계를 따로 둡니다.
 

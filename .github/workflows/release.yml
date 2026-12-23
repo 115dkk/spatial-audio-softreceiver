@@ -87,11 +87,11 @@ jobs:
 
       - uses: ./.github/actions/rust-toolchain
 
-      # The app embeds the built screens at compile time, and the workspace
-      # test compiles the app on Windows.
-      - uses: ./.github/actions/ui-dist
-
+      # Without link-time optimization, which every test binary would repeat.
       - name: Test (release mode)
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo test --workspace --release --locked
 
       - name: Build
@@ -145,7 +145,13 @@ jobs:
 
       - uses: ./.github/actions/rust-toolchain
 
+      - uses: ./.github/actions/gpui-linux
+
+      # Without link-time optimization, which every test binary would repeat.
       - name: Test (release mode)
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
         run: cargo test --workspace --release --locked
 
       - name: Build
@@ -213,8 +219,6 @@ jobs:
 
       - uses: ./.github/actions/rust-toolchain
 
-      - uses: ./.github/actions/ui-dist
-
       # The test-signed driver package the app's wizard installs, and its
       # certificate, come from the kit this same release ships.
       - uses: actions/download-artifact@v8
@@ -251,6 +255,10 @@ jobs:
           # is GPL-3.0 and the folder carries the text.
           Copy-Item target/release/ssrasio.dll stage/
           Copy-Item crates/asio-sys/LICENSE stage/LICENSE-GPL-3.0.txt
+          # The app holds both typefaces (OFL-1.1) and GPUI (Apache-2.0), whose
+          # licences ask for their texts in every copy.
+          $null = New-Item -ItemType Directory -Force stage/licenses
+          Copy-Item licenses/*.txt, crates/screen-kit/fonts/*-LICENSE.txt stage/licenses/
           # The toasts' icon (ssr_sys::toast::register reads it beside the app).
           Copy-Item apps/spatial-softreceiver/icons/icon.ico stage/spatial-softreceiver.ico
           Copy-Item docs/profiles/*.toml stage/profiles/

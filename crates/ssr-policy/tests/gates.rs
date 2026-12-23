@@ -900,7 +900,9 @@ fn prefix_has_test_attribute(code: &str, function_start: usize) -> bool {
             }
             end += 1;
         }
-        if depth == 0 && prefix[bracket + 1..end - 1].trim() == "test" {
+        // GPUI's makes a `#[test]` that hands the function its test app.
+        let attribute = prefix[bracket + 1..end - 1].trim();
+        if depth == 0 && matches!(attribute, "test" | "gpui_kit::test") {
             return true;
         }
         cursor = end;
@@ -1367,8 +1369,16 @@ fn test_detector_finds_test_attribute() {
 }
 
 #[test]
+fn test_detector_finds_gpui_test_attribute() {
+    let source = "#[gpui_kit::test]\nfn detected(cx: &mut TestAppContext) {}";
+    assert!(source_has_test_fn(source, "detected"));
+}
+
+#[test]
 fn test_detector_rejects_plain_function() {
     assert!(!source_has_test_fn("fn ordinary() {}", "ordinary"));
+    let source = "#[gpui_kit::main]\nfn ordinary() {}";
+    assert!(!source_has_test_fn(source, "ordinary"));
 }
 
 #[test]

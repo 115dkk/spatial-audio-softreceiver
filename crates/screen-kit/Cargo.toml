@@ -1,0 +1,29 @@
+[package]
+name = "screen-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The headless stage tests and the gallery run on (ADR 0048). GPUI's own test
+# support comes with it, so the app never turns it on.
+stage = ["gpui-kit/test-support", "dep:image", "dep:screen-fixtures"]
+
+[dependencies]
+gpui-kit.workspace = true
+image = { workspace = true, optional = true }
+screen-fixtures = { workspace = true, optional = true }
+screen-model.workspace = true
+ssr-i18n.workspace = true
+ssr-types.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+screen-kit = { path = ".", features = ["stage"] }
+sha2.workspace = true

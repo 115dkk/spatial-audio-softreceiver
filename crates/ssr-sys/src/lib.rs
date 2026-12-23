@@ -69,6 +69,8 @@ pub mod qpc;
 #[cfg(windows)]
 pub mod sal;
 #[cfg(windows)]
+pub mod session;
+#[cfg(windows)]
 pub mod spatial;
 
 #[cfg(windows)]

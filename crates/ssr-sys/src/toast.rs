@@ -12,7 +12,8 @@ use windows::core::HSTRING;
 use crate::devices::ComGuard;
 use crate::toast_xml;
 
-/// Matches the identifier in the shell's tauri.conf.json and installer shortcut.
+/// The same as the shell's (`update::APP_USER_MODEL_ID`) and the installer's
+/// shortcut.
 pub const APP_USER_MODEL_ID: &str = "io.github.115dkk.spatial-softreceiver";
 
 #[derive(Debug, thiserror::Error)]

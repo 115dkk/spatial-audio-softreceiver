@@ -11,7 +11,6 @@ use crate::scene::Position;
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct DirectionId(pub u16);
 
 impl DirectionId {
@@ -22,7 +21,6 @@ impl DirectionId {
 
 /// One measured speaker position as shown by the application.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(feature = "ts", derive(specta::Type))]
 pub struct DirectionView {
     pub id: DirectionId,
     pub name: String,

@@ -1,9 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-
-use ssr_types::app::{Language, NextAction, Skin, Snapshot, UpmixState};
+use ssr_types::app::{Language, NextAction, Skin, UpmixState};
 use ssr_types::{OutputError, SecureBoot};
 use supervisor::machine::Config;
 use supervisor::text::Message;
@@ -68,10 +65,6 @@ struct Expected {
     default_profile: bool,
     /// The endpoint whose upmixer failed, and the sentence it shows.
     upmix_failed: Option<(u16, Message)>,
-}
-
-fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/spatial-softreceiver/ui/fixtures")
 }
 
 fn expected(name: &str, output_name: &str) -> Expected {
@@ -275,35 +268,15 @@ fn expected(name: &str, output_name: &str) -> Expected {
             )),
             ..none()
         },
-        _ => panic!("unknown fixture in index: {name}"),
+        _ => panic!("unknown fixture: {name}"),
     }
 }
 
 #[test]
 fn every_fixture_sentence_is_the_supervisors() {
-    let root = fixtures_dir();
-    let names: Vec<String> = serde_json::from_str(
-        &std::fs::read_to_string(root.join("index.json")).expect("read fixture index"),
-    )
-    .expect("parse fixture index");
-    let unique: BTreeSet<_> = names.iter().map(String::as_str).collect();
-    assert_eq!(
-        unique.len(),
-        names.len(),
-        "fixture index contains a duplicate"
-    );
-    assert_eq!(unique, NAMES.iter().copied().collect());
-
-    for (language, directory) in [
-        (Language::Ko, root.clone()),
-        (Language::En, root.join("en")),
-    ] {
-        for name in &names {
-            let snapshot: Snapshot = serde_json::from_str(
-                &std::fs::read_to_string(directory.join(format!("{name}.json")))
-                    .unwrap_or_else(|error| panic!("read {name} fixture: {error}")),
-            )
-            .unwrap_or_else(|error| panic!("parse {name} fixture: {error}"));
+    assert_eq!(NAMES, screen_fixtures::NAMES);
+    for language in [Language::Ko, Language::En] {
+        for (name, snapshot) in screen_fixtures::snapshots(language) {
             assert_eq!(snapshot.language, language, "{name}");
             assert_eq!(snapshot.language_choice, None, "{name}");
             assert_eq!(snapshot.skin, Skin::Standard, "{name}");

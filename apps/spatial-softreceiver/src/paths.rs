@@ -116,8 +116,8 @@ impl CommandLine {
 /// The app's command line.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Args {
-    /// `--smoke [seconds]`: quit with 0 as soon as the screen asks for its
-    /// first snapshot, or with 2 when it has not within this time (CI).
+    /// `--smoke [seconds]`: wait for the first rendered frame, or exit
+    /// with 2 when it has not arrived within this time (CI).
     pub smoke: Option<Duration>,
     /// `--minimized`: start in the tray without showing the window (the login
     /// autostart passes it).

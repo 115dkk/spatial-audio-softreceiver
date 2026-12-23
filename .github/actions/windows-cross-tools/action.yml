@@ -1,9 +1,9 @@
 name: Windows cross-check tools
 description: >-
   What a Linux host needs to type-check and document the Windows targets:
-  llvm-rc, the resource compiler tauri-build runs for the app's icon and
-  version block (embed-resource picks `llvm-rc` for an msvc target on a
-  non-Windows host and fails when it is missing). The hosted Ubuntu image
+  llvm-rc, the resource compiler the app's build script and GPUI's run for the
+  icon, the version block and the manifest (embed-resource picks `llvm-rc` for
+  an msvc target on a non-Windows host and fails when it is missing). The hosted Ubuntu image
   ships LLVM with versioned binaries only, so the newest llvm-rc-N is linked
   as llvm-rc; without any, the llvm package is installed.
 runs:

@@ -5,7 +5,7 @@ members = ["crates/*", "apps/*"]
 [workspace.package]
 version = "0.31.10"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 license = "MIT"
 repository = "https://github.com/115dkk/spatial-audio-softreceiver"
 publish = false
@@ -49,6 +49,15 @@ correction = { path = "crates/correction" }
 engine = { path = "crates/engine" }
 supervisor = { path = "crates/supervisor" }
 ssr-guard = { path = "apps/ssr-guard" }
+# The screens (ADR 0048).
+screen = { path = "crates/screen" }
+screen-fixtures = { path = "crates/screen-fixtures" }
+screen-kit = { path = "crates/screen-kit" }
+screen-model = { path = "crates/screen-model" }
+skin-console = { path = "crates/skin-console" }
+skin-pedal = { path = "crates/skin-pedal" }
+skin-playground = { path = "crates/skin-playground" }
+skin-standard = { path = "crates/skin-standard" }
 ssr-sys = { path = "crates/ssr-sys" }
 ssr-setup-sys = { path = "crates/ssr-setup-sys" }
 
@@ -91,9 +100,6 @@ thiserror = "2.0.21"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.152"
 sys-locale = "0.3"
-# TypeScript bindings of the screen contract (ssr-types feature "ts", ADR 0001).
-specta = { version = "=2.0.0-rc.22", features = ["derive"] }
-specta-typescript = "=0.0.9"
 toml = "1.1.8"
 zerocopy = { version = "0.8.62", features = ["derive"] }
 realfft = "3.5.0"
@@ -109,18 +115,39 @@ proptest = "1.12.0"
 assert_no_alloc = { version = "1.1.2", default-features = false }
 eac3 = { git = "https://github.com/harletty/harletty-bridge", rev = "639f0f10f5399755578158bfa598dcea6f60577d" }
 truehd = { git = "https://github.com/harletty/truehdd", rev = "5c8b880405946e7ff1aee884cf9988415fe2c3a9" }
-# The app's shell (ADR 0001). Only apps/spatial-softreceiver uses them, and only
-# on Windows; tauri-build runs from its build script.
-tauri = "2.12.4"
-tauri-build = "2.7.3"
-tauri-plugin-single-instance = "2.5.4"
-tauri-plugin-dialog = "2.8.3"
-tauri-plugin-opener = "2.7.2"
-tauri-plugin-autostart = "2.7.0"
+# The screens (ADR 0048): GPUI through GPUI Kit, pinned exactly because both
+# are young; they are raised together.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-pre", "x11"] }
+# Where a letter ends, for cutting a line (screen_kit::print).
+unicode-segmentation = "1.13"
+# The stage and the gallery (apps/ssr-gallery), which the app never links.
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+skrifa = "0.50"
+# The app's shell on GPUI (ADR 0048): the tray and the file dialogs GPUI has
+# no counterpart for, login autostart, and the icon and version resource.
+async-channel = "2.5"
+auto-launch = "0.6.0"
+embed-resource = "3.0.12"
+futures-channel = "0.3"
+log = "0.4"
+rfd = { version = "0.16", default-features = false }
+tray-icon = { version = "0.25.1", default-features = false }
 # The installed app's updates and install hooks (ADR 0001 addendum).
 velopack = "1.2.161"
+
+# The screens are laid out, shaped and rasterized by dependencies. Unoptimized
+# they make the stage's tests crawl; their debug info only fills the disk.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+[profile.gallery]
+inherits = "release"
+lto = false
+codegen-units = 16
 

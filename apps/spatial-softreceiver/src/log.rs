@@ -35,10 +35,15 @@ impl Log {
                 .append(true)
                 .open(state_dir.join(FILE))
         });
-        if let Ok(file) = opened {
-            let _ = LOG.set(Self {
-                file: Mutex::new(file),
-            });
+        if let Ok(file) = opened
+            && LOG
+                .set(Self {
+                    file: Mutex::new(file),
+                })
+                .is_ok()
+            && log::set_logger(LOG.get().unwrap()).is_ok()
+        {
+            log::set_max_level(log::LevelFilter::Warn);
         }
     }
 }
@@ -61,4 +66,24 @@ pub fn line(message: &str) {
             since_epoch.subsec_millis()
         );
     }
+}
+
+impl log::Log for Log {
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        if self.enabled(record.metadata()) {
+            line(&format!(
+                "{} {}: {}",
+                record.level(),
+                record.target(),
+                record.args()
+            ));
+        }
+    }
+
+    // Each line goes straight to the file, without a buffered writer.
+    fn flush(&self) {}
 }
