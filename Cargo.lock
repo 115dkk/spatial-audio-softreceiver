@@ -434,14 +434,14 @@ dependencies = [
 
 [[package]]
 name = "asio-proto"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "streamring",
 ]
 
 [[package]]
 name = "asio-sys"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "asio-proto",
  "inventory",
@@ -819,7 +819,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "bitstream"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "proptest",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "brir"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "convolver",
  "hound",
@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "convolver"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "proptest",
@@ -1355,7 +1355,7 @@ dependencies = [
 
 [[package]]
 name = "correction"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "brir",
@@ -1534,7 +1534,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "decode"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "bitstream",
@@ -1804,7 +1804,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "asio-proto",
  "assert_no_alloc",
@@ -6192,7 +6192,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "render"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "proptest",
@@ -6518,7 +6518,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "screen"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "gpui-kit",
  "screen-kit",
@@ -6532,7 +6532,7 @@ dependencies = [
 
 [[package]]
 name = "screen-fixtures"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "serde_json",
  "ssr-i18n",
@@ -6541,7 +6541,7 @@ dependencies = [
 
 [[package]]
 name = "screen-kit"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "gpui-kit",
  "image",
@@ -6556,7 +6556,7 @@ dependencies = [
 
 [[package]]
 name = "screen-model"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "screen-fixtures",
  "ssr-i18n",
@@ -6792,7 +6792,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "skin-console"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "gpui-kit",
  "image",
@@ -6806,7 +6806,7 @@ dependencies = [
 
 [[package]]
 name = "skin-pedal"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "gpui-kit",
  "screen-fixtures",
@@ -6818,7 +6818,7 @@ dependencies = [
 
 [[package]]
 name = "skin-playground"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "gpui-kit",
  "image",
@@ -6833,7 +6833,7 @@ dependencies = [
 
 [[package]]
 name = "skin-standard"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "gpui-kit",
  "screen-fixtures",
@@ -6947,7 +6947,7 @@ dependencies = [
 
 [[package]]
 name = "spatial-softreceiver"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "async-channel",
  "auto-launch",
@@ -6976,7 +6976,7 @@ dependencies = [
 
 [[package]]
 name = "speakers"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "brir",
  "convolver",
@@ -7017,7 +7017,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-abi"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "cbindgen 0.29.4",
  "proptest",
@@ -7028,7 +7028,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-asio"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "asio-proto",
  "asio-sys",
@@ -7039,7 +7039,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-gallery"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -7058,7 +7058,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-guard"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7070,7 +7070,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-i18n"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "clap",
  "ssr-types",
@@ -7080,7 +7080,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-live"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "bitstream",
@@ -7099,14 +7099,14 @@ dependencies = [
 
 [[package]]
 name = "ssr-plughost"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "vst-audio-worker-runtime",
 ]
 
 [[package]]
 name = "ssr-policy"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7115,7 +7115,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-replay"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "bitstream",
  "brir",
@@ -7134,7 +7134,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-setup"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "clap",
  "ssr-abi",
@@ -7145,7 +7145,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-setup-sys"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "asio-proto",
  "ssr-abi",
@@ -7157,7 +7157,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-sys"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "asio-proto",
  "assert_no_alloc",
@@ -7174,7 +7174,7 @@ dependencies = [
 
 [[package]]
 name = "ssr-types"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "screen-fixtures",
  "serde",
@@ -7202,7 +7202,7 @@ checksum = "d08889ec5408683408db66ad89e0e1f93dff55c73a4ccc71c427d5b277ee47e6"
 
 [[package]]
 name = "streamring"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
 ]
@@ -7282,7 +7282,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "supervisor"
-version = "0.31.10"
+version = "0.32.0"
 dependencies = [
  "assert_no_alloc",
  "brir",
