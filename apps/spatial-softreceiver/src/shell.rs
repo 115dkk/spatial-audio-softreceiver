@@ -47,6 +47,7 @@ enum Event {
     Snapshot(Box<Snapshot>),
     Update(UpdateState),
     Open,
+    RetryOpen(u64),
     Toggle(crate::tray::Toggle),
     Exit,
 }
@@ -154,6 +155,7 @@ fn setup(cx: &mut App, args: Args, state_dir: PathBuf) -> gpui_kit::Result<Shutd
     let notify = tx.clone();
     let (exiting, exited) = mpsc::channel();
     let ending = Ending::start(
+        bridge.installing.clone(),
         move || quitting.dispatch(Intent::Quit),
         move |keep| last_resort_restore(&restore_dir, keep),
         move |code| {
@@ -205,6 +207,7 @@ fn setup(cx: &mut App, args: Args, state_dir: PathBuf) -> gpui_kit::Result<Shutd
         tray,
         screen: None,
         opening: Rc::default(),
+        open_attempt: 0,
         placement: Rc::default(),
         show_on_start: !args.minimized || args.smoke.is_some(),
         resume: args.resume,
@@ -246,6 +249,7 @@ struct Shell {
     tray: Tray,
     screen: Option<Entity<Screen>>,
     opening: Rc<Cell<bool>>,
+    open_attempt: u64,
     placement: Rc<Cell<Placement>>,
     show_on_start: bool,
     resume: bool,
@@ -293,7 +297,7 @@ impl Shell {
                     .detach();
                     self.screen = Some(screen);
                     if self.show_on_start {
-                        self.open(cx);
+                        self.open(cx, None);
                     }
                     if resume {
                         self.send(Intent::Enable);
@@ -306,7 +310,8 @@ impl Shell {
                     screen.update(cx, |screen, cx| screen.updated(update, cx));
                 }
             }
-            Event::Open => self.open(cx),
+            Event::Open => self.open(cx, None),
+            Event::RetryOpen(attempt) => self.open(cx, Some(attempt)),
             Event::Toggle(toggle) => {
                 if self.tray.toggle() == toggle
                     && let Some(intent) = toggle.intent()
@@ -327,7 +332,13 @@ impl Shell {
         });
     }
 
-    fn open(&mut self, cx: &mut App) {
+    fn open(&mut self, cx: &mut App, retry: Option<u64>) {
+        // A newer window may already have been opened and closed again.
+        if let Some(attempt) = retry
+            && (attempt != self.open_attempt || self.port.window.get().is_some())
+        {
+            return;
+        }
         let Some(screen) = self.screen.clone() else {
             self.show_on_start = true;
             return;
@@ -342,6 +353,9 @@ impl Shell {
         if self.opening.replace(true) {
             return;
         }
+        self.port.window.set(None);
+        self.open_attempt = self.open_attempt.wrapping_add(1);
+        let attempt = self.open_attempt;
         let language = screen.read(cx).controller().snapshot().language;
         let placement = self.placement.clone();
         let (display_id, bounds) = placement.get().reopen(
@@ -388,16 +402,27 @@ impl Shell {
             view
         });
         let opening = self.opening.clone();
-        let ending = self.port.ending.clone();
-        let failure = if self.smoke.is_some() { 2 } else { 1 };
-        cx.spawn(async move |_| {
-            if let Err(error) = task.await {
-                let message = format!("shell: the window could not be opened: {error}");
-                log::line(&message);
-                eprintln!("{message}");
-                ending.request(failure);
-            }
+        let smoke_ending = self.smoke.as_ref().map(|_| self.port.ending.clone());
+        let tx = self.port.tx.clone();
+        cx.spawn(async move |cx| {
+            let result = task.await;
             opening.set(false);
+            match result {
+                Ok((handle, _)) => {
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                }
+                Err(error) => {
+                    let message = format!("shell: the window could not be opened: {error}");
+                    log::line(&message);
+                    if let Some(ending) = smoke_ending {
+                        eprintln!("{message}");
+                        ending.request(2);
+                    } else if retry.is_none() {
+                        cx.background_executor().timer(Duration::from_secs(1)).await;
+                        post(&tx, Event::RetryOpen(attempt));
+                    }
+                }
+            }
         })
         .detach();
     }

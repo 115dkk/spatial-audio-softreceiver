@@ -128,6 +128,22 @@ pub trait SettingsStore: Send + 'static {
 pub struct Bridge {
     tx: Sender<Request>,
     korean: Arc<AtomicBool>,
+    pub(crate) installing: Arc<AtomicBool>,
+}
+
+struct Installing<'a>(&'a AtomicBool);
+
+impl<'a> Installing<'a> {
+    fn begin(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Ordering::Release);
+        Self(flag)
+    }
+}
+
+impl Drop for Installing<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 fn language(korean: &AtomicBool) -> Language {
@@ -324,6 +340,12 @@ where
     let korean = Arc::new(AtomicBool::new(config.default_language == Language::Ko));
     let thread_korean = Arc::clone(&korean);
     let (tx, rx) = mpsc::channel();
+    let bridge = Bridge {
+        tx,
+        korean,
+        installing: Arc::default(),
+    };
+    let installing = bridge.installing.clone();
     let thread = thread::Builder::new()
         .name("ssr-control".to_owned())
         .spawn(move || {
@@ -343,6 +365,7 @@ where
                 initial_notes,
                 marker,
                 korean: thread_korean,
+                installing,
                 ks_fallback_logged: false,
             };
             if let Err(panic) = panic::catch_unwind(AssertUnwindSafe(|| thread.run(&rx))) {
@@ -350,7 +373,7 @@ where
             }
         })
         .expect("the operating system starts the control thread");
-    (Bridge { tx, korean }, thread)
+    (bridge, thread)
 }
 
 struct ControlThread<H: Host, L: Launcher, E: Emitter, S: SettingsStore> {
@@ -364,6 +387,7 @@ struct ControlThread<H: Host, L: Launcher, E: Emitter, S: SettingsStore> {
     initial_notes: Vec<Note>,
     marker: Option<Marker>,
     korean: Arc<AtomicBool>,
+    installing: Arc<AtomicBool>,
     ks_fallback_logged: bool,
 }
 
@@ -465,7 +489,12 @@ impl<H: Host, L: Launcher, E: Emitter, S: SettingsStore> ControlThread<H, L, E, 
             // (ADR 0033).
             self.idle_heartbeat();
         }
-        let result = self.supervisor.handle(intent);
+        let result = {
+            // Only the supervisor remembers the roles from before setup.
+            let _install = matches!(intent, Intent::InstallDriver)
+                .then(|| Installing::begin(&self.installing));
+            self.supervisor.handle(intent)
+        };
         if *self.supervisor.phase() != Phase::Running {
             self.ks_fallback_logged = false;
         }
