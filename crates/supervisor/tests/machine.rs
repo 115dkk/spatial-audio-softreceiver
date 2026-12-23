@@ -4474,7 +4474,7 @@ fn running_with_plugin(world: World, endpoint: u16) -> (Shared, Machine) {
     (shared, supervisor)
 }
 
-/// `ui_contract.rs`'s `plugin_upmix`: `endpoint` goes through the example
+/// `screen-fixtures`' `plugin_upmix`: `endpoint` goes through the example
 /// plugin (stereo to 5.1, 64 frames of latency), the others are explicitly
 /// off. The fixtures round the latency to 23.3 ms.
 fn fixture_upmix(endpoint: usize, state: ssr_types::app::UpmixState) -> ssr_types::app::UpmixView {

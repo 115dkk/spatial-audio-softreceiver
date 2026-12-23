@@ -7,23 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# The app (ADR 0001): a Tauri 2 shell around the supervisor. Windows only at
-# run time; it builds everywhere so the workspace checks stay uniform, and the
-# control thread that drives the supervisor, the settings file and the paths
-# are tested on Linux. The tauri crates are Windows-only dependencies, so the
-# shell itself compiles only for Windows targets (clippy and doc check it from
-# Linux with --target x86_64-pc-windows-msvc).
-
 [lints]
 workspace = true
 
-# As in Tauri's app template: `custom-protocol` makes tauri serve the embedded
-# `frontendDist` (ui/dist). Without it tauri is built for `tauri dev` and opens
-# `devUrl`, which a plain `cargo build` or `cargo run` (CI's smoke test, the
-# release) must not do. `tauri dev` turns the default off.
 [features]
-default = ["custom-protocol"]
-custom-protocol = ["tauri/custom-protocol"]
 # Velopack's install hooks and self-update (ADR 0001 addendum). Off by
 # default: its TLS stack (ring) does not cross-compile for the MSVC targets
 # from Linux, where the workspace's Windows-target clippy and doc run. The
@@ -32,6 +19,9 @@ custom-protocol = ["tauri/custom-protocol"]
 updater = ["dep:velopack"]
 
 [dependencies]
+async-channel.workspace = true
+log.workspace = true
+screen-model.workspace = true
 ssr-types.workspace = true
 ssr-i18n.workspace = true
 supervisor.workspace = true
@@ -45,12 +35,18 @@ vst-audio-protocol.workspace = true
 [target.'cfg(windows)'.dependencies]
 ssr-sys.workspace = true
 vst-audio.workspace = true
-tauri = { workspace = true, features = ["tray-icon"] }
-tauri-plugin-single-instance.workspace = true
-tauri-plugin-dialog.workspace = true
-tauri-plugin-opener.workspace = true
-tauri-plugin-autostart.workspace = true
+auto-launch.workspace = true
+futures-channel.workspace = true
+gpui-kit.workspace = true
+rfd.workspace = true
+screen.workspace = true
+screen-kit.workspace = true
+tray-icon.workspace = true
 velopack = { workspace = true, optional = true }
 
 [build-dependencies]
-tauri-build.workspace = true
+embed-resource.workspace = true
+
+[dev-dependencies]
+auto-launch.workspace = true
+gpui-kit.workspace = true

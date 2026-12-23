@@ -209,6 +209,30 @@ fn the_first_snapshot_is_emitted_before_any_intent() {
 }
 
 #[test]
+fn async_reply_runs_on_the_control_thread_between_snapshots() {
+    let recorder = Recorder::default();
+    let (bridge, thread) = start(&FakeHost::new(), &MemoryStore::default(), &recorder);
+    let (send, receive) = std::sync::mpsc::channel();
+    let observed = recorder.clone();
+    bridge.dispatch_async(Intent::BeginSetup, move |result| {
+        send.send((std::thread::current().id(), observed.snapshots(), result))
+            .unwrap();
+    });
+    let (id, snapshots, result) = receive.recv_timeout(PATIENCE).unwrap();
+    result.unwrap();
+    assert_eq!(id, thread.thread().id());
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(snapshots[0].phase, Phase::Setup(SetupStep::Welcome));
+    assert!(recorder.wait_for_snapshots(PATIENCE, |snapshots| {
+        snapshots
+            .last()
+            .is_some_and(|s| s.phase == Phase::Setup(SetupStep::ChooseOutput))
+    }));
+    bridge.dispatch(Intent::Quit).unwrap();
+    thread.join().unwrap();
+}
+
+#[test]
 fn intents_walk_the_wizard_and_persist_the_output() {
     let (host, store, recorder) = (FakeHost::new(), MemoryStore::default(), Recorder::default());
     let (bridge, _thread) = start(&host, &store, &recorder);

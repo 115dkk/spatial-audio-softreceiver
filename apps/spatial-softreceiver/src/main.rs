@@ -3,7 +3,7 @@
 // smoke test can show what it printed.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-//! Spatial SoftReceiver: the Tauri 2 shell around the supervisor (ADR 0001).
+//! Spatial SoftReceiver: the GPUI shell around the supervisor (ADR 0001, 0048).
 
 use spatial_softreceiver::paths::{Args, CommandLine};
 use spatial_softreceiver::update;
@@ -13,9 +13,9 @@ fn main() {
     // may end here, for a hook); a pending update is applied only on a
     // plain launch, below.
     #[cfg(windows)]
-    spatial_softreceiver::update::startup(&spatial_softreceiver::paths::state_dir(
-        std::env::var_os("LOCALAPPDATA"),
-    ));
+    let state_dir = spatial_softreceiver::paths::state_dir(std::env::var_os("LOCALAPPDATA"));
+    #[cfg(windows)]
+    update::startup(&state_dir);
     let args = match CommandLine::parse(std::env::args_os().skip(1)) {
         Ok(CommandLine::App(args)) => args,
         Ok(CommandLine::UpdateOnce { result }) => {
@@ -34,8 +34,8 @@ fn main() {
     };
     #[cfg(windows)]
     if args.smoke.is_none() && !args.guarded {
-        spatial_softreceiver::update::apply_pending();
-        match start_guard(args) {
+        spatial_softreceiver::with_update_locks(&state_dir, update::apply_pending);
+        match start_guard(args, &state_dir) {
             Ok(()) => return,
             Err(message) => {
                 eprintln!("Spatial SoftReceiver: {message}");
@@ -47,13 +47,12 @@ fn main() {
 }
 
 #[cfg(windows)]
-fn start_guard(args: Args) -> Result<(), String> {
+fn start_guard(args: Args, state_dir: &std::path::Path) -> Result<(), String> {
     use std::process::{Command, Stdio};
 
     let app = std::env::current_exe().map_err(|error| format!("app path: {error}"))?;
     let exe_dir = app.parent().ok_or("the app has no parent directory")?;
-    let state_dir = spatial_softreceiver::paths::state_dir(std::env::var_os("LOCALAPPDATA"));
-    spatial_softreceiver::log::Log::open(&state_dir);
+    spatial_softreceiver::log::Log::open(state_dir);
     let mut command = Command::new(spatial_softreceiver::paths::guard_exe(exe_dir));
     command
         .arg("--state-dir")
@@ -74,11 +73,12 @@ fn start_guard(args: Args) -> Result<(), String> {
 
 #[cfg(windows)]
 fn run(args: Args) {
-    if let Err(message) = spatial_softreceiver::shell::run(args) {
+    let code = spatial_softreceiver::shell::run(args).unwrap_or_else(|message| {
         eprintln!("Spatial SoftReceiver: {message}");
         spatial_softreceiver::log::line(&format!("shell: {message}"));
-        std::process::exit(1);
-    }
+        1
+    });
+    std::process::exit(code);
 }
 
 #[cfg(not(windows))]

@@ -118,6 +118,7 @@ const SECURE_BOOT_KEY: &str = r"SYSTEM\CurrentControlSet\Control\SecureBoot\Stat
 pub struct WindowsHost {
     setup_exe: PathBuf,
     state_dir: PathBuf,
+    defer_removal: bool,
 }
 
 impl WindowsHost {
@@ -128,7 +129,14 @@ impl WindowsHost {
         Self {
             setup_exe,
             state_dir,
+            defer_removal: false,
         }
+    }
+
+    /// A timed startup worker may outlive its caller. Only the caller can
+    /// commit a successful recovery by removing the point with a fresh host.
+    pub fn defer_restore_point_removal(&mut self) {
+        self.defer_removal = true;
     }
 }
 
@@ -318,6 +326,7 @@ impl Host for WindowsHost {
         let path = self.state_dir.join(RESTORE_POINT_FILE);
         match json {
             Some(json) => replace_file(&path, json),
+            None if self.defer_removal => Ok(()),
             None => remove_if_present(&path),
         }
         .map_err(|error| io_failure(&path, error))
@@ -1151,6 +1160,10 @@ mod tests {
         host.write_restore_point(Some("{\"version\":1}")).unwrap();
         host.write_restore_point(Some("{\"version\":2}")).unwrap();
         let path = dir.join(RESTORE_POINT_FILE);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"version\":2}");
+        let mut worker = host.clone();
+        worker.defer_restore_point_removal();
+        worker.write_restore_point(None).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "{\"version\":2}");
         host.write_restore_point(None).unwrap();
         assert!(!path.exists());

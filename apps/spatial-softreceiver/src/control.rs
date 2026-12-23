@@ -74,19 +74,36 @@ impl Note {
     }
 }
 
-/// What the shell asks the control thread for.
-#[derive(Debug)]
-pub enum Request {
-    Intent {
-        intent: Intent,
-        reply: Sender<Result<(), UserError>>,
-    },
-    Snapshot {
-        reply: Sender<Snapshot>,
-    },
+enum Request {
+    Intent { intent: Intent, reply: Reply },
+    Snapshot { reply: Sender<Snapshot> },
 }
 
-/// What the control thread sends to the screen. The Tauri adapter and the
+type Callback = Box<dyn FnOnce(Result<(), UserError>) + Send>;
+
+struct Reply {
+    callback: Option<Callback>,
+    korean: Arc<AtomicBool>,
+}
+
+impl Reply {
+    fn send(mut self, result: Result<(), UserError>) {
+        if let Some(callback) = self.callback.take() {
+            callback(result);
+        }
+    }
+}
+
+impl Drop for Reply {
+    fn drop(&mut self) {
+        // A panic or disconnect can discard either the current or a queued intent.
+        if let Some(callback) = self.callback.take() {
+            callback(Err(quitting(language(&self.korean))));
+        }
+    }
+}
+
+/// What the control thread sends to the screen. The GPUI adapter and the
 /// tests' recorder implement it.
 pub trait Emitter: Send + 'static {
     fn snapshot(&self, snapshot: &Snapshot);
@@ -113,23 +130,40 @@ pub struct Bridge {
     korean: Arc<AtomicBool>,
 }
 
+fn language(korean: &AtomicBool) -> Language {
+    if korean.load(Ordering::Relaxed) {
+        Language::Ko
+    } else {
+        Language::En
+    }
+}
+
 impl Bridge {
     /// The language of the last snapshot the control thread sent.
     pub fn language(&self) -> Language {
-        if self.korean.load(Ordering::Relaxed) {
-            Language::Ko
-        } else {
-            Language::En
-        }
+        language(&self.korean)
+    }
+
+    /// The callback runs inline before publication, so it must not block.
+    pub fn dispatch_async(
+        &self,
+        intent: Intent,
+        callback: impl FnOnce(Result<(), UserError>) + Send + 'static,
+    ) {
+        let reply = Reply {
+            callback: Some(Box::new(callback)),
+            korean: self.korean.clone(),
+        };
+        let _ = self.tx.send(Request::Intent { intent, reply });
     }
 
     /// Sends `intent` and waits for its result. Once the control thread has
     /// ended this is an error that says the app is quitting.
     pub fn dispatch(&self, intent: Intent) -> Result<(), UserError> {
         let (reply, result) = mpsc::channel();
-        self.tx
-            .send(Request::Intent { intent, reply })
-            .map_err(|_| quitting(self.language()))?;
+        self.dispatch_async(intent, move |result| {
+            let _ = reply.send(result);
+        });
         result
             .recv()
             .unwrap_or_else(|_| Err(quitting(self.language())))
@@ -355,7 +389,7 @@ impl<H: Host, L: Launcher, E: Emitter, S: SettingsStore> ControlThread<H, L, E, 
                 .saturating_duration_since(Instant::now());
             match rx.recv_timeout(wait) {
                 Ok(Request::Intent { intent, reply }) => {
-                    if self.intent(intent, &reply) {
+                    if self.intent(intent, reply) {
                         return;
                     }
                 }
@@ -403,7 +437,7 @@ impl<H: Host, L: Launcher, E: Emitter, S: SettingsStore> ControlThread<H, L, E, 
 
     /// Handles one intent; true when the supervisor has quit and the thread
     /// ends.
-    fn intent(&mut self, intent: Intent, reply: &Sender<Result<(), UserError>>) -> bool {
+    fn intent(&mut self, intent: Intent, reply: Reply) -> bool {
         let described = format!("{intent:?}");
         // A running engine prepares an imported profile on this thread
         // (decode, resample, fold, FFT), which can outlast the guard's 2 s
@@ -451,7 +485,7 @@ impl<H: Host, L: Launcher, E: Emitter, S: SettingsStore> ControlThread<H, L, E, 
         }
         // The reply goes before the snapshot: a shell waiting for it must not
         // wait for the screen as well.
-        let _ = reply.send(result);
+        reply.send(result);
         self.publish();
         if *self.supervisor.phase() == Phase::Quit {
             self.emitter.quit();
@@ -633,14 +667,14 @@ fn without_engine(snapshot: &Snapshot) -> Snapshot {
     }
 }
 
-fn quitting(language: Language) -> UserError {
+pub(crate) fn quitting(language: Language) -> UserError {
     UserError {
         message: ssr_i18n::shell::quitting(language).to_owned(),
         next: NextAction::None,
     }
 }
 
-fn quit_snapshot(language: Language) -> Snapshot {
+pub(crate) fn quit_snapshot(language: Language) -> Snapshot {
     Snapshot {
         language,
         language_choice: None,
