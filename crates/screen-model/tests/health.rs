@@ -5,6 +5,11 @@ use screen_model::{Controller, Tab, Tone, health::*};
 use ssr_types::app::{HealthPart, Intent, Language, MinuteState, Phase, Skin};
 const LANGS: [Language; 2] = [Language::Ko, Language::En];
 
+/// A clock nobody puts forward or back.
+fn clock(now_ms: i64) -> impl Fn(usize) -> i64 {
+    move |ago| now_ms - ago as i64 * 60_000
+}
+
 #[test]
 fn every_scene_has_a_localized_headline_and_real_history() {
     for lang in LANGS {
@@ -13,7 +18,7 @@ fn every_scene_has_a_localized_headline_and_real_history() {
             s.skin = Skin::Console;
             let m = Controller::new(s, Tab::Status).moment();
             let h = health(&m);
-            let past = history(m.t, &m.snapshot, 0);
+            let past = history(m.t, &m.snapshot, &clock(0));
             assert!(!h.title.is_empty(), "{name}");
             assert_eq!(past.rows.len(), 4);
             assert_eq!(past.rows[0].slots.len(), 90);
@@ -137,7 +142,7 @@ fn history_counts_used_minutes_only_and_clips_incidents() {
         let t = ssr_i18n::screen_text(lang, Skin::Console);
         let c = &t.console;
         let mut s = snapshot("running-reconnecting", lang).unwrap();
-        let h = history(t, &s, 60_000);
+        let h = history(t, &s, &clock(60_000));
         assert_eq!(h.rows[2].uptime, "96.7%");
         assert_eq!(h.rows[1].uptime, "100.0%");
         assert_eq!(h.rows[3].uptime, "-");
@@ -150,18 +155,21 @@ fn history_counts_used_minutes_only_and_clips_incidents() {
         assert_eq!(h.incidents[1].counts, (t.status.asio_underruns)(&1));
         assert_eq!(h.incidents[1].state.label, c.incident_closed);
         assert_eq!(h.incidents[1].part, Engine);
-        assert_eq!(at(t, 0, 60_000), format!("00:01 ({})", c.check_now));
-        assert_eq!(at(t, 2, 60_000), format!("23:59 ({})", (c.minutes_ago)(&2)));
+        assert_eq!(at(t, 0, &clock(60_000)), format!("00:01 ({})", c.check_now));
+        assert_eq!(
+            at(t, 2, &clock(60_000)),
+            format!("23:59 ({})", (c.minutes_ago)(&2))
+        );
         let sel = HistorySelection {
             part: Engine,
             ago: 40,
         };
-        let text = readout(t, &s, sel, 0);
+        let text = readout(t, &s, sel, &clock(0));
         assert!(text.contains(c.minute_degraded));
         assert!(text.ends_with(&(c.readout_counts)(&1, &0)));
         let extra = s.health.minutes[0].clone();
         s.health.minutes.extend(vec![extra; 89]);
-        let clipped = history(t, &s, 0);
+        let clipped = history(t, &s, &clock(0));
         assert_eq!(clipped.incidents.len(), 1);
         assert_eq!(
             (clipped.incidents[0].first, clipped.incidents[0].last),
@@ -170,21 +178,21 @@ fn history_counts_used_minutes_only_and_clips_incidents() {
         s.health.minutes.truncate(1);
         s.health.minutes[0].engine = Good;
         s.health.incidents.clear();
-        let short = history(t, &s, 0);
+        let short = history(t, &s, &clock(0));
         assert_eq!(short.rows[1].slots[88], NoRecord);
         assert_eq!(short.rows[1].slots[89], Good);
         assert_eq!(
-            readout(t, &s, sel, 0),
-            (c.readout_state)(&at(t, 40, 0), &c.engine, &c.minute_no_record)
+            readout(t, &s, sel, &clock(0)),
+            (c.readout_state)(&at(t, 40, &clock(0)), &c.engine, &c.minute_no_record)
         );
         let apps = snapshot("running-apps", lang).unwrap();
-        let h = history(t, &apps, 0);
+        let h = history(t, &apps, &clock(0));
         assert_eq!(h.rows[0].name, c.part_driver_unused);
         assert_eq!(h.rows[0].uptime, "-");
         assert_eq!(h.summary.label, c.history_good);
         let faulted = snapshot("faulted", lang).unwrap();
         assert_eq!(
-            history(t, &faulted, 0).summary.label,
+            history(t, &faulted, &clock(0)).summary.label,
             (c.part_state)(&c.engine, &c.minute_down)
         );
     }
@@ -215,4 +223,16 @@ fn traces_are_throttled_bounded_and_cleared_without_a_clock() {
         assert!(tr.sample(n * 250, [("level", Some(n as f64))]));
     }
     assert_eq!(tr.points("level", 499 * 250, 120., 30.).unwrap().len(), 241);
+}
+
+#[test]
+fn a_record_keeps_the_time_the_clock_showed_then() {
+    // 03:10, and at 02:00 the clocks were put forward an hour.
+    let clock = |ago: usize| {
+        let minutes = 190 - ago as i64 - if ago > 10 { 60 } else { 0 };
+        minutes * 60_000
+    };
+    let t = ssr_i18n::screen_text(Language::En, Skin::Console);
+    assert!(at(t, 5, &clock).starts_with("03:05"));
+    assert!(at(t, 20, &clock).starts_with("01:50"));
 }

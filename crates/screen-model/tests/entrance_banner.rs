@@ -170,12 +170,17 @@ fn banner_actions_depend_on_phase_and_what_the_body_already_offers() {
                     label: t.banner.recheck
                 }
             );
-            assert_eq!(
-                banner_action(t, &phase, NextAction::OpenSettings),
-                BannerAction::ChooseOutput {
-                    label: t.banner.choose_output
-                }
-            );
+            // A stopped engine lists no outputs until it is looked at again.
+            let choose = match phase {
+                Phase::Faulted => BannerAction::Intent {
+                    intent: Intent::Recheck,
+                    label: t.banner.recheck,
+                },
+                _ => BannerAction::ChooseOutput {
+                    label: t.banner.choose_output,
+                },
+            };
+            assert_eq!(banner_action(t, &phase, NextAction::OpenSettings), choose);
         }
         for phase in [Phase::Running, Phase::Quit] {
             assert_eq!(

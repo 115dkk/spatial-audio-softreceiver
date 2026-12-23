@@ -2,12 +2,13 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 use toml::Value;
 
 use super::{
-    RUST_KEYWORDS, decoded_literal, format_rust, placeholders, rust_format, sorted_table, tokenize,
-    valid_identifier, validate_pair, validate_rust_key,
+    RUST_KEYWORDS, decoded_literal, format_rust, placeholders, root, rust_format, sorted_table,
+    tokenize, valid_identifier, validate_pair, validate_rust_key,
 };
 
 fn field_name(key: &str, path: &str) -> String {
@@ -403,4 +404,97 @@ fn screen_shapes_and_overlays_keep_the_base_korean_argument_order() {
     }
     assert!(playground.contains("items: &[\"{하나}\", \"둘\"]"));
     assert!(playground.contains("items: &[\"{one}\", \"two\"]"));
+}
+
+/// The code that shows the screen's text, without comments.
+fn screen_sources() -> String {
+    fn read(dir: &Path, all: &mut String) {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("{}: {error}", dir.display()))
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            if path.is_dir() {
+                read(&path, all);
+            } else if path.extension().is_some_and(|it| it == "rs") {
+                for line in std::fs::read_to_string(&path).unwrap().lines() {
+                    all.push_str(line.split("//").next().unwrap());
+                    all.push('\n');
+                }
+            }
+        }
+    }
+    let mut all = String::new();
+    for it in [
+        "apps/spatial-softreceiver",
+        "apps/ssr-gallery",
+        "crates/screen",
+        "crates/screen-fixtures",
+        "crates/screen-kit",
+        "crates/screen-model",
+        "crates/skin-console",
+        "crates/skin-pedal",
+        "crates/skin-playground",
+        "crates/skin-standard",
+    ] {
+        read(&root().join(it).join("src"), &mut all);
+    }
+    all
+}
+
+/// What stands before a field that is read: the macro is the playground's, for
+/// the names of its features.
+const READS: [&str; 3] = [".", "feature!(", "feature!(pro"];
+
+/// Some expression reads the field: `.name`, but not the method `.name()`.
+fn is_read(sources: &str, field: &str) -> bool {
+    let name = |c: char| c.is_alphanumeric() || c == '_';
+    sources.match_indices(field).any(|(at, _)| {
+        let after = &sources[at + field.len()..];
+        let before = sources[..at].trim_end();
+        READS.iter().any(|it| before.ends_with(it))
+            && !after.starts_with(name)
+            && !after.trim_start().starts_with('(')
+    })
+}
+
+fn collect_unread(path: &str, value: &Value, sources: &str, unread: &mut Vec<String>) {
+    let Value::Table(_) = value else { return };
+    for (key, child) in sorted_table(value) {
+        let path = format!("{path}.{key}");
+        if is_read(sources, &field_name(key, &path)) {
+            collect_unread(&path, child, sources, unread);
+        } else {
+            unread.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_screen_text_has_a_reader() {
+    let sources = screen_sources();
+    let mut unread = Vec::new();
+    collect_unread(
+        "screen",
+        &super::read_catalog("ko")["screen"],
+        &sources,
+        &mut unread,
+    );
+    collect_unread(
+        "playground.own",
+        &super::read_playground_catalog("ko")["own"],
+        &sources,
+        &mut unread,
+    );
+    assert!(unread.is_empty(), "no code shows these: {unread:#?}");
+}
+
+#[test]
+fn a_method_or_a_longer_name_is_not_a_reader() {
+    assert!(is_read("t.nav\n    .status)", "status"));
+    assert!(is_read("(t.angles)(&1)", "angles"));
+    assert!(!is_read("child.status()", "status"));
+    assert!(!is_read("t.status_line", "status"));
+    assert!(!is_read("let status = 1;", "status"));
 }

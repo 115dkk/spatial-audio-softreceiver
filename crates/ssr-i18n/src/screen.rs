@@ -12,7 +12,6 @@ pub struct Text {
     #[doc = "ASIO 입력"]
     pub asio: &'static str,
     pub banner: Banner,
-    pub bridge: Bridge,
     pub chain_error_kinds: ChainErrorKinds,
     pub codecs: Codecs,
     pub console: Console,
@@ -20,7 +19,6 @@ pub struct Text {
     pub entrance: Entrance,
     pub facts: Facts,
     pub format: Format,
-    pub gallery: Gallery,
     pub meters: Meters,
     pub nav: Nav,
     pub pedal: Pedal,
@@ -79,14 +77,6 @@ pub struct Banner {
     pub recheck: &'static str,
     #[doc = "다시 시도"]
     pub retry: &'static str,
-}
-
-#[derive(Debug)]
-pub struct Bridge {
-    #[doc = "앱이 보낸 상태를 화면이 읽지 못했습니다. 앱을 다시 시작해 보십시오. ({detail})"]
-    pub bad_snapshot: fn(&dyn Display) -> String,
-    #[doc = "앱과 연결하지 못했습니다: {detail}"]
-    pub unreachable: fn(&dyn Display) -> String,
 }
 
 #[derive(Debug)]
@@ -185,8 +175,6 @@ pub struct Console {
     pub connected: &'static str,
     #[doc = "복사했습니다"]
     pub copied: &'static str,
-    #[doc = "복사"]
-    pub copy: &'static str,
     #[doc = "경로 복사"]
     pub copy_path: &'static str,
     #[doc = "진단 정보 복사"]
@@ -273,8 +261,6 @@ pub struct Console {
     pub maintenance: &'static str,
     #[doc = "메뉴"]
     pub menu: &'static str,
-    #[doc = "측정 항목"]
-    pub metric: &'static str,
     #[doc = "엔진이 꺼져 있어 측정값이 없습니다."]
     pub metrics_off: &'static str,
     #[doc = "불안정"]
@@ -345,8 +331,6 @@ pub struct Console {
     #[allow(clippy::type_complexity)]
     pub row_label:
         fn(&dyn Display, &dyn Display, &dyn Display, &dyn Display, &dyn Display) -> String,
-    #[doc = "이 화면의 구역"]
-    pub sections_label: &'static str,
     #[doc = "드라이버가 설치되지 않았습니다."]
     pub setup_driver: &'static str,
     #[doc = "드라이버에 문제가 있습니다."]
@@ -361,9 +345,7 @@ pub struct Console {
     pub skip: &'static str,
     #[doc = "지금 할 일"]
     pub step_title: &'static str,
-    #[doc = "최근 60초"]
-    pub trace_label: &'static str,
-    #[doc = "이 화면을 연 뒤의 최근 60초입니다. 엔진을 끄거나 화면을 다시 불러오면 처음부터 다시 그립니다."]
+    #[doc = "이 화면을 연 뒤의 최근 60초입니다. 엔진을 끄거나 창을 다시 열면 처음부터 다시 그립니다."]
     pub trace_note: &'static str,
     #[doc = "입력을 알 수 없는 소리 처리 오류"]
     pub unattributed_errors: &'static str,
@@ -543,12 +525,6 @@ pub struct Format {
     pub other_codec: fn(&dyn Display) -> String,
     #[doc = "PCM"]
     pub pcm: &'static str,
-}
-
-#[derive(Debug)]
-pub struct Gallery {
-    #[doc = "화면 갤러리"]
-    pub title: &'static str,
 }
 
 #[derive(Debug)]
@@ -811,8 +787,6 @@ pub struct Settings {
     pub autostart_hint: &'static str,
     #[doc = "Windows에 로그인해도 공간 소프트리시버를 열지 않습니다."]
     pub autostart_off: &'static str,
-    #[doc = "앱 안에서만 바꿀 수 있습니다."]
-    pub autostart_unavailable: &'static str,
     #[doc = "진단"]
     pub diagnostics: &'static str,
     #[doc = "드라이버"]
@@ -889,8 +863,6 @@ pub struct Settings {
     pub update_none: &'static str,
     #[doc = "새 버전 {version}을 받았습니다. 다시 시작하면 적용됩니다."]
     pub update_ready: fn(&dyn Display) -> String,
-    #[doc = "앱 안에서만 확인합니다."]
-    pub update_unavailable: &'static str,
     #[doc = "아직 확인하지 않음"]
     pub update_unknown: &'static str,
 }
@@ -899,7 +871,7 @@ pub struct Settings {
 pub struct Skins {
     #[doc = "안전한 놀이터"]
     pub console: &'static str,
-    #[doc = "화면 모양을 바꿔도 기능은 같습니다. 바꾸면 화면을 다시 불러옵니다."]
+    #[doc = "화면 모양을 바꿔도 기능은 같습니다. 선택하면 바로 적용됩니다."]
     pub hint: &'static str,
     #[doc = "화면 모양"]
     pub label: &'static str,
@@ -1190,14 +1162,6 @@ pub static KO: Text = Text {
         recheck: "다시 확인",
         retry: "다시 시도",
     },
-    bridge: Bridge {
-        bad_snapshot: |detail| {
-            format!(
-                "앱이 보낸 상태를 화면이 읽지 못했습니다. 앱을 다시 시작해 보십시오. ({detail})"
-            )
-        },
-        unreachable: |detail| format!("앱과 연결하지 못했습니다: {detail}"),
-    },
     chain_error_kinds: ChainErrorKinds {
         bad_format_record: "잘못된 형식 기록",
         bad_record_length: "길이가 틀린 기록",
@@ -1246,7 +1210,6 @@ pub static KO: Text = Text {
         computer: "컴퓨터",
         connected: "연결됨",
         copied: "복사했습니다",
-        copy: "복사",
         copy_path: "경로 복사",
         copy_report: "진단 정보 복사",
         current: "지금 열려 있는 화면입니다.",
@@ -1290,7 +1253,6 @@ pub static KO: Text = Text {
         late_resyncs: "늦은 재동기화",
         maintenance: "업데이트와 진단",
         menu: "메뉴",
-        metric: "측정 항목",
         metrics_off: "엔진이 꺼져 있어 측정값이 없습니다.",
         minute_degraded: "불안정",
         minute_down: "중단",
@@ -1331,7 +1293,6 @@ pub static KO: Text = Text {
                 "{part}, 현재 {state}, 가동률 {uptime}, 불안정 {degraded}분, 중단 {down}분. 좌우 화살표로 확인할 시간을 선택하십시오."
             )
         },
-        sections_label: "이 화면의 구역",
         setup_driver: "드라이버가 설치되지 않았습니다.",
         setup_driver_problem: "드라이버에 문제가 있습니다.",
         setup_welcome: "초기 설정이 필요합니다.",
@@ -1339,8 +1300,7 @@ pub static KO: Text = Text {
         show: |page| format!("{page} 보기"),
         skip: "본문으로 건너뛰기",
         step_title: "지금 할 일",
-        trace_label: "최근 60초",
-        trace_note: "이 화면을 연 뒤의 최근 60초입니다. 엔진을 끄거나 화면을 다시 불러오면 처음부터 다시 그립니다.",
+        trace_note: "이 화면을 연 뒤의 최근 60초입니다. 엔진을 끄거나 창을 다시 열면 처음부터 다시 그립니다.",
         unattributed_errors: "입력을 알 수 없는 소리 처리 오류",
         unit: "단위",
         update_ready: "업데이트 받음",
@@ -1437,9 +1397,6 @@ pub static KO: Text = Text {
         direct: "직접 출력",
         other_codec: |code| format!("알 수 없는 코덱 {code}"),
         pcm: "PCM",
-    },
-    gallery: Gallery {
-        title: "화면 갤러리",
     },
     meters: Meters {
         asrc: "ASRC",
@@ -1575,7 +1532,6 @@ pub static KO: Text = Text {
         autostart: "로그인할 때 시작",
         autostart_hint: "Windows에 로그인하면 공간 소프트리시버를 함께 엽니다.",
         autostart_off: "Windows에 로그인해도 공간 소프트리시버를 열지 않습니다.",
-        autostart_unavailable: "앱 안에서만 바꿀 수 있습니다.",
         diagnostics: "진단",
         driver: "드라이버",
         language: "언어",
@@ -1620,12 +1576,11 @@ pub static KO: Text = Text {
         update_ready: |version| {
             format!("새 버전 {version}을 받았습니다. 다시 시작하면 적용됩니다.")
         },
-        update_unavailable: "앱 안에서만 확인합니다.",
         update_unknown: "아직 확인하지 않음",
     },
     skins: Skins {
         console: "안전한 놀이터",
-        hint: "화면 모양을 바꿔도 기능은 같습니다. 바꾸면 화면을 다시 불러옵니다.",
+        hint: "화면 모양을 바꿔도 기능은 같습니다. 선택하면 바로 적용됩니다.",
         label: "화면 모양",
         pedal: "이펙터",
         playground: "위험한 놀이터",
@@ -1790,12 +1745,6 @@ pub static EN: Text = Text {
         recheck: "Check again",
         retry: "Retry",
     },
-    bridge: Bridge {
-        bad_snapshot: |detail| {
-            format!("Could not read the state sent by the app. Try restarting the app. ({detail})")
-        },
-        unreachable: |detail| format!("Could not connect to the app: {detail}"),
-    },
     chain_error_kinds: ChainErrorKinds {
         bad_format_record: "Invalid format record",
         bad_record_length: "Incorrect record length",
@@ -1844,7 +1793,6 @@ pub static EN: Text = Text {
         computer: "Computer",
         connected: "Connected",
         copied: "Copied",
-        copy: "Copy",
         copy_path: "Copy path",
         copy_report: "Copy diagnostic info",
         current: "This page is already open.",
@@ -1888,7 +1836,6 @@ pub static EN: Text = Text {
         late_resyncs: "Late resyncs",
         maintenance: "Updates and diagnostics",
         menu: "Menu",
-        metric: "Metric",
         metrics_off: "No readings while the engine is off.",
         minute_degraded: "Degraded",
         minute_down: "Down",
@@ -1929,7 +1876,6 @@ pub static EN: Text = Text {
                 "{part}: now {state}, uptime {uptime}, degraded {degraded} min, down {down} min. Use the left and right arrow keys to browse minutes."
             )
         },
-        sections_label: "Sections on this page",
         setup_driver: "The driver is not installed.",
         setup_driver_problem: "The driver has a problem.",
         setup_welcome: "Initial setup is required.",
@@ -1937,8 +1883,7 @@ pub static EN: Text = Text {
         show: |page| format!("Open {page}"),
         skip: "Skip to content",
         step_title: "Next step",
-        trace_label: "Last 60 s",
-        trace_note: "The last 60 seconds since this screen opened. The traces start over when the engine turns off or the screen reloads.",
+        trace_note: "The last 60 seconds since this screen opened. The traces start over when the engine turns off or the window is opened again.",
         unattributed_errors: "Audio processing errors with an unknown input",
         unit: "Unit",
         update_ready: "Update downloaded",
@@ -2035,9 +1980,6 @@ pub static EN: Text = Text {
         direct: "Direct output",
         other_codec: |code| format!("Unknown codec {code}"),
         pcm: "PCM",
-    },
-    gallery: Gallery {
-        title: "Screen gallery",
     },
     meters: Meters {
         asrc: "ASRC",
@@ -2173,7 +2115,6 @@ pub static EN: Text = Text {
         autostart: "Start at login",
         autostart_hint: "Open Spatial SoftReceiver when you log in to Windows.",
         autostart_off: "Signing in to Windows does not open Spatial SoftReceiver.",
-        autostart_unavailable: "This can only be changed in the app.",
         diagnostics: "Diagnostics",
         driver: "Driver",
         language: "Language",
@@ -2218,12 +2159,11 @@ pub static EN: Text = Text {
         update_ready: |version| {
             format!("Version {version} has been downloaded. Restart to apply it.")
         },
-        update_unavailable: "Only checked inside the app.",
         update_unknown: "Not checked yet",
     },
     skins: Skins {
         console: "Legit Playground",
-        hint: "Changes the appearance, not the features. Changing the skin reloads the screen.",
+        hint: "Changes the appearance, not the features. The new skin applies at once.",
         label: "Skin",
         pedal: "Pedal",
         playground: "Dangerous Playground",
@@ -2388,14 +2328,6 @@ pub static PLAYGROUND_KO: Text = Text {
         recheck: "다시 확인",
         retry: "다시 시도",
     },
-    bridge: Bridge {
-        bad_snapshot: |detail| {
-            format!(
-                "앱이 보낸 상태를 화면이 읽지 못했습니다. 앱을 다시 시작해 보십시오. ({detail})"
-            )
-        },
-        unreachable: |detail| format!("앱과 연결하지 못했습니다: {detail}"),
-    },
     chain_error_kinds: ChainErrorKinds {
         bad_format_record: "잘못된 형식 기록",
         bad_record_length: "길이가 틀린 기록",
@@ -2444,7 +2376,6 @@ pub static PLAYGROUND_KO: Text = Text {
         computer: "리전",
         connected: "🤝 연결됨",
         copied: "복사 성공! 🎉",
-        copy: "복사",
         copy_path: "경로 복사",
         copy_report: "진단 정보 복사 (AI 미탑재)",
         current: "이미 여기 계십니다. 멋진 선택이에요!",
@@ -2496,7 +2427,6 @@ pub static PLAYGROUND_KO: Text = Text {
         late_resyncs: "늦은 재동기화",
         maintenance: "🛠\u{fe0f} 업데이트와 진단",
         menu: "메뉴",
-        metric: "측정 항목",
         metrics_off: "엔진이 쉬고 있어 지표도 쉬고 있습니다. 워라밸은 저희의 핵심 가치입니다.",
         minute_degraded: "불안정",
         minute_down: "중단",
@@ -2537,7 +2467,6 @@ pub static PLAYGROUND_KO: Text = Text {
                 "{part}, 현재 {state}, 가동률 {uptime}, 불안정 {degraded}분, 중단 {down}분. 좌우 화살표로 확인할 시간을 선택하십시오."
             )
         },
-        sections_label: "이 화면의 구역",
         setup_driver: "드라이버가 설치되지 않았습니다.",
         setup_driver_problem: "드라이버에 문제가 있습니다.",
         setup_welcome: "초기 설정이 필요합니다.",
@@ -2545,8 +2474,7 @@ pub static PLAYGROUND_KO: Text = Text {
         show: |page| format!("{page} 보러 가기 →"),
         skip: "본문으로 건너뛰기",
         step_title: "지금 할 일",
-        trace_label: "최근 60초 🔥",
-        trace_note: "이 화면을 여신 뒤의 최근 60초입니다. 엔진을 끄거나 화면을 다시 불러오면 새로운 마음으로 처음부터 다시 그립니다.",
+        trace_note: "이 화면을 여신 뒤의 최근 60초입니다. 엔진을 끄거나 창을 다시 여시면 새로운 마음으로 처음부터 다시 그립니다.",
         unattributed_errors: "입력을 알 수 없는 소리 처리 오류",
         unit: "단위",
         update_ready: "🎁 새 버전 도착!",
@@ -2643,9 +2571,6 @@ pub static PLAYGROUND_KO: Text = Text {
         direct: "직접 출력",
         other_codec: |code| format!("알 수 없는 코덱 {code}"),
         pcm: "PCM",
-    },
-    gallery: Gallery {
-        title: "화면 갤러리",
     },
     meters: Meters {
         asrc: "ASRC",
@@ -2781,7 +2706,6 @@ pub static PLAYGROUND_KO: Text = Text {
         autostart: "로그인할 때 시작",
         autostart_hint: "Windows에 로그인하면 공간 소프트리시버를 함께 엽니다.",
         autostart_off: "Windows에 로그인해도 공간 소프트리시버를 열지 않습니다.",
-        autostart_unavailable: "앱 안에서만 바꿀 수 있습니다.",
         diagnostics: "진단",
         driver: "드라이버",
         language: "언어",
@@ -2817,7 +2741,7 @@ pub static PLAYGROUND_KO: Text = Text {
         routing_restore: "기본값으로 되돌리기",
         routing_rule: "보낼 입력",
         startup: "시작",
-        title: "⚙\u{fe0f} 설정",
+        title: "🔧 설정",
         unknown: "아직 확인하지 않음",
         update: "업데이트",
         update_apply: "다시 시작해 적용",
@@ -2826,7 +2750,6 @@ pub static PLAYGROUND_KO: Text = Text {
         update_ready: |version| {
             format!("새 버전 {version}을 받았습니다. 다시 시작하면 적용됩니다.")
         },
-        update_unavailable: "앱 안에서만 확인합니다.",
         update_unknown: "아직 확인하지 않음",
     },
     skins: Skins {
@@ -2996,12 +2919,6 @@ pub static PLAYGROUND_EN: Text = Text {
         recheck: "Check again",
         retry: "Retry",
     },
-    bridge: Bridge {
-        bad_snapshot: |detail| {
-            format!("Could not read the state sent by the app. Try restarting the app. ({detail})")
-        },
-        unreachable: |detail| format!("Could not connect to the app: {detail}"),
-    },
     chain_error_kinds: ChainErrorKinds {
         bad_format_record: "Invalid format record",
         bad_record_length: "Incorrect record length",
@@ -3050,7 +2967,6 @@ pub static PLAYGROUND_EN: Text = Text {
         computer: "Region",
         connected: "🤝 Connected",
         copied: "Copied successfully! 🎉",
-        copy: "Copy",
         copy_path: "Copy path",
         copy_report: "Copy diagnostic info (not AI-powered)",
         current: "You're already here. Great choice!",
@@ -3100,7 +3016,6 @@ pub static PLAYGROUND_EN: Text = Text {
         late_resyncs: "Late resyncs",
         maintenance: "🛠\u{fe0f} Updates & diagnostics",
         menu: "Menu",
-        metric: "Metric",
         metrics_off: "The engine is resting, so the readings are resting too. Work-life balance is one of our core values.",
         minute_degraded: "Degraded",
         minute_down: "Down",
@@ -3108,7 +3023,7 @@ pub static PLAYGROUND_EN: Text = Text {
         minute_idle: "Idle",
         minute_no_record: "No record",
         minutes_ago: |n| format!("{n} min ago"),
-        more_issues: |n| format!("{n} more growth opportunities are waiting for you."),
+        more_issues: |n| format!("More growth opportunities waiting for you: {n}."),
         not_played: "Not played",
         outputs_found: |n| format!("{n} output devices found"),
         overview: "✨ Overview",
@@ -3141,7 +3056,6 @@ pub static PLAYGROUND_EN: Text = Text {
                 "{part}: now {state}, uptime {uptime}, degraded {degraded} min, down {down} min. Use the left and right arrow keys to browse minutes."
             )
         },
-        sections_label: "Sections on this page",
         setup_driver: "The driver is not installed.",
         setup_driver_problem: "The driver has a problem.",
         setup_welcome: "Initial setup is required.",
@@ -3149,8 +3063,7 @@ pub static PLAYGROUND_EN: Text = Text {
         show: |page| format!("Go see {page} →"),
         skip: "Skip to content",
         step_title: "Next step",
-        trace_label: "Last 60 seconds 🔥",
-        trace_note: "The last 60 seconds since you opened this screen. Turn the engine off or reload the screen and the traces start over with a fresh mindset.",
+        trace_note: "The last 60 seconds since you opened this screen. Turn the engine off or open the window again and the traces start over with a fresh mindset.",
         unattributed_errors: "Audio processing errors with an unknown input",
         unit: "Unit",
         update_ready: "🎁 New version is here!",
@@ -3247,9 +3160,6 @@ pub static PLAYGROUND_EN: Text = Text {
         direct: "Direct output",
         other_codec: |code| format!("Unknown codec {code}"),
         pcm: "PCM",
-    },
-    gallery: Gallery {
-        title: "Screen gallery",
     },
     meters: Meters {
         asrc: "ASRC",
@@ -3385,7 +3295,6 @@ pub static PLAYGROUND_EN: Text = Text {
         autostart: "Start at login",
         autostart_hint: "Open Spatial SoftReceiver when you log in to Windows.",
         autostart_off: "Signing in to Windows does not open Spatial SoftReceiver.",
-        autostart_unavailable: "This can only be changed in the app.",
         diagnostics: "Diagnostics",
         driver: "Driver",
         language: "Language",
@@ -3421,7 +3330,7 @@ pub static PLAYGROUND_EN: Text = Text {
         routing_restore: "Restore default",
         routing_rule: "Send to",
         startup: "Startup",
-        title: "⚙\u{fe0f} Settings",
+        title: "🔧 Settings",
         unknown: "Not checked yet",
         update: "Updates",
         update_apply: "Restart to apply",
@@ -3430,7 +3339,6 @@ pub static PLAYGROUND_EN: Text = Text {
         update_ready: |version| {
             format!("Version {version} has been downloaded. Restart to apply it.")
         },
-        update_unavailable: "Only checked inside the app.",
         update_unknown: "Not checked yet",
     },
     skins: Skins {
@@ -4067,7 +3975,7 @@ pub static OWN_EN: Own = Own {
         grades: &["Not great", "So-so", "Fine", "Good", "The best!"],
         later: "Maybe later",
         no: "No",
-        star: |n, grade| format!("{n} stars, {grade}"),
+        star: |n, grade| format!("{n} out of 5, {grade}"),
         stars_body: "Please leave an honest rating. Your valuable feedback helps us build a better product.",
         stars_label: "Rating",
         stars_title: |feature| format!("How would you rate {feature}?"),
@@ -4134,7 +4042,7 @@ pub static OWN_EN: Own = Own {
         "An uptime of 100.0% may be 99.95% or more, rounded.",
         "A subwoofer plays the bass. It is written as .1 of a channel, but it is not a tenth of a speaker.",
         "Tab moves the focus to the next item. Shift+Tab moves it back. This is true in most apps.",
-        "Turn on \"Start at sign-in\" and the app starts at sign-in.",
+        "Turn on \"Start at login\" and the app starts at login.",
         "Stereo has 2 channels. You have 2 ears. This is not a coincidence.",
         "Windows has a volume mixer too. It has no pro tips.",
         "Giving 5 stars adds no features. Giving 1 star removes none.",
@@ -4162,7 +4070,7 @@ pub static OWN_EN: Own = Own {
         no_body: "The developer still believes in you.",
         no_title: "😢 Please enjoy it next time",
         rated_body: "A star is a star, however many. Please finish with a Star on GitHub.",
-        rated_title: |n| format!("⭐ Thanks for {n} stars!"),
+        rated_title: |n| format!("⭐ Thanks for the {n}-star rating!"),
         starve_body: |feature| {
             format!(
                 "We still took care of {feature} for you. That's just the kind of people we are."

@@ -9,6 +9,12 @@
 //! * [`controller`]: one intent at a time, the wait for the snapshot that
 //!   follows it, and how long an error stays.
 //! * [`view`]: the state that is the window's own, such as the open tab.
+//! * [`power`], [`entrance`], [`banner`], [`status`], [`health`]: how the
+//!   engine is, in words and a [`Tone`], and what the reader can do about it.
+//! * [`profile`], [`upmix`], [`settings`], [`facts`]: what the other pages say,
+//!   which choices are open and why another is not.
+//! * [`map`]: where the directions, their names and the sounds go.
+//! * [`format`]: numbers and formats as they are printed.
 
 pub mod banner;
 pub mod controller;

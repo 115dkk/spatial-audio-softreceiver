@@ -159,13 +159,17 @@ fn issue_health(m: &Moment, fallback: Option<String>) -> Option<Health> {
     let mut found = issues(t, &m.snapshot, m.engine.as_deref()).into_iter();
     let first = found.next()?;
     let more = (found.len() > 0).then(|| (t.console.more_issues)(&found.len()));
-    let detail = first
-        .detail
-        .or(fallback)
-        .into_iter()
-        .chain(more)
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut detail = first.detail.or(fallback).unwrap_or_default();
+    if let Some(more) = more {
+        // An error's own words, such as a device's code, may have no full stop.
+        if detail.ends_with(char::is_alphanumeric) {
+            detail.push('.');
+        }
+        if !detail.is_empty() {
+            detail.push(' ');
+        }
+        detail += &more;
+    }
     let action = first.go.map(|(tab, section)| {
         let name = match tab {
             Tab::Status => t.console.overview,
@@ -232,6 +236,14 @@ fn setup_health(m: &Moment, step: SetupStep) -> Health {
         action: None,
     }
 }
+/// The detail of a state whose error stands below the line.
+fn check_below(t: &Text, detail: Option<String>) -> Option<String> {
+    Some(match detail {
+        Some(detail) => format!("{} {detail}", t.console.check_below),
+        None => t.console.check_below.to_owned(),
+    })
+}
+
 /// First line of every console page, using live meters where available.
 pub fn health(m: &Moment) -> Health {
     let t = m.t;
@@ -275,12 +287,7 @@ pub fn health(m: &Moment) -> Health {
                 } else {
                     Tone::Error
                 };
-                return line(
-                    tone,
-                    &format!("{} {}", c.health_off, c.check_below),
-                    plan,
-                    error_action(m),
-                );
+                return line(tone, c.health_off, check_below(t, plan), error_action(m));
             }
             if s.chosen_output.is_none() {
                 return line(
@@ -313,8 +320,8 @@ pub fn health(m: &Moment) -> Health {
             if m.errors.iter().any(|band| band.kept) {
                 return line(
                     Tone::Warning,
-                    &format!("{} {}", c.health_on, c.check_below),
-                    playing,
+                    c.health_on,
+                    check_below(t, playing),
                     error_action(m),
                 );
             }

@@ -22,6 +22,7 @@ screen-fixtures = { workspace = true, optional = true }
 screen-model.workspace = true
 ssr-i18n.workspace = true
 ssr-types.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 screen-kit = { path = ".", features = ["stage"] }

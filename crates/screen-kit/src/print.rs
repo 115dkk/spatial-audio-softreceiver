@@ -1,4 +1,5 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 use gpui_kit::{
@@ -6,6 +7,7 @@ use gpui_kit::{
     LayoutId, Pixels, Role, ShapedLine, SharedString, Style, TextAlign, TextRun, TextStyle, Window,
     point, px, size,
 };
+use unicode_segmentation::UnicodeSegmentation as _;
 
 thread_local! {
     /// Numbers the prints of one frame, so each has an id of its own in the
@@ -107,7 +109,7 @@ fn ends_word(text: &str, index: usize) -> bool {
 }
 
 /// The byte ranges between places where a line may end.
-fn words(text: &str) -> Vec<std::ops::Range<usize>> {
+fn words(text: &str) -> Vec<Range<usize>> {
     let mut words = Vec::new();
     let mut start = 0;
     for (index, char) in text.char_indices() {
@@ -146,83 +148,171 @@ impl Shaper {
             .shape_line(text, self.font_size, &[run], None)
     }
 
-    fn tracked(&self, text: &str) -> Pixels {
-        self.tracking * text.chars().count() as f32
-    }
-
     fn width(&self, text: &str, window: &Window) -> Pixels {
         let text = text.trim_end_matches(' ');
-        self.shape(text, None, window).width() + self.tracked(text)
+        let letters = match self.tracking {
+            Pixels::ZERO => 0,
+            _ => text.graphemes(true).count(),
+        };
+        self.shape(text, None, window).width() + self.tracking * letters as f32
     }
 }
 
-/// Splits a paragraph into lines no wider than `limit`.
-fn wrap(shaper: &Shaper, paragraph: &str, limit: Pixels, window: &Window) -> Vec<String> {
-    // Half a pixel of grace: layout rounds the width it gives back.
-    let limit = limit + px(0.5);
-    if shaper.width(paragraph, window) <= limit {
-        return vec![paragraph.trim_end_matches(' ').to_owned()];
+/// A paragraph, shaped once however often it is laid out.
+#[derive(Debug)]
+struct Paragraph {
+    /// Its place in the text.
+    range: Range<usize>,
+    /// Where each letter begins, in the text and on the line, and the end. A
+    /// letter is what a reader takes for one: an accent or a joined emoji is
+    /// never cut from its base.
+    stops: Vec<(usize, Pixels)>,
+}
+
+impl Paragraph {
+    fn new(shaper: &Shaper, text: &str, range: Range<usize>, window: &Window) -> Self {
+        let part = &text[range.clone()];
+        let line = shaper.shape(part, None, window);
+        let mut glyphs: Vec<(usize, Pixels)> = line
+            .runs
+            .iter()
+            .flat_map(|run| run.glyphs.iter().map(|it| (it.index, it.position.x)))
+            .collect();
+        glyphs.sort_by_key(|(index, _)| *index);
+        let mut glyphs = glyphs.into_iter().peekable();
+        let mut stops = Vec::with_capacity(part.len() + 1);
+        for (index, _) in part.grapheme_indices(true) {
+            while glyphs.next_if(|(at, _)| *at < index).is_some() {}
+            let x = glyphs.peek().map_or(line.width(), |(_, x)| *x);
+            stops.push((range.start + index, x));
+        }
+        stops.push((range.end, line.width()));
+        for (letter, (_, x)) in stops.iter_mut().enumerate() {
+            *x += shaper.tracking * letter as f32;
+        }
+        Self { range, stops }
     }
-    let mut lines = Vec::new();
-    let mut line = 0..0;
-    for word in words(paragraph) {
-        if shaper.width(&paragraph[line.start..word.end], window) <= limit {
-            line.end = word.end;
-            continue;
-        }
-        if !line.is_empty() {
-            lines.push(paragraph[line.clone()].trim_end_matches(' ').to_owned());
-        }
-        line = word;
-        // A word wider than the line breaks inside.
-        while shaper.width(&paragraph[line.clone()], window) > limit {
-            let mut fits = line.start;
-            for (offset, char) in paragraph[line.clone()].char_indices() {
-                let end = line.start + offset + char.len_utf8();
-                if fits > line.start && shaper.width(&paragraph[line.start..end], window) > limit {
+
+    fn stop(&self, index: usize) -> usize {
+        self.stops
+            .partition_point(|(at, _)| *at < index)
+            .min(self.stops.len() - 1)
+    }
+
+    /// The width of a part of `text`, without the spaces it ends with.
+    fn width(&self, text: &str, part: Range<usize>) -> Pixels {
+        let end = part.start + text[part.clone()].trim_end_matches(' ').len();
+        self.stops[self.stop(end)].1 - self.stops[self.stop(part.start)].1
+    }
+
+    /// The end of what fits of `part`, at least one letter.
+    fn fits(&self, part: Range<usize>, limit: Pixels) -> usize {
+        let from = self.stop(part.start);
+        let start = self.stops[from].1;
+        let more = self.stops[from + 1..].partition_point(|(_, x)| *x - start <= limit);
+        self.stops[from + more.max(1)].0.min(part.end)
+    }
+
+    /// Adds its lines, each no wider than `limit`, until there are more than
+    /// `most`.
+    fn wrap(&self, text: &str, limit: Pixels, most: usize, lines: &mut Vec<Range<usize>>) {
+        // Half a pixel of grace: layout rounds the width it gives back.
+        let limit = limit + px(0.5);
+        let mut line = self.range.start..self.range.start;
+        for word in words(&text[self.range.clone()]) {
+            let mut word = self.range.start + word.start..self.range.start + word.end;
+            if self.width(text, line.start..word.end) <= limit {
+                line.end = word.end;
+                continue;
+            }
+            if !line.is_empty() {
+                lines.push(line);
+            }
+            // A word wider than the line breaks inside.
+            while lines.len() <= most && self.width(text, word.clone()) > limit {
+                let fits = self.fits(word.clone(), limit);
+                if fits == word.end {
                     break;
                 }
-                fits = end;
+                lines.push(word.start..fits);
+                word.start = fits;
             }
-            if fits == line.end {
-                break;
+            line = word;
+            if lines.len() > most {
+                return;
             }
-            lines.push(paragraph[line.start..fits].to_owned());
-            line.start = fits;
         }
+        lines.push(line);
     }
-    if !line.is_empty() {
-        lines.push(paragraph[line].trim_end_matches(' ').to_owned());
-    }
-    lines
 }
 
 /// Cuts `line` so that it ends with an ellipsis within `limit`.
 fn ellipsis(shaper: &Shaper, line: &str, limit: Pixels, window: &Window) -> String {
-    let mut kept = line.to_owned();
-    loop {
-        let cut = format!("{}…", kept.trim_end());
-        if kept.pop().is_none() || shaper.width(&cut, window) <= limit + px(0.5) {
-            return cut;
-        }
-    }
+    let room = limit + px(0.5) - shaper.width("…", window);
+    let whole = Paragraph::new(shaper, line, 0..line.len(), window);
+    let kept = whole.stops.partition_point(|(_, x)| *x <= room);
+    let end = whole.stops[kept.saturating_sub(1)].0;
+    format!("{}…", line[..end].trim_end())
 }
 
-impl Print {
-    fn lay(&self, shaper: &Shaper, limit: Option<Pixels>, window: &Window) -> Vec<String> {
-        let paragraphs = || self.text.split('\n');
+/// A text in one style and its paragraphs, shaped when first asked for.
+#[derive(Debug)]
+struct Shaped {
+    shaper: Shaper,
+    print: Print,
+    paragraphs: OnceCell<Vec<Paragraph>>,
+}
+
+impl Shaped {
+    fn paragraphs(&self, window: &Window) -> &[Paragraph] {
+        self.paragraphs.get_or_init(|| {
+            let text = &self.print.text;
+            let mut start = 0;
+            text.split('\n')
+                .map(|it| {
+                    let range = start..start + it.len();
+                    start = range.end + 1;
+                    Paragraph::new(&self.shaper, text, range, window)
+                })
+                .collect()
+        })
+    }
+
+    /// The width under which a word would break.
+    fn widest_word(&self, window: &Window) -> Pixels {
+        let text = &self.print.text;
+        self.paragraphs(window)
+            .iter()
+            .flat_map(|it| {
+                words(&text[it.range.clone()]).into_iter().map(|word| {
+                    it.width(text, it.range.start + word.start..it.range.start + word.end)
+                })
+            })
+            .fold(px(0.), Pixels::max)
+    }
+
+    fn lay(&self, limit: Option<Pixels>, window: &Window) -> Vec<String> {
+        let text: &str = &self.print.text;
+        let words_of = |part: Range<usize>| text[part].trim_end_matches(' ').to_owned();
         let Some(limit) = limit else {
-            return paragraphs()
+            return text
+                .split('\n')
                 .map(|it| it.trim_end_matches(' ').to_owned())
                 .collect();
         };
-        let at = |limit: Pixels| -> Vec<String> {
-            paragraphs()
-                .flat_map(|it| wrap(shaper, it, limit, window))
-                .collect()
+        let paragraphs = self.paragraphs(window);
+        let most = self.print.lines.unwrap_or(usize::MAX);
+        let at = |limit: Pixels| {
+            let mut lines = Vec::new();
+            for paragraph in paragraphs {
+                if lines.len() <= most {
+                    paragraph.wrap(text, limit, most, &mut lines);
+                }
+            }
+            lines
         };
         let mut lines = at(limit);
-        if self.balance && lines.len() > 1 && lines.len() < 6 {
+        if self.print.balance && (2..6).contains(&lines.len()) && lines.len() <= most {
             // The narrowest width that still makes as many lines.
             let (mut low, mut high) = (limit * 0.5, limit);
             while high - low > px(2.) {
@@ -235,16 +325,18 @@ impl Print {
             }
             lines = at(high);
         }
-        if let Some(most) = self.lines {
-            if lines.len() > most {
-                let rest = lines.split_off(most - 1).join(" ");
-                lines.push(ellipsis(shaper, &rest, limit, window));
-            } else if let Some(last) = lines.last_mut()
-                && shaper.width(last, window) > limit + px(0.5)
-            {
-                *last = ellipsis(shaper, last, limit, window);
-            }
+        let mut cut = None;
+        if lines.len() > most {
+            cut = Some(text[lines[most - 1].start..].replace('\n', " "));
+            lines.truncate(most - 1);
         }
+        let mut lines: Vec<String> = lines.into_iter().map(words_of).collect();
+        if self.print.lines.is_some() {
+            // One letter alone may be wider than the line.
+            cut =
+                cut.or_else(|| lines.pop_if(|it| self.shaper.width(it, window) > limit + px(0.5)));
+        }
+        lines.extend(cut.map(|it| ellipsis(&self.shaper, &it, limit, window)));
         lines
     }
 }
@@ -258,7 +350,7 @@ struct Laid {
 /// What `request_layout` hands on: the style it saw and the last measure.
 #[derive(Debug)]
 pub struct PrintLayout {
-    shaper: Rc<Shaper>,
+    shaped: Rc<Shaped>,
     line_height: Pixels,
     laid: Rc<RefCell<Laid>>,
 }
@@ -294,35 +386,33 @@ impl Element for Print {
         let rem = window.rem_size();
         let font_size = style.font_size.to_pixels(rem);
         let line_height = window.pixel_snap(style.line_height.to_pixels(font_size.into(), rem));
-        let shaper = Rc::new(Shaper {
-            style,
-            font_size,
-            tracking: self.tracking,
+        let shaped = Rc::new(Shaped {
+            shaper: Shaper {
+                style,
+                font_size,
+                tracking: self.tracking,
+            },
+            print: self.clone(),
+            paragraphs: OnceCell::new(),
         });
         let laid = Rc::new(RefCell::new(Laid::default()));
         let layout = PrintLayout {
-            shaper: shaper.clone(),
+            shaped: shaped.clone(),
             line_height,
             laid: laid.clone(),
         };
-        let print = self.clone();
         let id =
             window.request_measured_layout(Style::default(), move |known, space, window, _| {
                 let limit = known.width.or(match space.width {
                     AvailableSpace::Definite(width) => Some(width),
                     AvailableSpace::MaxContent => None,
-                    AvailableSpace::MinContent if print.lines.is_some() => Some(px(0.)),
-                    AvailableSpace::MinContent => Some(
-                        words(&print.text)
-                            .into_iter()
-                            .map(|word| shaper.width(&print.text[word], window))
-                            .fold(px(0.), Pixels::max),
-                    ),
+                    AvailableSpace::MinContent if shaped.print.lines.is_some() => Some(px(0.)),
+                    AvailableSpace::MinContent => Some(shaped.widest_word(window)),
                 });
-                let lines = print.lay(&shaper, limit, window);
+                let lines = shaped.lay(limit, window);
                 let width = lines
                     .iter()
-                    .map(|line| shaper.width(line, window))
+                    .map(|line| shaped.shaper.width(line, window))
                     .fold(px(0.), Pixels::max);
                 let measured = size(
                     known.width.unwrap_or(width.ceil()),
@@ -347,9 +437,19 @@ impl Element for Print {
         // Taffy may give another width than the last one it asked about.
         let width = bounds.size.width;
         if laid.limit != Some(width) {
+            let mut lines = layout.shaped.lay(Some(width), window);
+            // It rounds that width too, by less than a pixel. What fitted
+            // before must not take a line more than there is room for.
+            let rows = (bounds.size.height / layout.line_height).round() as usize;
+            if lines.len() > rows {
+                let before = layout.shaped.lay(Some(width + px(1.)), window);
+                if before.len() <= rows {
+                    lines = before;
+                }
+            }
             *laid = Laid {
                 limit: Some(width),
-                lines: self.lay(&layout.shaper, Some(width), window),
+                lines,
             };
         }
     }
@@ -364,10 +464,10 @@ impl Element for Print {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let shaper = &layout.shaper;
+        let shaper = &layout.shaped.shaper;
         let lip = self.lip.map(|lip| (lip.offset, Some(lip.color)));
         for (row, line) in layout.laid.borrow().lines.iter().enumerate() {
-            let free = bounds.size.width - shaper.width(line, window);
+            let free = (bounds.size.width - shaper.width(line, window)).max(px(0.));
             let left = match shaper.style.text_align {
                 TextAlign::Left => px(0.),
                 TextAlign::Center => free * 0.5,
@@ -391,8 +491,8 @@ impl Element for Print {
                     continue;
                 }
                 let mut x = px(0.);
-                for char in line.chars() {
-                    let shaped = shaper.shape(char.encode_utf8(&mut [0; 4]), color, window);
+                for letter in line.graphemes(true) {
+                    let shaped = shaper.shape(letter, color, window);
                     let _ = shaped.paint(
                         origin + point(x, px(0.)),
                         layout.line_height,

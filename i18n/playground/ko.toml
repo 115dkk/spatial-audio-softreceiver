@@ -21,7 +21,7 @@ mapTitle = "🌌 몰입형 실시간 소리 위치"
 title = "🪄 업믹스"
 
 [over.screen.settings]
-title = "⚙️ 설정"
+title = "🔧 설정"
 platform = "💻 이 PC (하나뿐인 리전)"
 
 [over.screen.skins]
@@ -54,8 +54,7 @@ checkBelow = "아래에서 작은 성장의 기회를 확인해 보세요."
 moreIssues = "성장의 기회가 {n}건 더 기다리고 있습니다."
 issues = "성장의 기회 {n}건"
 kpiTitle = "📈 한눈에 보는 핵심 성과"
-traceLabel = "최근 60초 🔥"
-traceNote = "이 화면을 여신 뒤의 최근 60초입니다. 엔진을 끄거나 화면을 다시 불러오면 새로운 마음으로 처음부터 다시 그립니다."
+traceNote = "이 화면을 여신 뒤의 최근 60초입니다. 엔진을 끄거나 창을 다시 여시면 새로운 마음으로 처음부터 다시 그립니다."
 flowTitle = "🔗 지능형 파이프라인"
 decode = "차세대 디코딩·업믹스"
 render = "강력한 공간 렌더링"

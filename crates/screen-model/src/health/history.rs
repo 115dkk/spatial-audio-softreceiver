@@ -67,9 +67,12 @@ pub fn uptime(minutes: &[HealthMinute], part: HealthPart) -> Option<f64> {
     }
     (up + down > 0).then(|| f64::from(up) / f64::from(up + down) * 100.)
 }
-/// Local wall-clock milliseconds supplied by the caller, wrapped across midnight.
-pub fn at(t: &Text, ago: usize, now_ms: i64) -> String {
-    let minute = (now_ms.div_euclid(60_000) - (ago % 1440) as i64).rem_euclid(1440);
+/// The local wall clock so many minutes ago, in milliseconds. It is asked for
+/// each time by itself: the clocks may have been put forward or back since.
+pub type Clock<'a> = &'a dyn Fn(usize) -> i64;
+/// The time of day so many minutes ago.
+pub fn at(t: &Text, ago: usize, clock: Clock<'_>) -> String {
+    let minute = clock(ago).div_euclid(60_000).rem_euclid(1440);
     let when = if ago == 0 {
         t.console.check_now.into()
     } else {
@@ -103,12 +106,12 @@ pub struct HistorySelection {
     pub ago: usize,
 }
 /// Read the selected minute; padded slots have no synthetic counters.
-pub fn readout(t: &Text, s: &Snapshot, sel: HistorySelection, now_ms: i64) -> String {
+pub fn readout(t: &Text, s: &Snapshot, sel: HistorySelection, clock: Clock<'_>) -> String {
     let c = &t.console;
     let minute = s.health.minutes.iter().rev().take(SLOTS).nth(sel.ago);
     let state = minute.map_or(MinuteState::NoRecord, |m| state_of(m, sel.part));
     let line = (c.readout_state)(
-        &at(t, sel.ago, now_ms),
+        &at(t, sel.ago, clock),
         &part_name(t, sel.part, app_mode(s)),
         &state_word(t, state),
     );
@@ -151,7 +154,7 @@ pub struct History {
     pub incidents: Vec<IncidentRow>,
 }
 /// Clip incidents to the last 90 minutes without inventing observations.
-pub fn history(t: &Text, s: &Snapshot, now_ms: i64) -> History {
+pub fn history(t: &Text, s: &Snapshot, clock: Clock<'_>) -> History {
     let c = &t.console;
     let apps = app_mode(s);
     let shift = s.health.minutes.len().saturating_sub(SLOTS);
@@ -190,7 +193,7 @@ pub fn history(t: &Text, s: &Snapshot, now_ms: i64) -> History {
             if last >= minutes.len() || first > last {
                 return None;
             }
-            let time = |index| at(t, minutes.len() - 1 - index, now_ms);
+            let time = |index| at(t, minutes.len() - 1 - index, clock);
             let tone = state_tone(i.worst);
             let mut counts = vec![];
             if i.underruns > 0 {

@@ -145,14 +145,15 @@ pub fn plugin_dialog(t: &Text, folder: bool) -> FileDialog {
         }
     }
 }
-/// The compact console word names a bypass instead of the host state.
+/// The compact console word names a bypass instead of the host state. An
+/// input whose upmixer is not chosen is off and does not start with the engine.
 pub fn upmix_state(t: &Text, s: &Snapshot, v: &EndpointUpmixView, with_latency: bool) -> Word {
     let u = &t.upmix;
     match &v.state {
         UpmixState::Stopped => Word::new(
             if v.effective == UpmixerChoice::Plugin && v.plugin.is_none() {
                 u.no_plugin
-            } else if s.phase == Phase::Running {
+            } else if v.effective == UpmixerChoice::Off || s.phase == Phase::Running {
                 u.state_off
             } else {
                 u.state_after_enable
@@ -195,12 +196,11 @@ pub fn state(t: &Text, s: &Snapshot, v: &EndpointUpmixView) -> StateLine {
     };
     match v.state {
         UpmixState::Stopped => {
-            if v.effective == UpmixerChoice::Off
-                || (v.effective == UpmixerChoice::Plugin && v.plugin.is_none())
+            if (v.effective == UpmixerChoice::Plugin && v.plugin.is_none())
                 || s.phase == Phase::Running
             {
                 line.word = Word::new(u.state_off, Tone::Off);
-            } else if !applies(s, s.profile.kind) {
+            } else if v.effective != UpmixerChoice::Off && !applies(s, s.profile.kind) {
                 line.reason = Some(u.bypass_kind_off);
             }
         }

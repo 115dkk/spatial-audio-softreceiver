@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use gpui_kit::{
     App, Bounds, Corners, DevicePixels, Element, ElementId, Global, GlobalElementId,
-    InspectorElementId, LayoutId, Length, Pixels, RenderImage, SharedString, Size, Style, SvgSize,
-    Window, px, size,
+    InspectorElementId, LayoutId, Length, Pixels, Point, RenderImage, SharedString, Size, Style,
+    SvgSize, Window, px, size,
 };
 
 /// Rasters kept before the ones no frame has asked for lately are dropped.
@@ -60,6 +60,15 @@ impl Art {
         self.tile = Some(gpui_kit::relative(1.).into());
         self.radii = Corners::all(radius.into());
         self
+    }
+
+    /// Paints it at `corner` in a `canvas` or a [`crate::moving`] part.
+    pub fn paint_at(&self, corner: Point<Pixels>, window: &mut Window, cx: &mut App) {
+        if let Some(image) = self.raster(window, cx) {
+            let bounds = Bounds::new(corner, self.size);
+            // An image the atlas has no room for is left out.
+            let _ = window.paint_image(bounds, bounds, self.radii, image, 0, false);
+        }
     }
 
     fn raster(&self, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {

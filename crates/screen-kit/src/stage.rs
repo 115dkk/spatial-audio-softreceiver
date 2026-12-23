@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui_kit::base::Root;
-use gpui_kit::test::{ElementSnapshot, TestEventExt, TestWindowExt};
+use gpui_kit::test::{ElementSnapshot, TestEventExt, TestQueryExt, TestWindowExt};
 use gpui_kit::{
     AnyView, AnyWindowHandle, App, AppContext, Bounds, DevicePixels, ElementId, Entity, Font,
     FontId, FontMetrics, FontRun, GlyphId, HeadlessAppContext, Hsla, IntoElement, LineLayout,
@@ -370,7 +370,21 @@ impl Stage {
             }
             self.press("tab");
         }
-        panic!("Tab does not reach {handle}");
+        let at = self.focused();
+        panic!("Tab does not reach {handle}; it is at {at:?}");
+    }
+
+    /// The controls that have the keyboard or hold what has it, outermost
+    /// first.
+    pub fn focused(&mut self) -> Vec<String> {
+        self.on_window(|window, _| {
+            window
+                .elements()
+                .into_iter()
+                .filter(|it| it.try_focused() == Ok(Some(true)))
+                .filter_map(|it| it.path().last().map(ToString::to_string))
+                .collect()
+        })
     }
 
     /// Presses a key, such as `enter`, `escape` or `ctrl-k`.
@@ -445,6 +459,16 @@ impl Stage {
         result
     }
 
+    /// Acts on the screen and draws only what that changed, as the app does.
+    /// Every other method draws the whole window again, which would hide a
+    /// part that keeps an old drawing.
+    pub fn act(&mut self, act: impl FnOnce(&mut Screen, &mut gpui_kit::Context<Screen>)) {
+        let screen = self.screen.clone();
+        self.cx.update(|cx| screen.update(cx, act));
+        self.cx.run_until_parked();
+        self.on_window(|window, cx| window.draw(cx).clear(cx));
+    }
+
     /// Every line of text laid out since the stage opened, each once. A line
     /// that wraps is there whole and in its parts.
     pub fn heard(&self) -> Vec<String> {
@@ -484,12 +508,41 @@ impl Stage {
         (f32::from(hidden.x), f32::from(hidden.y))
     }
 
+    /// The controls that reach past the left or the right edge of the window,
+    /// which a page that does not scroll sideways hides from [`Self::overflow`].
+    pub fn outside(&mut self) -> Vec<String> {
+        self.on_window(|window, _| {
+            let width = window.viewport_size().width;
+            window
+                .elements()
+                .into_iter()
+                .filter(|it| {
+                    let bounds = it.bounds();
+                    bounds.size.width > px(0.)
+                        && (bounds.left() < px(-0.5) || bounds.right() > width + px(0.5))
+                })
+                .map(|it| match it.path().last() {
+                    Some(id) => format!("{id:?}"),
+                    None => String::new(),
+                })
+                .collect()
+        })
+    }
+
     /// How the window looks.
     ///
     /// # Errors
     /// Without a Vulkan driver.
     pub fn picture(&mut self) -> Result<RgbaImage> {
         self.settle();
+        self.last_picture()
+    }
+
+    /// How the last frame looks, without drawing another.
+    ///
+    /// # Errors
+    /// Without a Vulkan driver.
+    pub fn last_picture(&mut self) -> Result<RgbaImage> {
         self.cx.capture_screenshot(self.window)
     }
 }

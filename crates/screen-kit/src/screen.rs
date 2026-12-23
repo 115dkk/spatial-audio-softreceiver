@@ -7,14 +7,15 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::{
-    App, ClickEvent, Context, Entity, ScrollHandle, SharedString, TaskExt as _, Window,
-    WindowAppearance, point, px,
+    App, AppContext as _, ClickEvent, Context, Entity, ScrollHandle, SharedString, TaskExt as _,
+    Window, WindowAppearance, point, px,
 };
 use screen_model::{Begin, Controller, Moment, Tab, UpdateState, ViewState};
 use ssr_types::app::{Intent, Snapshot, UserError};
 use ssr_types::status::EngineStatus;
 
 use crate::backend::{Backend, FileKind, Link};
+use crate::live::Live;
 
 /// How long the controls wait for the snapshot that follows an intent.
 const SETTLE: Duration = Duration::from_secs(1);
@@ -43,6 +44,9 @@ pub struct Screen {
     /// Instead of the window's, for the gallery.
     scheme: Option<Scheme>,
     page: ScrollHandle,
+    live: Entity<Live>,
+    /// Statuses since the page was drawn for one.
+    beats: u8,
 }
 
 impl std::fmt::Debug for Screen {
@@ -69,11 +73,19 @@ impl Screen {
             })
         })
         .detach_and_log_err(cx);
+        let controller = Controller::new(snapshot, tab);
+        let engine = playing(&controller);
         Self {
-            controller: Controller::new(snapshot, tab),
+            controller,
             backend,
             scheme: None,
             page: ScrollHandle::new(),
+            live: cx.new(|_| {
+                let mut live = Live::default();
+                live.follow(engine);
+                live
+            }),
+            beats: 0,
         }
     }
 
@@ -89,14 +101,28 @@ impl Screen {
     /// The shell has a new snapshot.
     pub fn show(&mut self, snapshot: Snapshot, cx: &mut Context<Self>) {
         self.controller.show(snapshot);
+        self.beats = 0;
+        let engine = playing(&self.controller);
+        self.live.update(cx, |live, _| live.follow(engine));
         cx.notify();
     }
 
     /// The shell has the running engine's status (30 Hz).
     pub fn meter(&mut self, engine: EngineStatus, cx: &mut Context<Self>) {
-        if self.controller.meter(engine) {
+        if !self.controller.meter(engine) {
+            return;
+        }
+        let engine = playing(&self.controller);
+        let page_every = self.live.update(cx, |live, cx| live.beat(engine, cx));
+        if self.beats == 0 {
             cx.notify();
         }
+        self.beats = (self.beats + 1) % page_every;
+    }
+
+    /// What the root view lays over the page; see [`crate::moving`].
+    pub fn live(&self) -> &Entity<Live> {
+        &self.live
     }
 
     /// The shell's updater has something to say.
@@ -248,6 +274,12 @@ impl Screen {
     }
 }
 
+/// The running engine's status.
+fn playing(controller: &Controller) -> Option<Rc<EngineStatus>> {
+    let moment = controller.moment();
+    moment.engine.clone().filter(|_| moment.is_running())
+}
+
 fn anyhow_ok() -> gpui_kit::Result<()> {
     Ok(())
 }
@@ -264,6 +296,7 @@ pub struct Frame {
     /// another tab starts at the top, and the gallery knows how much of the
     /// page is out of sight.
     pub page: ScrollHandle,
+    pub(crate) live: Entity<Live>,
     offered: Rc<RefCell<HashSet<Discriminant<Intent>>>>,
 }
 
@@ -279,12 +312,19 @@ impl Frame {
     /// Call once at the top of a skin's `render`.
     pub fn new(screen: &Entity<Screen>, window: &Window, cx: &App) -> Self {
         crate::print::begin_frame();
+        screen.read(cx).live.read(cx).clear();
+        Self::beside(screen, window, cx)
+    }
+
+    /// For what the root view shows beside the skin's page.
+    pub fn beside(screen: &Entity<Screen>, window: &Window, cx: &App) -> Self {
         let state = screen.read(cx);
         Self {
             moment: state.controller.moment(),
             scheme: state.scheme.unwrap_or_else(|| window.appearance().into()),
             screen: screen.clone(),
             page: state.page.clone(),
+            live: state.live.clone(),
             offered: Rc::default(),
         }
     }

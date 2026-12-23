@@ -31,6 +31,8 @@ pub fn banner_action(t: &Text, phase: &Phase, next: NextAction) -> BannerAction 
             Phase::Running | Phase::Quit => BannerAction::Nothing,
         },
         NextAction::Reboot => recheck,
+        // The outputs are listed once the engine is looked at again.
+        NextAction::OpenSettings if *phase == Phase::Faulted => recheck,
         NextAction::OpenSettings => BannerAction::ChooseOutput {
             label: b.choose_output,
         },
