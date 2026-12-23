@@ -3,8 +3,8 @@
 //! into. With app sound, the lanes and their apps.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, FontWeight, IntoElement, div, px, relative};
-use screen_kit::print;
+use gpui_kit::{Bounds, Div, FontWeight, IntoElement, div, fill, px, size};
+use screen_kit::{moving, print};
 use screen_model::entrance::{
     CAPTURE_LANES, PASS_LANE, app_mode, capture_state_word, capture_tone, choose_app, lane_name,
     lane_view, picker_key, picker_options, pickers_locked,
@@ -144,11 +144,7 @@ impl Ui {
         let silent = it.idle || signal == Signal::None;
         // The level belongs to the sound that comes in, so it ends the line
         // that names it: beside the volume it would pass for its scale.
-        let level = self.engine.as_ref().filter(|_| signal != Signal::None);
-        let level = level.map(|engine| match signal {
-            Signal::Sound => strength(loudest(engine, it.index)) as f32,
-            _ => 0.,
-        });
+        let level = (signal != Signal::None).then(|| self.level(it.index));
         let format = row(16.)
             .items_start()
             .child(
@@ -159,7 +155,7 @@ impl Ui {
                     .text_color(if silent { c.muted } else { c.ink })
                     .child(print(it.format)),
             )
-            .children(level.map(|level| self.level(level)));
+            .children(level);
         let about = column(4.)
             .items_start()
             .flex_1()
@@ -268,26 +264,29 @@ impl Ui {
     /// How loud the input's loudest sound is now, from -60 dBFS up, and an
     /// empty track for a format without sound. The words beside it carry the
     /// row; this only shows that it moves.
-    fn level(&self, strength: f32) -> Div {
+    fn level(&self, input: u16) -> Div {
+        let filled = self.c.success;
         row(0.)
             .flex_none()
             .w(px(if self.narrow { 48. } else { 72. }))
             .h(px(theme::BODY.1))
             .child(
                 div()
+                    .relative()
                     .w_full()
                     .h(px(4.))
                     .rounded_full()
                     .bg(self.c.line)
-                    .when(strength > 0., |it| {
-                        it.child(
-                            div()
-                                .h_full()
-                                .w(relative(strength.clamp(0.06, 1.)))
-                                .rounded_full()
-                                .bg(self.c.success),
-                        )
-                    }),
+                    .child(moving(self, move |engine, track, window, _| {
+                        let level = engine.map_or(0., |it| strength(loudest(it, input)) as f32);
+                        if level > 0. {
+                            let size = size(track.size.width * level.max(0.06), track.size.height);
+                            let bar = Bounds::new(track.origin, size);
+                            window.paint_quad(
+                                fill(bar, filled).corner_radii(track.size.height * 0.5),
+                            );
+                        }
+                    })),
             )
     }
 

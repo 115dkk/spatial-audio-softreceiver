@@ -5,7 +5,7 @@
 //!
 //! The page, its controls and every number are the console's
 //! ([`skin_console::view_with`]). This crate lays its own colours and parts
-//! over it ([`trim`]) and keeps what the parts show ([`hype`]): the tip, the
+//! over it (`trim`) and keeps what the parts show (`hype`): the tip, the
 //! toasts, and which feature has asked for a favour. Nothing here decides
 //! anything the product needs. An intent has been taken by the supervisor
 //! before anything is asked, and every dialog can be closed (법칙 3).

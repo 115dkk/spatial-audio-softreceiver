@@ -14,7 +14,7 @@
 //! * [`profile`], [`upmix`], [`settings`], [`facts`]: what the other pages say,
 //!   which choices are open and why another is not.
 //! * [`map`]: where the directions, their names and the sounds go.
-//! * [`format`]: numbers and formats as they are printed.
+//! * [`mod@format`]: numbers and formats as they are printed.
 
 pub mod banner;
 pub mod controller;

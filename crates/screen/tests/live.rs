@@ -63,6 +63,19 @@ fn the_last_sound_goes_with_the_engine() {
     }
 }
 
+/// Its status page has no map, but a level beside each format.
+#[test]
+fn the_standard_levels_keep_the_pace() {
+    let scene = Scene::fixture("running", Language::Ko, Skin::Standard);
+    let mut engine = scene.snapshot.engine.clone().expect("it runs");
+    let Some(mut stage) = open(scene) else { return };
+    stage.act(|screen, cx| screen.meter(engine.clone(), cx));
+    let before = stage.last_picture().unwrap();
+    engine.scene[0].level_dbfs = -40.;
+    stage.act(|screen, cx| screen.meter(engine, cx));
+    assert!(before != stage.last_picture().unwrap());
+}
+
 #[test]
 fn numbers_wait_for_the_page() {
     let scene = Scene::fixture("running", Language::Ko, Skin::Standard);
