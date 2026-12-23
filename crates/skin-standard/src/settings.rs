@@ -417,12 +417,12 @@ impl Ui {
                         .flex_1(),
                     )
                     .child(
-                        self.readout(readout)
+                        self.readout(readout.clone())
                             .when(!enabled, |it| it.text_color(self.c.muted)),
                     ),
             )
             .child(self.slider(
-                s.asio_attenuation,
+                (s.asio_attenuation, &readout),
                 &own.attenuation,
                 &marks,
                 locked,

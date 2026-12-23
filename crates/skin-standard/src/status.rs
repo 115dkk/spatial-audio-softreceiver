@@ -12,7 +12,7 @@ use screen_model::power::power_state;
 use screen_model::status::{profile_value, stability};
 use ssr_types::app::{Intent, Phase};
 
-use crate::controls::lamp;
+use crate::controls::{PowerWord, lamp};
 use crate::devices::Devices;
 use crate::theme;
 use crate::ui::{Ui, column, row, sized};
@@ -87,7 +87,7 @@ impl Ui {
                         .test_support()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(self.c.ink)
-                        .child(print(word.label).one_line()),
+                        .child(PowerWord::new(&word.label).one_line()),
                 ),
             )
     }

@@ -74,7 +74,7 @@ impl Ui {
                     .child(self.tabs(underline, window, cx))
                     .child(div().flex_1())
                     .when(self.view.tab != Tab::Status, |it| {
-                        it.child(self.word(&word, theme::UI))
+                        it.child(self.power_word(&word, theme::UI))
                     }),
             )
     }

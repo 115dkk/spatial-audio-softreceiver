@@ -493,6 +493,8 @@ impl Ui {
     fn gain(&self, own: &Standard, window: &mut Window, cx: &mut App) -> Div {
         let p = &self.t.profile;
         let value = own.gain.settle(gain(self), window, cx);
+        let readout = format!("{}\u{a0}{}", one_decimal(value), p.gain_unit);
+        let words = (p.gain_label, &*readout);
         let marks = [
             (GAIN_MIN, format!("{GAIN_MIN:.0}").into()),
             (0., "0".into()),
@@ -506,15 +508,11 @@ impl Ui {
                         row(16.)
                             .justify_between()
                             .child(self.section(p.gain_title))
-                            .child(self.readout(format!(
-                                "{}\u{a0}{}",
-                                one_decimal(value),
-                                p.gain_unit
-                            ))),
+                            .child(self.readout(readout.clone())),
                     )
                     .child(self.hint(p.gain_body)),
             )
-            .child(self.slider(p.gain_label, &own.gain, &marks, false, window, cx))
+            .child(self.slider(words, &own.gain, &marks, false, window, cx))
     }
 
     /// A slider's value, at the end of its title's line.

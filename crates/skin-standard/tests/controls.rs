@@ -8,9 +8,12 @@ mod common;
 use std::time::Duration;
 
 use common::{open, page, scene};
-use screen_kit::stage::Scene;
+use screen_kit::stage::{Asked, Scene, Stage};
 use screen_model::{SkinQuestion, Tab, UpdateState};
-use ssr_types::app::{Intent, Language, NextAction, ProfileKind, Skin, SpeakerLayout, UserError};
+use ssr_types::app::{
+    CaptureAppChoice, CaptureAppView, Intent, Language, NextAction, ProfileKind, Skin, Snapshot,
+    SpeakerLayout, UserError,
+};
 
 fn refusal() -> UserError {
     UserError {
@@ -129,6 +132,101 @@ fn an_item_that_cannot_be_chosen_stays_with_its_reason() {
     assert_eq!(stage.sent(), []);
 }
 
+/// The app sound entrance with nothing chosen and these apps to choose from.
+fn with_apps(names: &[&str]) -> Snapshot {
+    let mut snapshot = screen_fixtures::snapshot("ready-apps-no-app", Language::Ko).unwrap();
+    snapshot.app_capture.apps = names
+        .iter()
+        .map(|name| CaptureAppView {
+            exe: format!("{name}.exe"),
+            display_name: (*name).to_owned(),
+            active: true,
+        })
+        .collect();
+    snapshot
+}
+
+/// The list of apps, open by key with the mark on the last one.
+fn marked_at_the_end(names: &[&str]) -> Stage {
+    let mut stage = page("ready-apps-no-app", Tab::Status);
+    stage.screen(|screen, cx| screen.show(with_apps(names), cx));
+    stage.focus("capture-app-0");
+    stage.press("enter");
+    stage.press("end");
+    stage
+}
+
+fn chosen(name: &str) -> Vec<Intent> {
+    vec![Intent::ChooseCaptureApp(CaptureAppChoice {
+        lane: 0,
+        exe: Some(format!("{name}.exe")),
+    })]
+}
+
+/// The supervisor sends the apps that play every second, open list or not.
+#[test]
+fn an_open_list_may_shrink_under_its_mark() {
+    let keys = ["up", "down", "home", "end", "a", "enter", "space", "escape"];
+    for left in [&["Ash"][..], &[]] {
+        for key in keys {
+            let mut stage = marked_at_the_end(&["Ash", "Birch", "Cedar"]);
+            stage.screen(|screen, cx| screen.show(with_apps(left), cx));
+            assert_eq!(stage.find("capture-app-0").unwrap().expanded(), Some(true));
+            stage.press(key);
+            let took = matches!(key, "enter" | "space") && !left.is_empty();
+            let sent = if took { chosen("Ash") } else { Vec::new() };
+            assert_eq!(stage.sent(), sent, "{key} with {left:?}");
+        }
+    }
+}
+
+#[test]
+fn an_open_list_that_was_empty_is_chosen_from_again() {
+    let mut stage = marked_at_the_end(&["Ash", "Birch", "Cedar"]);
+    stage.screen(|screen, cx| screen.show(with_apps(&[]), cx));
+    stage.press("down");
+    stage.screen(|screen, cx| screen.show(with_apps(&["Ash", "Birch"]), cx));
+    stage.press("up");
+    stage.press("enter");
+    assert_eq!(stage.sent(), chosen("Ash"));
+}
+
+#[test]
+fn the_mark_stays_on_its_app_when_the_list_is_sorted_anew() {
+    let mut stage = marked_at_the_end(&["Ash", "Birch", "Cedar"]);
+    stage.press("up");
+    let next = with_apps(&["Cedar", "Ash", "Alder", "Birch", "Dogwood"]);
+    stage.screen(|screen, cx| screen.show(next.clone(), cx));
+    stage.press("enter");
+    assert_eq!(stage.sent(), chosen("Birch"));
+
+    // The keys go on from where it stands now.
+    let mut stage = marked_at_the_end(&["Ash", "Birch", "Cedar"]);
+    stage.screen(|screen, cx| screen.show(next, cx));
+    stage.press("down");
+    stage.press("enter");
+    assert_eq!(stage.sent(), chosen("Ash"));
+}
+
+#[test]
+fn the_mark_of_an_app_that_went_goes_to_the_nearest() {
+    let all = ["Ash", "Birch", "Cedar", "Dogwood"];
+    // From the middle to the one that took its place, and not back with it.
+    let mut stage = marked_at_the_end(&all);
+    stage.press("up");
+    stage.press("up");
+    stage.screen(|screen, cx| screen.show(with_apps(&["Ash", "Cedar", "Dogwood"]), cx));
+    stage.screen(|screen, cx| screen.show(with_apps(&all), cx));
+    stage.press("enter");
+    assert_eq!(stage.sent(), chosen("Cedar"));
+
+    // From the end to the last one left.
+    let mut stage = marked_at_the_end(&all);
+    stage.screen(|screen, cx| screen.show(with_apps(&["Ash", "Birch"]), cx));
+    stage.press("enter");
+    assert_eq!(stage.sent(), chosen("Birch"));
+}
+
 #[test]
 fn the_choice_in_flight_is_the_one_shown_and_everything_else_waits() {
     let mut stage = open(scene("ready", Tab::Settings).hold());
@@ -178,6 +276,32 @@ fn autostart_waits_for_what_the_system_holds() {
     assert_eq!(stage.find("autostart").unwrap().checked(), Some(true));
     stage.click("autostart");
     assert_eq!(stage.find("autostart").unwrap().checked(), Some(false));
+}
+
+#[test]
+fn a_refused_change_of_the_login_start_says_why_and_shows_what_the_system_holds() {
+    for held in [true, false] {
+        let mut scene = scene("ready", Tab::Settings);
+        scene.autostart = Some(held);
+        let mut stage = open(scene);
+        stage.refuse(refusal());
+        stage.click("autostart");
+        assert_eq!(stage.asked(), [Asked::Autostart(!held)]);
+        let band = stage.find("error-band").expect("the refusal is shown");
+        assert!(band.visible());
+        assert_eq!(band.label(), Some("거절했습니다."));
+        let toggle = stage.find("autostart").unwrap();
+        assert_eq!(toggle.checked(), Some(held));
+        assert_ne!(toggle.disabled(), Some(true));
+
+        // It closes, and the next try goes through.
+        stage.click("banner-0");
+        assert!(!stage.shows("error-band"));
+        stage.click("autostart");
+        assert!(!stage.shows("error-band"));
+        let toggle = stage.find("autostart").unwrap();
+        assert_eq!(toggle.checked(), Some(!held));
+    }
 }
 
 #[test]

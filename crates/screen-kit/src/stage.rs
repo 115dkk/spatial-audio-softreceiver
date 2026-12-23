@@ -162,6 +162,18 @@ impl Backend for ShellHandle {
     }
 }
 
+/// A shell that takes everything, for a test with a window of its own, such as
+/// one with an accessibility tree, which the stage's has not.
+pub fn any_shell() -> Rc<dyn Backend> {
+    Rc::new(ShellHandle(Rc::new(Shell {
+        asked: RefCell::default(),
+        hold: false,
+        autostart: Some(false),
+        refusals: RefCell::default(),
+        picked: RefCell::default(),
+    })))
+}
+
 /// One for each thread, with the built-in fonts. It comes from a whole platform,
 /// and on Linux each of those keeps five threads and nine open files for good.
 /// On Windows a headless one lays out every letter equally wide, so there it is

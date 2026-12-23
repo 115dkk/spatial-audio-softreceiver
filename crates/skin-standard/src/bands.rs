@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{Div, FontWeight, IntoElement, Role, SharedString, div, point, px};
-use screen_kit::print;
+use screen_kit::{Announce, print};
 use screen_model::Band;
 use screen_model::banner::{self, BannerAction};
 
@@ -26,8 +26,7 @@ impl Ui {
     /// The errors, `None` when there are none. Ask for them after the body is
     /// made: a band leaves out an action the body offers.
     pub fn bands(&self) -> Option<Div> {
-        let bands = self.errors.iter().enumerate();
-        let bands = bands.map(|(at, band)| self.band(at, band));
+        let bands = self.errors.iter().map(|band| self.band(band));
         (!self.errors.is_empty()).then(|| column(8.).children(bands))
     }
 
@@ -71,26 +70,37 @@ impl Ui {
     /// What the supervisor noted, as quiet lines.
     pub fn notes(&self) -> Option<Div> {
         let notes = &self.snapshot.notes;
-        let lines = notes
-            .iter()
-            .map(|note| self.muted().child(print(note.clone())));
+        let lines = notes.iter().enumerate().map(|(at, note)| {
+            // Known by its words, and by how often they came before: one that
+            // stays is not told again when another comes or goes.
+            let before = notes.iter().take(at).filter(|it| *it == note).count();
+            self.muted()
+                .id((SharedString::from(note.clone()), before))
+                .child(print(note.clone()).announced(Announce::Polite))
+        });
         (!notes.is_empty()).then(|| column(4.).children(lines))
     }
 
-    fn band(&self, at: usize, band: &Band) -> impl IntoElement {
+    fn band(&self, band: &Band) -> impl IntoElement {
         let c = self.c;
         let it = banner::band(self, band, |intent| self.offers(intent));
         let tone = c.tone(it.tone);
-        let key = SharedString::from(format!("banner-{at}"));
+        // Two at once are told apart. A refusal takes the other handle when it
+        // comes over the snapshot's error, which would be read out again under
+        // a new one.
+        let (region, key) = match !band.kept && self.errors.len() > 1 {
+            true => ("error-band-1", "banner-1"),
+            false => ("error-band", "banner-0"),
+        };
         let close = |label| {
             let error = band.error.clone();
-            self.press(key.clone(), label)
+            self.press(key, label)
                 .small()
                 .on_click(self.does(move |screen, cx| screen.dismiss(&error, cx)))
         };
         let control = match it.action {
             BannerAction::Intent { intent, label } => Some(
-                self.press(key.clone(), label)
+                self.press(key, label)
                     .small()
                     .waits()
                     .on_click(self.sends(intent)),
@@ -101,17 +111,12 @@ impl Ui {
                 it.dismissible.then(|| close(self.t.banner.dismiss))
             }
             BannerAction::ChooseOutput { label } => Some(
-                self.press(key.clone(), label)
+                self.press(key, label)
                     .small()
                     .on_click(self.does(|screen, cx| screen.choose_output(cx))),
             ),
             BannerAction::Dismiss { label } => Some(close(label)),
             BannerAction::Nothing => None,
-        };
-        // Two at once are told apart; the first keeps the shared handle.
-        let region = match at {
-            0 => SharedString::from("error-band"),
-            at => SharedString::from(format!("error-band-{at}")),
         };
         use gpui_kit::base::TestSupportExt as _;
         div()
@@ -146,7 +151,7 @@ impl Ui {
                         sized(theme::BODY)
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(c.ink)
-                            .child(print(it.message.to_owned())),
+                            .child(print(it.message.to_owned()).announced(Announce::Assertive)),
                     )
                     .children(it.hint.map(|hint| self.hint(hint))),
             )

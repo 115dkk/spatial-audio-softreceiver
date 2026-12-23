@@ -10,7 +10,7 @@ use gpui_kit::{
     AnyView, App, ClickEvent, Div, FocusHandle, FontWeight, Hsla, IntoElement, RenderOnce,
     SharedString, Window, div, px,
 };
-use screen_kit::print;
+use screen_kit::{Announce, print};
 use screen_model::{Tone, Word};
 
 use crate::glyph::{Glyph, glyph, spinner};
@@ -352,6 +352,15 @@ impl Ui {
     /// A state: its lamp and its word on one line, or on a few with the lamp
     /// at the first.
     pub fn word(&self, word: &Word, size: (f32, f32)) -> Div {
+        self.beside_lamp(word.tone, size, print(word.label.clone()))
+    }
+
+    /// The same for whether it is on.
+    pub fn power_word(&self, word: &Word, size: (f32, f32)) -> Div {
+        self.beside_lamp(word.tone, size, PowerWord::new(&word.label))
+    }
+
+    fn beside_lamp(&self, tone: Tone, size: (f32, f32), text: impl IntoElement) -> Div {
         div()
             .flex()
             .items_start()
@@ -362,9 +371,9 @@ impl Ui {
                 row(0.)
                     .flex_none()
                     .h(px(size.1))
-                    .child(lamp(&self.c, word.tone, 8.)),
+                    .child(lamp(&self.c, tone, 8.)),
             )
-            .child(sized(size).min_w_0().child(print(word.label.clone())))
+            .child(sized(size).min_w_0().child(text))
     }
 
     /// A small mark beside a name: an outline and full ink, never a tint.
@@ -391,6 +400,52 @@ impl Ui {
             .text_color(self.c.tone(tone))
             .font_weight(FontWeight::MEDIUM)
             .child(print(text).balance())
+    }
+}
+
+/// The word for whether it is on. A screen reader says it when it changes
+/// where it stands; a page that opens with it has nothing new to tell.
+#[derive(IntoElement)]
+pub struct PowerWord {
+    text: SharedString,
+    one_line: bool,
+}
+
+impl PowerWord {
+    pub fn new(word: &str) -> Self {
+        Self {
+            text: word.to_owned().into(),
+            one_line: false,
+        }
+    }
+
+    pub fn one_line(mut self) -> Self {
+        self.one_line = true;
+        self
+    }
+}
+
+impl RenderOnce for PowerWord {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let first = window.use_keyed_state("power-word", cx, |_, _| Some(self.text.clone()));
+        let live = first.update(cx, |first, _| news(first, &self.text));
+        div().id("power-word").child(
+            print(self.text)
+                .announced(live)
+                .map(|it| if self.one_line { it.one_line() } else { it }),
+        )
+    }
+}
+
+/// How `now` is told on a page that opened with the word `first`. That is
+/// forgotten at the first change, so coming back to it is news as well.
+fn news(first: &mut Option<SharedString>, now: &SharedString) -> Announce {
+    if first.as_ref() != Some(now) {
+        *first = None;
+    }
+    match first {
+        Some(_) => Announce::Off,
+        None => Announce::Polite,
     }
 }
 
@@ -576,5 +631,23 @@ impl RenderOnce for Toggle {
                     )
                     .when(ring, |it| it.child(halo(&c, c.surface, 1.))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Announce, news};
+
+    #[test]
+    fn the_word_a_page_opens_with_is_not_news_and_every_change_is() {
+        let mut first = Some("꺼짐".into());
+        for (now, live) in [
+            ("꺼짐", Announce::Off),
+            ("켜짐", Announce::Polite),
+            ("켜짐", Announce::Polite),
+            ("꺼짐", Announce::Polite),
+        ] {
+            assert_eq!(news(&mut first, &now.into()), live, "{now}");
+        }
     }
 }

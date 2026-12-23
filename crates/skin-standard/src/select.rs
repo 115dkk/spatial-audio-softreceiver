@@ -138,8 +138,9 @@ impl Select {
 /// What the open list needs between two frames.
 struct Opened {
     open: bool,
-    /// The item the arrow keys are on.
-    active: usize,
+    /// The key of the item the arrow keys are on and where it stood last: a
+    /// snapshot may bring other items, or the same in another order.
+    mark: Option<(SharedString, usize)>,
     focus: FocusHandle,
     scroll: ScrollHandle,
     /// Where the button was drawn last, to open the list to the roomier side.
@@ -147,38 +148,54 @@ struct Opened {
 }
 
 impl Opened {
-    fn set(&mut self, open: bool, active: usize, cx: &mut Context<Self>) {
+    fn set(&mut self, open: bool, cx: &mut Context<Self>) {
         self.open = open;
-        self.active = active;
-        if open {
-            self.scroll.scroll_to_item(active);
-        }
         cx.notify();
+    }
+
+    /// Puts the mark on the item at `at`. Says whether it was elsewhere.
+    fn put(&mut self, items: &[Item], at: Option<usize>) -> bool {
+        let Some((at, item)) = at.and_then(|at| Some((at, items.get(at)?))) else {
+            return false;
+        };
+        let mark = Some((item.key.clone(), at));
+        if self.mark == mark {
+            return false;
+        }
+        self.mark = mark;
+        self.scroll.scroll_to_item(at);
+        true
+    }
+
+    /// Where the marked item is now; when it is gone, the nearest one that can
+    /// be chosen.
+    fn marked(&self, items: &[Item]) -> Option<usize> {
+        let Some((key, stood)) = &self.mark else {
+            return free(items).next();
+        };
+        items
+            .iter()
+            .position(|item| item.key == *key)
+            .or_else(|| free(items).min_by_key(|at| at.abs_diff(*stood)))
     }
 }
 
-/// The next item from `from` that can be chosen, `step` at a time; `from`
-/// itself when there is none.
-fn step(items: &[Item], from: usize, forward: bool) -> usize {
-    let free = |&at: &usize| items[at].blocked.is_none();
-    let next = if forward {
-        (from + 1..items.len()).find(free)
+/// The places of the items that can be chosen.
+fn free(items: &[Item]) -> impl DoubleEndedIterator<Item = usize> {
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| item.blocked.is_none())
+        .map(|(at, _)| at)
+}
+
+/// The next item from `from` that can be chosen.
+fn step(items: &[Item], from: usize, forward: bool) -> Option<usize> {
+    if forward {
+        free(items).find(|at| *at > from)
     } else {
-        (0..from).rev().find(free)
-    };
-    next.unwrap_or(from)
-}
-
-fn first(items: &[Item]) -> usize {
-    (0..items.len())
-        .find(|&at| items[at].blocked.is_none())
-        .unwrap_or(0)
-}
-
-fn last(items: &[Item]) -> usize {
-    (0..items.len())
-        .rfind(|&at| items[at].blocked.is_none())
-        .unwrap_or(0)
+        free(items).rfind(|at| *at < from)
+    }
 }
 
 impl RenderOnce for Select {
@@ -189,15 +206,15 @@ impl RenderOnce for Select {
             cx,
             |_, cx| Opened {
                 open: false,
-                active: 0,
+                mark: None,
                 focus: cx.focus_handle(),
                 scroll: ScrollHandle::new(),
                 button: Bounds::default(),
             },
         );
-        let (focus, active, button) = {
+        let (focus, button) = {
             let state = state.read(cx);
-            (state.focus.clone(), state.active, state.button)
+            (state.focus.clone(), state.button)
         };
         let off = self.disabled || self.sending || self.wait.off();
         let faint = !self.sending && (self.disabled || self.wait.faint());
@@ -209,15 +226,27 @@ impl RenderOnce for Select {
             state.update(cx, |it, _| it.open = false);
         }
         let items: Rc<[Item]> = self.items.into();
-        let at = self.chosen.unwrap_or_else(|| first(&items));
+        let active = state.read(cx).marked(&items);
+        if open {
+            state.update(cx, |it, _| it.put(&items, active));
+        }
+        let at = self.chosen.or_else(|| free(&items).next());
         let shown = self
             .chosen
             .and_then(|at| items.get(at))
             .map(|item| item.label.clone());
 
         let set_open = {
-            let state = state.clone();
-            move |open: bool, cx: &mut App| state.update(cx, |it, cx| it.set(open, at, cx))
+            let (state, items) = (state.clone(), items.clone());
+            move |open: bool, cx: &mut App| {
+                state.update(cx, |it, cx| {
+                    if open {
+                        it.mark = None;
+                        it.put(&items, at);
+                    }
+                    it.set(open, cx);
+                });
+            }
         };
         let choose = Rc::new({
             let state = state.clone();
@@ -228,7 +257,7 @@ impl RenderOnce for Select {
                 if items.get(index).is_none_or(|item| item.blocked.is_some()) {
                     return;
                 }
-                state.update(cx, |it, cx| it.set(false, index, cx));
+                state.update(cx, |it, cx| it.set(false, cx));
                 if Some(index) != chosen
                     && let Some(on_choose) = &on_choose
                 {
@@ -237,12 +266,10 @@ impl RenderOnce for Select {
             }
         });
         let mark = {
-            let state = state.clone();
-            move |index: usize, cx: &mut App| {
+            let (state, items) = (state.clone(), items.clone());
+            move |at: Option<usize>, cx: &mut App| {
                 state.update(cx, |it, cx| {
-                    if it.active != index {
-                        it.active = index;
-                        it.scroll.scroll_to_item(index);
+                    if it.put(&items, at) {
                         cx.notify();
                     }
                 });
@@ -322,7 +349,7 @@ impl RenderOnce for Select {
 
         let list = open.then(|| {
             let options = items.iter().enumerate().map(|(index, item)| {
-                let lit = index == active;
+                let lit = Some(index) == active;
                 let picked = self.chosen == Some(index);
                 let choose = choose.clone();
                 let mark = mark.clone();
@@ -349,7 +376,7 @@ impl RenderOnce for Select {
                     .when(lit && item.blocked.is_none(), |it| it.bg(c.sunk))
                     .when(item.blocked.is_none(), |it| {
                         it.active(|it| it.bg(c.pressed))
-                            .on_mouse_move(move |_, _, cx| mark(index, cx))
+                            .on_mouse_move(move |_, _, cx| mark(Some(index), cx))
                             .on_click(move |_, window, cx| choose(index, window, cx))
                     })
                     .child(
@@ -431,7 +458,11 @@ impl RenderOnce for Select {
             })
             .on_confirm({
                 let choose = choose.clone();
-                move |window, cx| choose(active, window, cx)
+                move |window, cx| {
+                    if let Some(at) = active {
+                        choose(at, window, cx);
+                    }
+                }
             })
             .child(popup);
 
@@ -444,7 +475,7 @@ impl RenderOnce for Select {
                 let (items, mark) = (items.clone(), mark.clone());
                 move |_: &SelectDown, _, cx| {
                     if open {
-                        mark(step(&items, active, true), cx);
+                        mark(active.and_then(|at| step(&items, at, true)), cx);
                     }
                 }
             })
@@ -452,7 +483,7 @@ impl RenderOnce for Select {
                 let (items, mark) = (items.clone(), mark.clone());
                 move |_: &SelectUp, _, cx| {
                     if open {
-                        mark(step(&items, active, false), cx);
+                        mark(active.and_then(|at| step(&items, at, false)), cx);
                     }
                 }
             })
@@ -461,17 +492,18 @@ impl RenderOnce for Select {
                     return;
                 }
                 let to = match event.keystroke.key.as_str() {
-                    "home" => first(&items),
-                    "end" => last(&items),
+                    "home" => free(&items).next(),
+                    "end" => free(&items).next_back(),
                     key => {
                         // A letter goes to the next item that starts with it.
                         let starts = |at: &usize| {
-                            items[*at].blocked.is_none()
-                                && items[*at].label.to_lowercase().starts_with(key)
+                            items
+                                .get(*at)
+                                .is_some_and(|it| it.label.to_lowercase().starts_with(key))
                         };
-                        let count = items.len();
-                        match (1..=count).map(|by| (active + by) % count).find(starts) {
-                            Some(at) if key.chars().count() == 1 => at,
+                        let after = free(&items).filter(|at| Some(*at) > active);
+                        match after.chain(free(&items)).find(starts) {
+                            Some(at) if key.chars().count() == 1 => Some(at),
                             _ => return,
                         }
                     }

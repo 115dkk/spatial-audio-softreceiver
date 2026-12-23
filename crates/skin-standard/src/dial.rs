@@ -124,10 +124,12 @@ impl Dial {
 pub type Marks = [(f32, SharedString)];
 
 impl Ui {
-    /// The slider under the dial's handle, and its scale under it.
+    /// The slider under the dial's handle, and its scale under it. `says` is
+    /// its value as the page shows it: a screen reader has only the bare
+    /// number otherwise.
     pub fn slider(
         &self,
-        label: impl Into<SharedString>,
+        (label, says): (&str, &str),
         dial: &Dial,
         marks: &Marks,
         locked: bool,
@@ -230,7 +232,7 @@ impl Ui {
                 Slider::new(state)
                     .disabled(disabled)
                     .track_focus(&dial.focus.clone().tab_stop(!disabled))
-                    .accessibility_label(label)
+                    .accessibility_label(format!("{label}, {says}"))
                     .w_full()
                     .child(track),
             )
