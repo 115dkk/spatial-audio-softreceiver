@@ -82,7 +82,7 @@ fn lines_of_their_own_keep_their_own_in_the_narrowest_room() {
     assert!(heard.iter().any(|it| it == "둘째"));
 }
 
-/// On every system: DirectWrite leaves it out unless it is told to.
+/// On every system: GPUI leaves it out on Windows unless it is told to.
 #[test]
 fn letters_that_ask_for_it_stand_closer() {
     let page = || {
@@ -100,6 +100,7 @@ fn letters_that_ask_for_it_stand_closer() {
             .text_size(px(100.))
             .child(row("word", vec!["AVAVAV"]))
             .child(row("letters", vec!["A", "V", "A", "V", "A", "V"]))
+            .child(div().id("gpui").test_support().child("AVAVAV"))
             .into_any_element()
     };
     let scene = Scene::fixture("ready", Language::En, Skin::Standard);
@@ -107,4 +108,13 @@ fn letters_that_ask_for_it_stand_closer() {
     let mut width = |id| f32::from(stage.find(id).unwrap().bounds().size.width);
     let (word, letters) = (width("word"), width("letters"));
     assert!(word < letters - 10., "{word} and {letters}");
+    let without = width("gpui");
+    if cfg!(windows) {
+        assert!(
+            word < without - 10.,
+            "GPUI does it by itself now ({word} and {without}): drop fonts::kerned"
+        );
+    } else {
+        assert!((word - without).abs() < 1., "{word} and {without}");
+    }
 }

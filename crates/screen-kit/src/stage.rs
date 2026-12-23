@@ -161,10 +161,13 @@ impl Backend for ShellHandle {
 
 /// One for each thread, with the built-in fonts. It comes from a whole platform,
 /// and on Linux each of those keeps five threads and nine open files for good.
+/// On Windows a headless one lays out every letter equally wide, so there it is
+/// the platform the app has.
 fn text_system() -> Arc<dyn PlatformTextSystem> {
     thread_local! {
         static TEXT: Arc<dyn PlatformTextSystem> = {
-            let text = gpui_kit::platform::current_platform(true).text_system();
+            let headless = !cfg!(windows);
+            let text = gpui_kit::platform::current_platform(headless).text_system();
             text.add_fonts(fonts::files()).expect("the built-in fonts load");
             text
         };
