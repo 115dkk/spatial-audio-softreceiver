@@ -1,0 +1,155 @@
+//! What stands above a page's body: the errors, each with the supervisor's
+//! sentence and its next step, and under them the notes.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::base::ElementExt as _;
+use gpui_kit::prelude::*;
+use gpui_kit::{Div, FontWeight, IntoElement, Role, SharedString, div, point, px};
+use screen_kit::print;
+use screen_model::Band;
+use screen_model::banner::{self, BannerAction};
+
+use crate::glyph::{Glyph, glyph};
+use crate::theme::{self, CONTROL};
+use crate::ui::{Ui, column, sized};
+
+/// Between the errors and the page's first card: the part that stays with the
+/// errors, their line under it, and the part that scrolls away.
+pub const GAP: f32 = 16.;
+const UNDER: f32 = 8.;
+const LINE: f32 = 1.;
+pub const REST: f32 = GAP - UNDER - LINE;
+
+impl Ui {
+    /// The errors, `None` when there are none. Ask for them after the body is
+    /// made: a band leaves out an action the body offers.
+    pub fn bands(&self) -> Option<Div> {
+        let bands = self.errors.iter().enumerate();
+        let bands = bands.map(|(at, band)| self.band(at, band));
+        (!self.errors.is_empty()).then(|| column(8.).children(bands))
+    }
+
+    /// The errors in their place between the bar and the page, which scrolls
+    /// under neither: what refused a button at the page's foot is told in
+    /// sight, and hides nothing the keyboard reaches.
+    ///
+    /// `lead` is how far under the bar the page's first card stood. A scrolled
+    /// page moves on by what the errors take of it, so the button that was
+    /// refused stays under the pointer.
+    pub fn band_rail(&self, top: f32, lead: &Rc<Cell<f32>>) -> impl IntoElement {
+        let bands = self.bands();
+        // What is measured is inside the line.
+        let rest = if bands.is_some() { LINE + REST } else { top };
+        let scrolled = self.page.offset().y < px(0.);
+        let line = if scrolled { self.c.line } else { self.c.ground };
+        let (page, lead) = (self.page.clone(), lead.clone());
+        div()
+            .flex_none()
+            .flex()
+            .justify_center()
+            .when_some(bands, |it, bands| {
+                it.pt(px(GAP))
+                    .pb(px(UNDER))
+                    .border_b_1()
+                    .border_color(line)
+                    .child(bands.flex_none().w(px(self.width)))
+            })
+            // Ahead of the page's own, which then takes the new offset.
+            .on_prepaint(move |bounds, window, _| {
+                let now = f32::from(bounds.size.height) + rest;
+                let more = now - lead.replace(now);
+                let offset = page.offset();
+                if more != 0. && offset.y < px(0.) {
+                    page.set_offset(point(offset.x, (offset.y - px(more)).min(px(0.))));
+                    window.request_animation_frame();
+                }
+            })
+    }
+
+    /// What the supervisor noted, as quiet lines.
+    pub fn notes(&self) -> Option<Div> {
+        let notes = &self.snapshot.notes;
+        let lines = notes
+            .iter()
+            .map(|note| self.muted().child(print(note.clone())));
+        (!notes.is_empty()).then(|| column(4.).children(lines))
+    }
+
+    fn band(&self, at: usize, band: &Band) -> impl IntoElement {
+        let c = self.c;
+        let it = banner::band(self, band, |intent| self.offers(intent));
+        let tone = c.tone(it.tone);
+        let key = SharedString::from(format!("banner-{at}"));
+        let close = |label| {
+            let error = band.error.clone();
+            self.press(key.clone(), label)
+                .small()
+                .on_click(self.does(move |screen, cx| screen.dismiss(&error, cx)))
+        };
+        let control = match it.action {
+            BannerAction::Intent { intent, label } => Some(
+                self.press(key.clone(), label)
+                    .small()
+                    .waits()
+                    .on_click(self.sends(intent)),
+            ),
+            // The first run has its list of outputs on the page, or is not at it.
+            // A refusal closes all the same.
+            BannerAction::ChooseOutput { .. } if self.is_setup() => {
+                it.dismissible.then(|| close(self.t.banner.dismiss))
+            }
+            BannerAction::ChooseOutput { label } => Some(
+                self.press(key.clone(), label)
+                    .small()
+                    .on_click(self.does(|screen, cx| screen.choose_output(cx))),
+            ),
+            BannerAction::Dismiss { label } => Some(close(label)),
+            BannerAction::Nothing => None,
+        };
+        // Two at once are told apart; the first keeps the shared handle.
+        let region = match at {
+            0 => SharedString::from("error-band"),
+            at => SharedString::from(format!("error-band-{at}")),
+        };
+        use gpui_kit::base::TestSupportExt as _;
+        div()
+            .id(region)
+            .test_support()
+            .role(Role::Alert)
+            .aria_label(SharedString::from(it.message.to_owned()))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .py(px(8.))
+            .pl(px(16.))
+            .pr(px(8.))
+            .min_h(px(48.))
+            .rounded(px(CONTROL))
+            .border_1()
+            .border_color(tone.opacity(0.35))
+            .bg(c.soft(it.tone))
+            .child(
+                // Level with the first line, whatever the band's height.
+                div()
+                    .self_start()
+                    .flex_none()
+                    .pt(px(8.))
+                    .child(glyph(Glyph::Alert, 16., tone)),
+            )
+            .child(
+                column(0.)
+                    .flex_1()
+                    .py(px(4.))
+                    .child(
+                        sized(theme::BODY)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c.ink)
+                            .child(print(it.message.to_owned())),
+                    )
+                    .children(it.hint.map(|hint| self.hint(hint))),
+            )
+            .children(control)
+    }
+}
