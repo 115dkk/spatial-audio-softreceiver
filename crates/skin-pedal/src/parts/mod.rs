@@ -31,7 +31,7 @@ pub(crate) use led::{Glow, LedSize, blink, led, spill};
 pub(crate) use note::{Notes, lock_lamp, mark};
 pub(crate) use print::{
     BODY, FINE, LABEL, LEAD, NAME, SMALL, TITLE, Type, VALUE, facts, group, hairline, plain, rule,
-    say, say_centred, spec, spec_long, spec_named, sub_group, tag, tape,
+    say, say_centred, spec, spec_long, spec_named, sub_group, tag, tape, tell,
 };
 pub(crate) use segment::readout;
 pub(crate) use slide::Slide;

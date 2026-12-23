@@ -7,12 +7,13 @@
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Div, ElementId, Role, SharedString, div, px};
+use screen_kit::Announce;
 use screen_kit::model::Band;
 use screen_model::Tone as Meaning;
 use screen_model::banner::{BannerAction, band};
 use ssr_types::app::Phase;
 
-use crate::parts::{Cap as _, FINE, Glow, LedSize, MKey, SMALL, VALUE, led, say};
+use crate::parts::{Cap as _, FINE, Glow, LedSize, MKey, SMALL, VALUE, led, tell};
 use crate::scope::Scope;
 use crate::theme::Tone;
 
@@ -21,8 +22,11 @@ use crate::theme::Tone;
 /// offer.
 pub(crate) fn bands(scope: &Scope) -> (Option<Div>, Option<Div>) {
     let (mut top, mut refused) = (Vec::new(), Vec::new());
-    for (index, entry) in scope.errors.iter().enumerate() {
-        let field = field(scope, entry, index);
+    // Numbered from the top. A refusal ends when the snapshot's error changes,
+    // so each keeps its number, and is not told anew, while it stands.
+    let second = usize::from(scope.snapshot.error.is_some());
+    for entry in &scope.errors {
+        let field = field(scope, entry, if entry.kept { 0 } else { second });
         if entry.kept { &mut top } else { &mut refused }.push(field);
     }
     if !scope.snapshot.notes.is_empty() {
@@ -102,14 +106,25 @@ fn field(scope: &Scope, entry: &Band, index: usize) -> AnyElement {
                 .flex()
                 .flex_col()
                 .gap(scope.px(2.))
-                .child(say(scope, VALUE.leading(1.5), shown.message.to_owned()))
-                .children(shown.hint.map(|hint| say(scope, FINE, hint))),
+                .child(tell(
+                    scope,
+                    VALUE.leading(1.5),
+                    "message",
+                    shown.message.to_owned(),
+                    Announce::Assertive,
+                ))
+                .children(
+                    shown
+                        .hint
+                        .map(|hint| tell(scope, FINE, "hint", hint, Announce::Polite)),
+                ),
         )
         .children(control)
         .into_any_element()
 }
 
 fn notes(scope: &Scope) -> AnyElement {
+    let notes = &scope.snapshot.notes;
     div()
         .id("notes")
         .test_support()
@@ -118,13 +133,16 @@ fn notes(scope: &Scope) -> AnyElement {
         .flex()
         .flex_col()
         .gap(scope.px(6.))
-        .children(scope.snapshot.notes.iter().map(|note| {
+        .children(notes.iter().enumerate().map(|(at, note)| {
+            // By its words, not its place, and apart from one with the same.
+            let same = notes.iter().take(at).filter(|it| *it == note).count();
+            let id = ElementId::NamedInteger(note.clone().into(), same as u64);
             div()
                 .flex()
                 .items_center()
                 .gap(scope.px(10.))
                 .child(led(scope, Tone::Wait, Glow::On, LedSize::Sm))
-                .child(say(scope, SMALL, note.clone()))
+                .child(tell(scope, SMALL, id, note.clone(), Announce::Polite))
         }))
         .into_any_element()
 }

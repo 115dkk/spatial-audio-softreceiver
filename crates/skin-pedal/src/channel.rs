@@ -329,7 +329,7 @@ fn app_key(scope: &Scope, lane: u16) -> IKey {
             ),
         )
         .press(scope.turns(move |pedal, _| {
-            pedal.held.picking = (!open).then_some(lane);
+            pedal.picking = (!open).then_some(lane);
         }))
 }
 
@@ -343,7 +343,7 @@ pub(crate) fn app_row(scope: &Scope, lane: u16, room: f32) -> Stateful<Div> {
         .locked(scope.busy());
     for (index, option) in picker_options(t, snapshot, lane).into_iter().enumerate() {
         let send = scope.sends(choose_app(lane, option.exe.clone()));
-        let close = scope.turns(|pedal, _| pedal.held.picking = None);
+        let close = scope.turns(|pedal, _| pedal.picking = None);
         row = row.stop(
             Stop::new(
                 format!("{}-{index}", picker_key(lane)),

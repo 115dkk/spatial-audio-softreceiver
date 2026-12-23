@@ -5,8 +5,6 @@
 //! update's and the diagnostic recording's keys, and what the supervisor
 //! knows about this PC and the driver on spec plates.
 
-use std::rc::Rc;
-
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Div, SharedString, Stateful, div};
 use screen_model::entrance::{
@@ -32,6 +30,7 @@ use crate::parts::{
 use crate::routing::routing;
 use crate::scope::Scope;
 use crate::theme::Tone;
+use crate::turn::Dial;
 
 /// A sentence of the manual under its parts, parted from them by a hairline.
 fn manual(scope: &Scope, words: impl Into<SharedString>) -> Vec<Div> {
@@ -356,21 +355,17 @@ fn asio(scope: &Scope) -> Stateful<Div> {
             Some(format!("{channels} {}", t.pedal.channels_unit).into()),
         );
     }
-    let settled = now.system_attenuation_db;
-    let value = scope.held.attenuation.unwrap_or(settled);
-    let _ = scope.sends(Intent::SetAsioSystemAttenuation(settled));
-    let (pedal, screen) = (scope.pedal.clone(), scope.screen.clone());
+    let value = scope.dialled(Dial::Attenuation);
+    if !off {
+        let _ = scope.sends(Dial::Attenuation.intent(value));
+    }
     let most = AsioSettings::MAX_SYSTEM_ATTENUATION_DB;
     let knob = Encoder {
         scope: scope.clone(),
+        dial: Dial::Attenuation,
         key: "asio-attenuation",
         label: s.asio_attenuation.into(),
         about: Some(s.asio_attenuation_hint.into()),
-        min: 0.,
-        max: most,
-        step: 1.,
-        settled,
-        turning: scope.held.attenuation,
         said: attenuation_text(t, value).into(),
         ring: 0,
         ends: None,
@@ -378,17 +373,6 @@ fn asio(scope: &Scope) -> Stateful<Div> {
         off,
         locked: scope.busy(),
         busy: scope.is_sending(|it| matches!(it, Intent::SetAsioSystemAttenuation(_))),
-        turned: Rc::new(move |to, _, cx| {
-            let _ = pedal.update(cx, |pedal, cx| {
-                pedal.held.attenuation = to;
-                cx.notify();
-            });
-        }),
-        commit: Rc::new(move |to, _, cx| {
-            screen.update(cx, |screen, cx| {
-                screen.send(Intent::SetAsioSystemAttenuation(to), cx);
-            });
-        }),
     };
     group(scope, t.asio)
         .children(scope.manual.then(|| say(scope, FINE, s.asio_limits)))

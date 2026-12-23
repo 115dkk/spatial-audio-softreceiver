@@ -16,6 +16,7 @@ use screen_kit::{Frame, Lip};
 
 use crate::Pedal;
 use crate::theme::{ALUMINIUM, DARK_METAL, Palette};
+use crate::turn::Dial;
 
 /// The window every part is drawn for. A larger one scales the parts up.
 const DESIGN: (f32, f32) = (1280., 800.);
@@ -66,6 +67,15 @@ pub(crate) struct Held {
     pub attenuation: Option<f32>,
 }
 
+impl Held {
+    pub(crate) fn turned(&self, dial: Dial) -> Option<f32> {
+        match dial {
+            Dial::Gain => self.gain,
+            Dial::Attenuation => self.attenuation,
+        }
+    }
+}
+
 impl Deref for Scope {
     type Target = Frame;
 
@@ -112,6 +122,12 @@ impl Scope {
             still: cx.reduce_motion(),
             spoken: Rc::default(),
         }
+    }
+
+    /// What a knob shows: where it is turned to, or the value that stands.
+    pub(crate) fn dialled(&self, dial: Dial) -> f32 {
+        let turned = self.held.turned(dial);
+        turned.unwrap_or_else(|| dial.settled(&self.frame))
     }
 
     /// A length of the design. Every length and type size goes through here.

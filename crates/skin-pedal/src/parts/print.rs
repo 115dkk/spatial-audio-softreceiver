@@ -7,7 +7,7 @@ use gpui_kit::{
     AnyElement, Bounds, Div, ElementId, FontWeight, Role, SharedString, Stateful, canvas, div,
     fill, linear_color_stop, linear_gradient, point, px, relative, size,
 };
-use screen_kit::print;
+use screen_kit::{Announce, print};
 
 use crate::materials::{drop_shadow, inset_shadow};
 use crate::scope::Scope;
@@ -96,6 +96,19 @@ pub(crate) const TITLE: Type = Type::new(21., 700).leading(1.3);
 /// Words in the plate's print.
 pub(crate) fn say(scope: &Scope, style: Type, words: impl Into<SharedString>) -> Div {
     style.set(scope).child(print(words).lip(scope.lip()))
+}
+
+/// Words a screen reader says by itself, once for as long as they stand
+/// under this `id`, whatever is printed before them.
+pub(crate) fn tell(
+    scope: &Scope,
+    style: Type,
+    id: impl Into<ElementId>,
+    words: impl Into<SharedString>,
+    how: Announce,
+) -> Stateful<Div> {
+    let words = print(words).lip(scope.lip()).announced(how);
+    style.set(scope).id(id).child(words)
 }
 
 /// Words in the middle of their place, in lines of about the same length.

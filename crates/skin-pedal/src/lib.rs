@@ -25,6 +25,7 @@ mod settings;
 mod setup;
 mod status;
 mod theme;
+mod turn;
 mod upmix;
 
 use std::time::Duration;
@@ -40,14 +41,31 @@ use screen_model::map::BelowLegend;
 use ssr_types::app::Phase;
 
 use crate::scope::{Held, Scope};
+use crate::turn::{Dial, Turn};
 
 /// The skin's view of `screen`, for the app's root view and the stage.
-pub fn view(screen: Entity<Screen>, _: &mut Window, cx: &mut App) -> AnyView {
+pub fn view(screen: Entity<Screen>, window: &mut Window, cx: &mut App) -> AnyView {
     cx.new(|cx| {
-        cx.observe(&screen, |_, _, cx| cx.notify()).detach();
+        cx.observe(&screen, |pedal: &mut Pedal, _, cx| {
+            pedal.flush(cx);
+            cx.notify();
+        })
+        .detach();
+        // A key or a button that comes up now is another window's.
+        cx.observe_window_activation(window, |pedal, window, cx| {
+            if !window.is_window_active() {
+                for dial in Dial::ALL {
+                    pedal.let_go(dial, cx);
+                }
+            }
+        })
+        .detach();
+        cx.on_release(Pedal::leave).detach();
         Pedal {
             screen,
-            held: Held::default(),
+            picking: None,
+            gain: Turn::default(),
+            attenuation: Turn::default(),
             manual: false,
             cues: (false, false),
             taken: None,
@@ -64,7 +82,11 @@ pub fn view(screen: Entity<Screen>, _: &mut Window, cx: &mut App) -> AnyView {
 #[derive(Debug)]
 struct Pedal {
     screen: Entity<Screen>,
-    held: Held,
+    /// The lane whose row of apps stands open.
+    picking: Option<u16>,
+    /// The LEVEL encoder's turn, and the ASIO attenuation knob's.
+    gain: Turn,
+    attenuation: Turn,
     /// The manual key is lit. A new window's is dark.
     manual: bool,
     /// There is more of the face above, and below.
@@ -185,7 +207,12 @@ impl Render for Pedal {
         let frame = Frame::new(&self.screen, window, cx);
         self.cues = Self::reach(&frame.page);
         self.hold(window, cx);
-        let scope = Scope::new(frame, self.manual, self.held, cx.weak_entity(), window, cx);
+        let held = Held {
+            picking: self.picking,
+            gain: self.gain.shown(),
+            attenuation: self.attenuation.shown(),
+        };
+        let scope = Scope::new(frame, self.manual, held, cx.weak_entity(), window, cx);
         // The box's parts that offer an intent first, then the face, then
         // the bands, which leave out what the box or the face offers.
         let power = rails::power(&scope);
@@ -202,6 +229,12 @@ impl Render for Pedal {
                 (body, Some(tab))
             }
         };
+        // A knob that is not on the face or is dead there hears no release.
+        for dial in Dial::ALL {
+            if self.dial(dial).runs() && !scope.offers(&dial.intent(0.)) {
+                cx.defer_in(window, move |pedal, _, cx| pedal.let_go(dial, cx));
+            }
+        }
         let face = frame::Face { body, tab };
         frame::enclosure(&scope, self, power, face)
     }

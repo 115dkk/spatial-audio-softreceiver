@@ -2,34 +2,26 @@
 //! aluminium cap whose pointer is a groove milled out to its edge. With a
 //! ring of LEDs it is an encoder; between printed names, a rotary selector.
 
-use std::rc::Rc;
-use std::time::Duration;
-
 use gpui_kit::base::{A11yDisabledExt as _, Button, TestSupportExt as _, transition};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Bounds, Div, ElementId, Entity, HitboxBehavior, IntoElement, KeyDownEvent, KeyUpEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollDelta,
-    ScrollEvent, SharedString, Task, Window, canvas, div, point, px,
+    App, Bounds, Context, Div, ElementId, HitboxBehavior, IntoElement, KeyDownEvent, KeyUpEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollEvent,
+    SharedString, WeakEntity, Window, canvas, div, point, px,
 };
 
 use super::choice::{Rove, Stop, focus_of, focus_ring, near};
 use super::led::spill;
 use super::print::{Type, plain};
 use super::slide::run;
+use crate::Pedal;
 use crate::materials::{LIGHT, blur, cast, centred, drawing, fan, linear, radial, turned};
 use crate::scope::Scope;
 use crate::theme::{BLACK, Palette, RESIN, Tone, WHITE, hex};
+use crate::turn::Dial;
 
 /// The ring and the pointer run from lower left to lower right.
 const SWEEP: f32 = 270.;
-/// How long after the last notch of the wheel the value is sent.
-const WHEEL_REST: Duration = Duration::from_millis(450);
-/// What the wheel has to run for a step, in lines and in pixels. A mouse's
-/// notch is more than one of them and turns one step; a touchpad sends the
-/// same way in many small pieces, and a step for each would run the volume
-/// off.
-const NOTCH: (f32, f32) = (1., 20.);
 
 /// The knob without its pointer, in a square of 100.
 fn body_svg(palette: &'static Palette) -> String {
@@ -146,22 +138,6 @@ fn near_cap(group: &SharedString, width: f32, scope: &Scope) -> impl IntoElement
         .rounded_full()
 }
 
-/// How far the wheel ran, in steps, from its last piece and what was over
-/// from those before it. Gives the step to turn, and what is over now.
-fn wheel(over: f32, delta: ScrollDelta) -> (f32, f32) {
-    let run = match delta {
-        ScrollDelta::Lines(by) => by.y / NOTCH.0,
-        ScrollDelta::Pixels(by) => f32::from(by.y) / NOTCH.1,
-    };
-    // A turn the other way starts afresh.
-    let run = if run * over < 0. { run } else { over + run };
-    if run.abs() < 1. {
-        (0., run)
-    } else {
-        (run.signum(), 0.)
-    }
-}
-
 /// A knob `width` wide pointing to `angle`, clockwise from twelve o'clock.
 fn knob(scope: &Scope, width: f32, angle: f32) -> Div {
     let palette = scope.palette;
@@ -212,35 +188,16 @@ fn ring_led(scope: &Scope, lit: bool) -> Div {
 
 // ---------------------------------------------------------------- the encoder
 
-/// What the encoder keeps between frames beside its value.
-#[derive(Default)]
-struct Grip {
-    /// Where the hand took hold, and the value there.
-    from: Option<(Point<Pixels>, f32)>,
-    /// Sends once the wheel rests.
-    rest: Option<Task<()>>,
-    /// What the wheel ran since the last step.
-    run: f32,
-}
-
-type Turned = Rc<dyn Fn(Option<f32>, &mut Window, &mut App)>;
-type Commit = Rc<dyn Fn(f32, &mut Window, &mut App)>;
-
 /// A knob that is turned to a value: by dragging, by the wheel and by the
-/// keys. The value is sent when it is let go.
+/// keys. The box keeps the turn ([`crate::turn`]) and sends the value when
+/// the knob is let go.
 #[derive(IntoElement)]
 pub(crate) struct Encoder {
     pub scope: Scope,
+    pub dial: Dial,
     pub key: &'static str,
     pub label: SharedString,
     pub about: Option<SharedString>,
-    pub min: f32,
-    pub max: f32,
-    pub step: f32,
-    /// The snapshot's value, or the one in flight.
-    pub settled: f32,
-    /// What it shows while it turns.
-    pub turning: Option<f32>,
     /// The value in words.
     pub said: SharedString,
     /// How many LEDs stand round it; none for a plain knob.
@@ -251,29 +208,6 @@ pub(crate) struct Encoder {
     pub off: bool,
     pub locked: bool,
     pub busy: bool,
-    /// Every step of a turn, and `None` when it is over.
-    pub turned: Turned,
-    pub commit: Commit,
-}
-
-impl Encoder {
-    fn snap(&self) -> impl Fn(f32) -> f32 + Clone + 'static {
-        let (min, max, step) = (self.min, self.max, self.step);
-        move |value| ((value / step).round() * step).clamp(min, max)
-    }
-
-    /// Ends a turn: sends the value once if it is not the one that stands.
-    fn finish(&self) -> impl Fn(&mut Window, &mut App) + Clone + 'static {
-        let (turned, commit) = (self.turned.clone(), self.commit.clone());
-        let (settled, turning) = (self.settled, self.turning);
-        move |window, cx| {
-            let Some(value) = turning else { return };
-            turned(None, window, cx);
-            if value != settled {
-                commit(value, window, cx);
-            }
-        }
-    }
 }
 
 impl RenderOnce for Encoder {
@@ -281,21 +215,20 @@ impl RenderOnce for Encoder {
         let scope = &self.scope;
         let key = SharedString::new_static(self.key);
         let handle = focus_of(&key, window, cx);
-        let grip: Entity<Grip> =
-            window.use_keyed_state(SharedString::from(format!("{key}-grip")), cx, |_, _| {
-                Grip::default()
-            });
-        let live = !self.off && !self.locked;
-        let value = self.turning.unwrap_or(self.settled);
-        let share = (value - self.min) / (self.max - self.min);
-        let finish = self.finish();
-        let snap = self.snap();
+        let (dial, pedal) = (self.dial, scope.pedal.clone());
+        let turning = scope.held.turned(dial).is_some();
+        // A turn that has begun goes on whatever is in flight.
+        let live = !self.off && (!self.locked || turning);
+        let value = scope.dialled(dial);
+        let (min, max, step) = dial.scale();
+        let share = (value - min) / (max - min);
 
-        // A turn whose keyboard focus left without a key coming up ends here.
-        let idle = grip.read(cx).from.is_none() && grip.read(cx).rest.is_none();
-        if self.turning.is_some() && idle && !handle.is_focused(window) {
-            let finish = finish.clone();
-            window.on_next_frame(move |window, cx| finish(window, cx));
+        if turning && !handle.is_focused(window) {
+            let pedal = pedal.clone();
+            window.defer(cx, move |_, cx| {
+                // The view may be gone by then.
+                let _ = pedal.update(cx, |pedal, cx| pedal.unwatched(dial, cx));
+            });
         }
 
         let margin = if self.ring > 0 { 18. } else { 6. };
@@ -314,67 +247,35 @@ impl RenderOnce for Encoder {
         });
         let ring = focus_ring(scope, &handle, 0., scope.px(centre), window);
 
-        let turned = self.turned.clone();
+        let turns = |key: &str| Dial::KEYS.contains(&key);
         let by_key = {
-            let (turned, snap, step) = (turned.clone(), snap.clone(), self.step);
-            let (min, max) = (self.min, self.max);
+            let pedal = pedal.clone();
             move |event: &KeyDownEvent, window: &mut Window, cx: &mut App| {
-                let to = match event.keystroke.key.as_str() {
-                    "up" | "right" => value + step,
-                    "down" | "left" => value - step,
-                    "pageup" => value + 10. * step,
-                    "pagedown" => value - 10. * step,
-                    "home" => min,
-                    "end" => max,
-                    _ => return,
-                };
+                let key = event.keystroke.key.as_str();
+                if !turns(key) {
+                    return;
+                }
                 cx.stop_propagation();
                 window.prevent_default();
-                turned(Some(snap(to)), window, cx);
+                let _ = pedal.update(cx, |pedal, cx| pedal.press(dial, key, cx));
             }
         };
         let key_up = {
-            let finish = finish.clone();
-            move |event: &KeyUpEvent, window: &mut Window, cx: &mut App| {
-                if matches!(
-                    event.keystroke.key.as_str(),
-                    "up" | "down" | "left" | "right" | "pageup" | "pagedown" | "home" | "end"
-                ) {
-                    finish(window, cx);
+            let pedal = pedal.clone();
+            move |event: &KeyUpEvent, _: &mut Window, cx: &mut App| {
+                if turns(&event.keystroke.key) {
+                    let _ = pedal.update(cx, |pedal, cx| pedal.finish(dial, cx));
                 }
             }
         };
         let by_wheel = {
-            let (turned, snap, step) = (turned.clone(), snap.clone(), self.step);
-            let (settled, commit, grip) = (self.settled, self.commit.clone(), grip.clone());
-            move |event: &ScrollEvent, window: &mut Window, cx: &mut App| {
+            let pedal = pedal.clone();
+            move |event: &ScrollEvent, _: &mut Window, cx: &mut App| {
                 cx.stop_propagation();
-                let by = grip.update(cx, |grip, _| {
-                    let (by, over) = wheel(grip.run, event.delta);
-                    grip.run = over;
-                    by
-                });
-                if by == 0. {
-                    return;
-                }
-                let to = snap(value + by * step);
-                turned(Some(to), window, cx);
-                let (turned, commit, held) = (turned.clone(), commit.clone(), grip.downgrade());
-                let rest = window.spawn(cx, async move |cx| {
-                    cx.background_executor().timer(WHEEL_REST).await;
-                    // The window may be gone by then.
-                    let _ = cx.update(|window, cx| {
-                        let _ = held.update(cx, |grip, _| grip.rest.take().map(Task::detach));
-                        turned(None, window, cx);
-                        if to != settled {
-                            commit(to, window, cx);
-                        }
-                    });
-                });
-                grip.update(cx, |grip, _| grip.rest = Some(rest));
+                let _ = pedal.update(cx, |pedal, cx| pedal.roll(dial, event.delta, cx));
             }
         };
-        let hand = hand(grip.clone(), value, self.step, snap, turned, finish, live);
+        let hand = hand(pedal, dial, live);
 
         let group = SharedString::from(format!("{key}-knob"));
         let ends = self.ends.clone().into_iter().flatten().enumerate();
@@ -400,9 +301,9 @@ impl RenderOnce for Encoder {
             .role(Role::Slider)
             .aria_label(self.label.clone())
             .aria_numeric_value(value.into())
-            .aria_min_numeric_value(self.min.into())
-            .aria_max_numeric_value(self.max.into())
-            .aria_numeric_value_step(self.step.into())
+            .aria_min_numeric_value(min.into())
+            .aria_max_numeric_value(max.into())
+            .aria_numeric_value_step(step.into())
             .aria_value(self.said.clone())
             .when_some(self.about.clone(), |it, about| it.aria_description(about))
             .track_focus(&handle.clone().tab_stop(live))
@@ -431,21 +332,12 @@ impl RenderOnce for Encoder {
     }
 }
 
-/// Takes the knob by the pointer. Up or right turns it up, a step every four
-/// pixels; the hand may leave the knob while it holds it.
-fn hand(
-    grip: Entity<Grip>,
-    value: f32,
-    step: f32,
-    snap: impl Fn(f32) -> f32 + Clone + 'static,
-    turned: Turned,
-    finish: impl Fn(&mut Window, &mut App) + Clone + 'static,
-    live: bool,
-) -> impl IntoElement {
+/// Takes the knob by the pointer, which may leave the knob while it holds it.
+fn hand(pedal: WeakEntity<Pedal>, dial: Dial, live: bool) -> impl IntoElement {
     canvas(
         |bounds: Bounds<Pixels>, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |_, hitbox, window, _| {
-            let held = grip.clone();
+            let held = pedal.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if !phase.bubble()
                     || event.button != MouseButton::Left
@@ -453,37 +345,23 @@ fn hand(
                 {
                     return;
                 }
-                if live {
-                    held.update(cx, |grip, _| {
-                        grip.rest = None;
-                        grip.from = Some((event.position, value));
-                    });
-                } else {
+                let grab = |pedal: &mut Pedal, cx: &mut Context<Pedal>| {
+                    pedal.grab(dial, event.position, cx)
+                };
+                if !live || !held.update(cx, grab).unwrap_or(false) {
                     // A dead knob is still a part: it does not move the plate.
                     cx.stop_propagation();
                 }
             });
-            let held = grip.clone();
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                let Some((from, start)) = held.read(cx).from else {
-                    return;
-                };
-                if !phase.bubble() {
-                    return;
-                }
-                let moved = event.position - from;
-                let steps = f32::from(moved.x - moved.y) / 4.;
-                let to = snap(start + steps * step);
-                if to != value {
-                    turned(Some(to), window, cx);
+            let held = pedal.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase.bubble() {
+                    let _ = held.update(cx, |pedal, cx| pedal.pull(dial, event.position, cx));
                 }
             });
-            window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                if phase.bubble()
-                    && event.button == MouseButton::Left
-                    && grip.update(cx, |grip, _| grip.from.take().is_some())
-                {
-                    finish(window, cx);
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase.bubble() && event.button == MouseButton::Left {
+                    let _ = pedal.update(cx, |pedal, cx| pedal.release(dial, cx));
                 }
             });
         },
@@ -636,28 +514,5 @@ impl RenderOnce for Rotary {
             Some(about) => row.aria_description(about),
             None => row,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_notch_is_a_step_and_a_touchpads_pieces_add_up_to_one() {
-        let lines = |y: f32| ScrollDelta::Lines(point(0., y));
-        assert_eq!(wheel(0., lines(3.)), (1., 0.));
-        assert_eq!(wheel(0., lines(-3.)), (-1., 0.));
-        let (mut turned, mut over) = (0., 0.);
-        for _ in 0..40 {
-            let (by, left) = wheel(over, lines(0.075));
-            turned += by;
-            over = left;
-        }
-        assert_eq!(turned, 2.);
-        // The other way, what was over is forgotten.
-        assert_eq!(wheel(0.9, lines(-0.2)), (0., -0.2));
-        let pixels = |y: f32| ScrollDelta::Pixels(point(px(0.), px(y)));
-        assert_eq!(wheel(0., pixels(4.)), (0., 0.2));
     }
 }

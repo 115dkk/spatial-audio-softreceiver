@@ -3,21 +3,20 @@
 //! discard outputs (status, settings, setup), and each output kind's upmix
 //! switch (profile and upmix).
 
-use std::rc::Rc;
-
 use gpui_kit::prelude::*;
 use gpui_kit::{Div, SharedString, div};
 use screen_kit::FileKind;
 use screen_model::entrance::capture_of;
 use screen_model::format::{one_decimal, signed};
 use screen_model::profile::{
-    FileDialog, GAIN_MAX, GAIN_MIN, GAIN_STEP, KINDS, gain, kind_name, upmix_apply, use_blocked,
+    FileDialog, GAIN_MAX, GAIN_MIN, KINDS, kind_name, upmix_apply, use_blocked,
 };
 use ssr_types::app::{Intent, OutputChoice, Phase, ProfileKind, SetupStep, UpmixApply};
 
 use crate::frame::open;
 use crate::parts::{Cap as _, Encoder, FINE, KeyRow, LABEL, MKey, Slide, Stop, readout, say};
 use crate::scope::Scope;
+use crate::turn::Dial;
 
 /// Marks an intent a knob sends when it is let go as offered by the face.
 fn offers(scope: &Scope, intent: Intent) {
@@ -31,23 +30,17 @@ fn offers(scope: &Scope, intent: Intent) {
 pub(crate) fn level(scope: &Scope, width: f32, ends: bool) -> Div {
     let t = scope.t;
     let able = open(scope);
-    let settled = gain(&scope.frame);
-    let value = scope.held.gain.unwrap_or(settled);
+    let value = scope.dialled(Dial::Gain);
     if able {
-        offers(scope, Intent::SetGain(settled));
+        offers(scope, Dial::Gain.intent(value));
     }
     let said = format!("{} {}", one_decimal(value), t.profile.gain_unit);
-    let (pedal, screen) = (scope.pedal.clone(), scope.screen.clone());
     let knob = Encoder {
         scope: scope.clone(),
+        dial: Dial::Gain,
         key: "gain",
         label: t.profile.gain_label.into(),
         about: scope.manual.then(|| t.pedal.gain_body.into()),
-        min: GAIN_MIN,
-        max: GAIN_MAX,
-        step: GAIN_STEP,
-        settled,
-        turning: scope.held.gain,
         said: said.clone().into(),
         ring: 15,
         ends: ends.then(|| {
@@ -57,15 +50,6 @@ pub(crate) fn level(scope: &Scope, width: f32, ends: bool) -> Div {
         off: !able,
         locked: scope.busy(),
         busy: scope.is_sending(|it| matches!(it, Intent::SetGain(_))),
-        turned: Rc::new(move |to, _, cx| {
-            let _ = pedal.update(cx, |pedal, cx| {
-                pedal.held.gain = to;
-                cx.notify();
-            });
-        }),
-        commit: Rc::new(move |to, _, cx| {
-            screen.update(cx, |screen, cx| screen.send(Intent::SetGain(to), cx));
-        }),
     };
     div()
         .flex()

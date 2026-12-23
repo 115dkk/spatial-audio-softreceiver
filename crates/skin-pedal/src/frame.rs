@@ -26,10 +26,11 @@ use crate::{Pedal, bands};
 /// The box takes intents about the engine and the profile once the setup is
 /// done.
 pub(crate) fn open(scope: &Scope) -> bool {
-    matches!(
-        scope.snapshot.phase,
-        Phase::Ready | Phase::Running | Phase::Faulted
-    )
+    takes(&scope.snapshot.phase)
+}
+
+pub(crate) fn takes(phase: &Phase) -> bool {
+    matches!(phase, Phase::Ready | Phase::Running | Phase::Faulted)
 }
 
 /// The columns the jacks and the status face share: the inputs, the map and
