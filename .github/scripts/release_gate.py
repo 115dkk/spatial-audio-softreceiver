@@ -44,6 +44,7 @@ SHIP = (
     "Cargo.lock",
     "rust-toolchain.toml",
     "LICENSE",
+    "licenses/*",
     # The driver test kit (release.yml's driver-kit job): the driver, how it is
     # built and signed, and what the tester runs.
     "driver/*",

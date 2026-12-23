@@ -961,6 +961,10 @@ jobs:
           # The same app folder as release.yml stages, the ASIO DLL included.
           Copy-Item target/release/ssrasio.dll stage/
           Copy-Item crates/asio-sys/LICENSE stage/LICENSE-GPL-3.0.txt
+          # The app holds both typefaces (OFL-1.1) and GPUI (Apache-2.0), whose
+          # licences ask for their texts in every copy.
+          $null = New-Item -ItemType Directory -Force stage/licenses
+          Copy-Item licenses/*.txt, crates/screen-kit/fonts/*-LICENSE.txt stage/licenses/
           Copy-Item apps/spatial-softreceiver/icons/icon.ico stage/spatial-softreceiver.ico
           Copy-Item docs/profiles/*.toml stage/profiles/
 
