@@ -57,14 +57,21 @@ fn check_text(lines: &[String], skin: Skin, language: Language, errors: &mut Vec
     }
 }
 
+/// Every run puts all of them on the gallery's branch, so they are worth
+/// packing: half the size of a quick PNG with a channel for transparency.
 fn save(image: &RgbaImage, path: &Path) -> Result<()> {
+    let opaque: Vec<u8> = image
+        .pixels()
+        .flat_map(|it| [it[0], it[1], it[2]])
+        .collect();
     let mut file = BufWriter::new(File::create(path)?);
-    PngEncoder::new_with_quality(&mut file, CompressionType::Fast, FilterType::Sub).write_image(
-        image,
-        image.width(),
-        image.height(),
-        image::ExtendedColorType::Rgba8,
-    )?;
+    PngEncoder::new_with_quality(&mut file, CompressionType::Default, FilterType::Adaptive)
+        .write_image(
+            &opaque,
+            image.width(),
+            image.height(),
+            image::ExtendedColorType::Rgb8,
+        )?;
     file.flush()?;
     Ok(())
 }
