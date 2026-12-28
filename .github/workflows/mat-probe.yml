@@ -195,6 +195,14 @@ jobs:
         shell: pwsh
         run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'profile4') -Format mat21-profile4
 
+      # Windows asks Dolby Access for the licence when a format is set, and the
+      # answer comes after the first refusal. By now it is there.
+      - name: Home theater through the public API, now that the licence is known
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'api') -Format api
+
   build:
     name: driver build (Release, x64)
     runs-on: windows-2022
@@ -540,7 +548,7 @@ jobs:
             if ($zero[0].active -notin 'WindowsSonic', 'DolbyAtmosForHomeTheater') { throw "${when}: endpoint 0 has the active format $($zero[0].active)" }
             if (-not $zero[0].device_format.rate) { throw "${when}: endpoint 0 has no device format" }
           }
-          Add-Content $env:GITHUB_STEP_SUMMARY "A volunteer's recording: $(@($trace.events).Count) events, endpoint 0 ``$($zero[0] | ConvertTo-Json -Compress -Depth 4)``, registered encoders ``$(ConvertTo-Json -InputObject @($trace.spatial.after.encoders) -Compress -Depth 4)```n"
+          Add-Content $env:GITHUB_STEP_SUMMARY "A volunteer's recording: $(@($trace.events).Count) events, endpoint 0 ``$($zero[0] | ConvertTo-Json -Compress -Depth 4)```n"
 
       # mat-probe ended with 0xC0000374 (heap corruption) after 1.2 s and
       # printed nothing. Full page heap puts a guard page after every block,

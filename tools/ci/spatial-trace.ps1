@@ -1,9 +1,8 @@
 #Requires -RunAsAdministrator
 # Records, for a few seconds, what Windows' own audio engine logs about the
 # spatial sound renderer and the device graph, and, before and after that,
-# which spatial format is active on every output, the format its device is set
-# to and which encoders Windows has registered (spatial-format.ps1 -All). It
-# is for comparing an endpoint where "Dolby Atmos for home theater" plays with
+# which spatial format is active on every output and the format its device is
+# set to (spatial-format.ps1 -All). It is for comparing an endpoint where "Dolby Atmos for home theater" plays with
 # ours, where audiodg creates the MAT pin and gives up: on build 26300 the
 # renderer logs AsarInitialize with SpatialEncoderId all zeros and
 # LockForProcess fails with 0x887C0077 (docs/testing/test-signed-pc.md, 3).
@@ -45,6 +44,8 @@ $ServiceEvents = '^(SaDevice|DestroyedSaDevice|StreamGroupCreationResult|SharedS
 $EncoderEvents = 'Encoder|SpatialFormat|SpatialAudioFormat'
 
 function Protect-ServiceValue([string] $field, [string] $value) {
+    # tracerpt pads numbers with spaces.
+    $value = $value.Trim()
     $guid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
     if ($value -match '\A(?:true|false|0x[0-9a-f]+|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)\z' -or
         $value -match "\A(?:$guid|(?:\{0\.0\.0\.00000000\}\.)?\{$guid\})\z") { return $value }

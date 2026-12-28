@@ -6,7 +6,7 @@
 #
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0
 #   powershell.exe ... -Endpoint 0 -Set DolbyAtmosForHomeTheater
-#   powershell.exe ... -All   # read all active render endpoints and encoder registrations
+#   powershell.exe ... -All   # every active output, and the GUID of each format
 #
 # Prints one JSON object: whether the endpoint takes spatial sound, which
 # formats it supports, the active and default formats, and the status of the
@@ -67,7 +67,6 @@ function Get-SpatialApi {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     $configType = Resolve-WinRtType 'Windows.Media.Audio.SpatialAudioDeviceConfiguration'
     $subtypeType = Resolve-WinRtType 'Windows.Media.Audio.SpatialAudioFormatSubtype'
-    # Registration names are useful even on a PC with no active endpoint.
     $names = @{}
     $subtypes = @{}
     foreach ($format in $Formats) {
@@ -151,48 +150,8 @@ function Read-DeviceFormat([byte[]] $bytes) {
     }
 }
 
-function Protect-RegistryValue($value) {
-    if ($value -is [int] -or $value -is [long] -or $value -is [bool]) { return $value }
-    if ($value -is [byte[]]) { return "(binary, $($value.Length) bytes)" }
-    if ($value -is [string[]]) { return "(multi-string, $($value.Length) strings)" }
-    if ($null -eq $value) { return '(unknown, 0 bytes)' }
-    $text = [string]$value
-    if ($text -match '\A(?:true|false|[+-]?[0-9]+(?:\.[0-9]+)?)\z') { return $text }
-    $guid = [guid]::Empty
-    if ([guid]::TryParse($text, [ref]$guid)) { return $guid.ToString('B') }
-    "(text, $($text.Length) characters)"
-}
-
-function Get-Registrations([string] $path, $names, $report) {
-    foreach ($hive in 'HKLM', 'HKCU') {
-        $root = if ($hive -eq 'HKLM') { [Microsoft.Win32.Registry]::LocalMachine } else { [Microsoft.Win32.Registry]::CurrentUser }
-        $parent = $null
-        try {
-            $parent = $root.OpenSubKey($path)
-            if (-not $parent) { continue }
-            foreach ($id in $parent.GetSubKeyNames()) {
-                $key = $null
-                try {
-                    $key = $parent.OpenSubKey($id)
-                    if (-not $key) { continue }
-                    $values = [ordered]@{}
-                    foreach ($property in $key.GetValueNames()) {
-                        $value = $key.GetValue($property, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                        # ConvertFrom-Json in Windows PowerShell rejects empty property names.
-                        $label = if ($property) { $property } else { '(Default)' }
-                        $values[$label] = Protect-RegistryValue $value
-                    }
-                    [ordered]@{ hive = $hive; id = $id; name = $names[$id.Trim('{}')]; values = $values }
-                } catch { Add-ProbeError $report "$hive registration" $_.Exception }
-                finally { if ($key) { $key.Close() } }
-            }
-        } catch { Add-ProbeError $report "$hive registrations" $_.Exception }
-        finally { if ($parent) { $parent.Close() } }
-    }
-}
-
 function Get-SpatialSnapshot {
-    $report = [ordered]@{ os_build = $null; endpoints = @(); encoders = @(); spatial_formats = @(); error = $null }
+    $report = [ordered]@{ os_build = $null; subtypes = [ordered]@{}; endpoints = @(); error = $null }
     try {
         $version = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
         $report.os_build = "$($version.CurrentBuild).$($version.UBR)"
@@ -203,11 +162,14 @@ function Get-SpatialSnapshot {
         foreach ($item in @(Get-SpatialEndpoints)) { $ours[$item.id] = $item.endpoint }
     } catch { Add-ProbeError $report 'endpoint ownership' $_.Exception }
 
+    # The GUIDs are not in Microsoft's documentation, and Windows' own events
+    # name an encoder by nothing else.
     $api = $null
-    $names = @{}
     try {
         $api = Get-SpatialApi
-        $names = $api.Names
+        foreach ($format in $Formats) {
+            if ($api.Subtypes[$format] -is [string]) { $report.subtypes[$format] = $api.Subtypes[$format] }
+        }
     } catch { Add-ProbeError $report 'WinRT' $_.Exception }
     $render = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render'
     try {
@@ -229,8 +191,6 @@ function Get-SpatialSnapshot {
             $report.endpoints += $one
         }
     } catch { Add-ProbeError $report 'render endpoints' $_.Exception }
-    $report.encoders = @(Get-Registrations 'SOFTWARE\Microsoft\Multimedia\Audio\Spatial\Encoder' $names $report)
-    $report.spatial_formats = @(Get-Registrations 'SOFTWARE\Microsoft\Windows\CurrentVersion\Audio\Spatial' $names $report)
     $report
 }
 

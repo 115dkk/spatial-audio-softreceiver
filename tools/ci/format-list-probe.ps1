@@ -13,7 +13,9 @@
 param(
     [Parameter(Mandatory)] [string] $SsrLive,
     [Parameter(Mandatory)] [string] $OutDir,
-    [ValidateSet('mat21', 'mat21-profile4', 'mat20')] [string] $Format = 'mat21'
+    # `api` chooses home theater through the public API instead (as
+    # spatial-format.ps1 does), to see the two ways side by side.
+    [ValidateSet('mat21', 'mat21-profile4', 'mat20', 'api')] [string] $Format = 'mat21'
 )
 $ErrorActionPreference = 'Stop'
 $SsrLive = (Resolve-Path $SsrLive).Path
@@ -63,8 +65,12 @@ $ring = Start-Process $SsrLive -PassThru -NoNewWindow -RedirectStandardError (Jo
     -ArgumentList 'record', '--out', $dump, '--seconds', '24'
 $null = $ring.Handle
 Start-Sleep -Seconds 2
-$set = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set $Format
-Write-Host "device-format: $set"
+$set = if ($Format -eq 'api') {
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
+} else {
+    & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set $Format
+}
+Write-Host "set ${Format}: $set"
 Start-Sleep -Seconds 3
 # In a process of its own: a stream that never starts must not hold this one.
 $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
@@ -79,8 +85,9 @@ $result = Get-Content -Raw -LiteralPath $recording | ConvertFrom-Json
 if ($result.error) { throw "spatial-trace.ps1: $($result.error)" }
 foreach ($when in 'before', 'after') {
     $zero = @($result.spatial.$when.endpoints | Where-Object { $_.ours -eq 0 })[0]
-    Write-Host "${when}: active $($zero.active), default $($zero.default), device format $($zero.device_format | ConvertTo-Json -Compress), encoders $(@($result.spatial.$when.encoders).Count)"
+    Write-Host "${when}: active $($zero.active), default $($zero.default), device format $($zero.device_format | ConvertTo-Json -Compress)"
 }
+Write-Host "formats: $($result.spatial.after.subtypes | ConvertTo-Json -Compress)"
 Write-Host '::group::Events by provider and name'
 $result.events | Group-Object { "$($_.provider) / $($_.event)" } | Sort-Object Count -Descending |
     ForEach-Object { Write-Host ('{0,6}  {1}' -f $_.Count, $_.Name) }
@@ -91,11 +98,11 @@ foreach ($event in $result.events) {
     $text = "$($event.provider) / $($event.event) $($event.fields | ConvertTo-Json -Compress)"
     if ($text -notmatch 'Encoder|SpatialFormat|Asar|Format|0x8[0-9a-fA-F]{7}|Fail|-2\d{9}') { continue }
     $seen[$event.event] = 1 + [int]$seen[$event.event]
-    if ($seen[$event.event] -le 6) { Write-Host "$($event.time) $($event.process) $text" }
+    if ($seen[$event.event] -le 12) { Write-Host "$($event.time) $($event.process) $text" }
 }
 Write-Host '::endgroup::'
 if ($env:GITHUB_STEP_SUMMARY) {
     $zero = @($result.spatial.after.endpoints | Where-Object { $_.ours -eq 0 })[0]
-    $code = ($set | ConvertFrom-Json).set.hresult
-    Add-Content $env:GITHUB_STEP_SUMMARY "## Format list, $Format, build $($result.os_build)`n`nSetDeviceFormat $code; active format after it: $($zero.active)`n"
+    $answer = ($set | ConvertFrom-Json).set
+    Add-Content $env:GITHUB_STEP_SUMMARY "## Format list, $Format, build $($result.os_build)`n`nAnswer: $($answer.hresult)$($answer.status); active format after it: $($zero.active)`n"
 }
