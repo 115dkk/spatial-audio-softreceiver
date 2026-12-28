@@ -32,7 +32,7 @@ pub use ports::{
     Platform, PolicyState, Role, SecureBoot, SetupOutcome, SetupTask, TrimUnsupported,
 };
 pub use position::{
-    Speaker, direction_to_room, room_to_direction, windows_direction_to_room,
+    Speaker, direction_to_room, room_to_direction, windows_position_to_room,
     windows_room_to_direction,
 };
 

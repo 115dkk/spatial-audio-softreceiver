@@ -359,7 +359,7 @@ tests = [
   "ssr-replay::mat_pcm_inspect_and_render_match_with_early_decode_on_and_off",
   "ssr-replay::mat_pcm_analysis_checks_both_sections_and_solo_signs",
 ]
-note = "ADR 0049: uncompressed 48 kHz PCM and Evolution/OAMD in variable-length MAT. Seen on Windows 11 build 26200 ARM64 only: mat-probe.yml decodes a fresh recording there and compares it with what was played (all solo samples equal in sign, directions within 2 degrees). Playback through the engine is tested on synthetic frames."
+note = "ADR 0049: uncompressed 48 kHz PCM and Evolution/OAMD in variable-length MAT. Seen on Windows 11 build 26200 ARM64 only: mat-probe.yml decodes a fresh recording there and compares it with what was played (all solo samples equal in sign, directions within 4 degrees). Playback through the engine is tested on synthetic frames."
 
 [[feature]]
 id = "decode.mat_reference_point"

@@ -5,8 +5,7 @@ mod fixture;
 use decode::{DecodeConfig, DecodeError, MatPart, mat::*};
 use fixture::*;
 use ssr_types::{
-    ObjectRole, Position, SceneSource, Speaker, windows_direction_to_room,
-    windows_room_to_direction,
+    ObjectRole, Position, SceneSource, Speaker, windows_position_to_room, windows_room_to_direction,
 };
 
 #[test]
@@ -245,18 +244,35 @@ fn mat_pcm_ramps_and_epoch_changes() {
         assert_eq!(back.layout().room[0], Some([1., 0., 0.]));
     }
     for az in (-180..180).step_by(5) {
-        for el in [-45., 0., 45.] {
-            let p = Position::from_angles(az as f32, el);
-            let r = windows_direction_to_room(p);
-            let d = windows_room_to_direction(r.x, r.y, r.z)
-                .direction()
-                .unwrap();
-            for (a, b) in d.into_iter().zip(p.direction().unwrap()) {
-                assert!((a - b).abs() < 1e-5)
+        for el in [-75., -45., 0., 45., 75., 90.] {
+            for metres in [0.25, 1., 4.] {
+                let p = Position::from_angles(az as f32, el);
+                let at = Position::new(p.x * metres, p.y * metres, p.z * metres);
+                let r = windows_position_to_room(at);
+                let d = windows_room_to_direction(r.x, r.y, r.z)
+                    .direction()
+                    .unwrap();
+                for (a, b) in d.into_iter().zip(p.direction().unwrap()) {
+                    assert!((a - b).abs() < 1e-5)
+                }
             }
         }
     }
     assert_eq!(windows_room_to_direction(0.5, 0.5, 0.).direction(), None);
+    // Pairs of what the probe asked for and what the recordings held: beside
+    // the listener, far away, and far overhead. OAMD's steps are 1/31 and 1/15.
+    for (at, room) in [
+        ([-0.8604, 0.5002, 0.0977], [0.0000, 0.5581, 0.2800]),
+        ([3.0504, 0.8939, -2.4282], [1.0000, 0.1000, 0.1467]),
+        ([-0.2372, 3.9835, 0.2747], [0.4387, 0.5677, 1.0000]),
+        ([0.2367, 0.9462, -0.2208], [0.7419, 0.2806, 0.9467]),
+    ] {
+        let [x, y, z]: [f32; 3] = at;
+        let r = windows_position_to_room(Position::new(x, -z, y));
+        for (a, b) in [r.x, r.y, r.z].into_iter().zip(room) {
+            assert!((a - b).abs() < 0.02, "{at:?}: {r:?}");
+        }
+    }
 }
 
 #[test]

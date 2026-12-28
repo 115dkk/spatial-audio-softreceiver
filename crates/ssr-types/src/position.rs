@@ -14,15 +14,12 @@ pub fn windows_room_to_direction(x: f32, y: f32, z: f32) -> Position {
     Position::new(2. * x - 1., 1. - 2. * y, 2. * z)
 }
 
-/// Forward mapping of a direction one metre away, observed through 90° of
-/// elevation (ADR 0049), for tests. Points outside the room move in along
-/// their direction until they meet a wall; those within half a metre of the
-/// listener's axis stay where they are. Zero is the listener.
-pub fn windows_direction_to_room(p: Position) -> Position {
-    let Some([x, y, z]) = p.direction() else {
-        return Position::new(0.5, 0.5, 0.);
-    };
-    let m = x.abs().max(y.abs()).max(0.5);
+/// The encoder's own mapping (ADR 0049), for tests: a position in metres to a
+/// room one metre wide and high around the listener. What is outside moves in
+/// along its direction until it meets a wall, the ceiling or the floor.
+pub fn windows_position_to_room(p: Position) -> Position {
+    let Position { x, y, z } = p;
+    let m = x.abs().max(y.abs()).max(z.abs() / 2.).max(0.5);
     Position::new((1. + x / m) / 2., (1. - y / m) / 2., z / (2. * m))
 }
 

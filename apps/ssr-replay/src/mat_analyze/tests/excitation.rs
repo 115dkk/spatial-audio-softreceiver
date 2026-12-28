@@ -375,8 +375,7 @@ fn mat_pcm_four_thousand_frame_budget() {
                 .rev()
                 .map(|state| {
                     let [x, y, z] = state.position;
-                    let r =
-                        ssr_types::windows_direction_to_room(ssr_types::Position::new(x, -z, y));
+                    let r = ssr_types::windows_position_to_room(ssr_types::Position::new(x, -z, y));
                     probe::ObjectState {
                         position: [2. * r.x - 1., r.z.clamp(-1., 1.), 2. * r.y - 1.],
                         volume: 1.,
