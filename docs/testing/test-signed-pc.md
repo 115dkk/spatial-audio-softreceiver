@@ -401,14 +401,31 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 - 원인이 아닌 것으로 확인한 것: 독점 모드 정책, 채널 마스크, Profile 4를 알리는지, 잭과 싱크 정보, 라이선스(Dolby Access는 우리 엔드포인트를 쓸 수 있다고 답하고, "Dolby Atmos for Headphones"는 우리 엔드포인트에서 켜져 PCM이 옵니다).
 - 형식이 켜지는 장치에만 있던 엔드포인트 속성들(`{bb8bdb4a-…}`, `{ac7b1dbb-…}`, `{8a845654-…},2`)은 공간 음향 형식을 한 번 켜면 Windows가 저장하는 값이라 원인이 아닙니다. 평범한 USB DAC에도 있습니다.
 
-그래서 지금 필요한 것은 홈 시어터가 실제로 재생되는 장치의 기록입니다. 그런 장치가 있는 PC라면 관리자 PowerShell에서 아래를 실행하고, 실행하자마자 그 장치로 아무 소리나 재생해 주십시오. 우리 엔드포인트로도 한 번 더 받아 두 파일을 함께 보내 주십시오.
+형식 목록에서 고른 홈 시어터가 Windows의 **활성 공간 형식**이 되는지는 아직 모릅니다(이슈 #150). 장치 형식만 MAT로 바뀌고 활성 공간 형식은 비어 있다면, 렌더러에 인코더가 없는 것이 설명됩니다. 홈 시어터가 재생되는 빌드 26300.10253 PC의 AMD 모니터 출력에서는 활성 공간 형식이 홈 시어터라고 합니다(이슈 #150의 제보).
+
+그래서 지금 필요한 기록은 두 가지입니다. 홈 시어터가 실제로 재생되는 장치의 기록과, 형식 목록에서 홈 시어터를 고른 우리 엔드포인트 0의 기록입니다. 관리자 PowerShell에서 아래를 하나씩 실행하고, 실행하자마자 그 장치로 아무 소리나 재생해 주십시오. 한쪽만 있어도 도움이 됩니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\spatial-trace.ps1 -Seconds 15 -Out working-device.json
 powershell -ExecutionPolicy Bypass -File .\spatial-trace.ps1 -Seconds 15 -Out spatial-softreceiver.json
 ```
 
-`spatial-trace.ps1`은 Windows 오디오 엔진의 공간 음향 렌더러와 장치 그래프 기록만 받고 설정은 바꾸지 않습니다. 파일에는 엔드포인트 식별자, 스트림 형식, 오류 코드가 들어가고 재생한 소리나 앱 이름은 들어가지 않습니다.
+`spatial-trace.ps1`은 Windows 오디오 엔진의 공간 음향 렌더러와 장치 그래프 기록, 오디오 서비스가 공간 형식과 인코더를 고르는 기록을 받습니다. 녹화 앞뒤에는 켜져 있는 출력마다 활성 공간 형식과 장치 형식을, 그리고 Windows에 등록된 인코더를 함께 적습니다. 설정은 바꾸지 않습니다. 파일에는 엔드포인트 식별자, 스트림 형식, 형식과 인코더의 GUID, 오류 코드가 들어가고, 재생한 소리와 앱 이름과 장치 이름은 들어가지 않습니다.
+
+활성 공간 형식만 바로 보려면 아래를 실행하십시오. 관리자 권한은 필요 없습니다. `ours`가 0인 항목이 엔드포인트 0입니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\spatial-format.ps1 -All
+```
+
+기록은 다음 순서로 읽습니다.
+
+1. `spatial.after.endpoints`에서 그 장치의 `active`가 `DolbyAtmosForHomeTheater`인지 봅니다. `none`이면 Windows가 장치 형식만 바꾼 것입니다.
+2. `device_format`의 `subformat`이 `{0000030c-…}` 또는 `{0000070c-…}`(MAT 2.1)인지 봅니다.
+3. `spatial.after.encoders`에 홈 시어터의 GUID(`{B53D940C-B846-4831-9F76-D102B9B725A0}`)가 있는지 봅니다. Windows는 이 형식을 고를 때 이 등록을 찾습니다.
+4. `events`에서 `EncoderNotUsable`의 `Reason`과 `GetSpatialFormatForAudioFormat`으로 시작하는 이벤트를 봅니다. Windows가 장치 형식에서 인코더를 고르는 과정입니다.
+
+SpatialAudioLab의 소스를 본 분도 위 두 스크립트의 출력 파일은 그대로 보내 주셔도 됩니다. 직접 비교하거나 정리한 결과와 코드는 받지 않습니다(ADR 0005의 2026-12-28 덧붙임).
 
 `Spatial SoftReceiver`(엔드포인트 0)와 `Spatial SoftReceiver Music`(엔드포인트 1)에 대해 각각:
 

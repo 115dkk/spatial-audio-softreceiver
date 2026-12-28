@@ -34,6 +34,8 @@ on:
       - tools/ci/format-cache.ps1
       - tools/ci/spatial-trace.ps1
       - tools/ci/trace_events.py
+      - tools/ci/device-format.ps1
+      - tools/ci/format-list-probe.ps1
       # What the driver accepts decides what Windows caches for the endpoint.
       - driver/core/ssr_core.h
       - driver/core/ssr_format.cpp
@@ -88,6 +90,110 @@ jobs:
           $found = @($kept | Where-Object { $_ -match 'EncoderNotUsable' })
           $said = if ($found) { $found[0].Trim() } else { 'not declared' }
           Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`nEncoderNotUsable: ``$said```n"
+
+  # Build 26300 offers home theater in the output's Format list, and choosing
+  # it there leaves our endpoint with the MAT device format and a renderer
+  # without an encoder (test-signed-pc.md, 3). No runner has that build, but
+  # the device format can be set on any: windows-11-arm is the hosted client
+  # Windows (26200), windows-2025 the control.
+  kit:
+    name: driver test kit (${{ matrix.arch }})
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        arch: [x64, ARM64]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build with the NuGet WDK (tools/build-driver.ps1)
+        shell: pwsh
+        run: ./tools/build-driver.ps1 -Configuration Release -Platform ${{ matrix.arch }}
+
+      - name: Test-sign and pack it (tools/ci/driver-test-kit.ps1)
+        shell: pwsh
+        run: ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/${{ matrix.arch }} -Version "probe-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mat-probe-kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  format-list:
+    name: Home theater as the format list sets it (${{ matrix.os }})
+    needs: kit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: ARM64 }
+          - { os: windows-2025, arch: x64 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/rust-toolchain
+
+      - name: Build ssr-live
+        shell: bash
+        run: cargo build --locked --release -p ssr-live
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: mat-probe-kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit
+
+      - uses: ./.github/actions/audio-services
+
+      - name: Install the test-signed driver (the kit's install.ps1)
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1
+          $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
+          Expand-Archive -Path $zip.FullName -DestinationPath $expanded -Force
+          $kit = (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName
+          & (Join-Path $kit 'install.ps1') -AllowWithoutTestSigning
+          if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
+
+      # Whether Dolby Access registers an encoder is part of the question, so
+      # the format is set before it is there and once more after.
+      - name: The MAT device format before Dolby Access (tools/ci/format-list-probe.ps1)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'before')
+
+      # The user accepted the Store and package agreements for this workflow
+      # (2026-10-30). The client image has the Store but not winget, which
+      # Microsoft's own module registers.
+      - name: Install Dolby Access (winget, msstore source)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest -Force
+            $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          }
+          winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
+          Get-AppxPackage -AllUsers *Dolby* | Format-Table Name, Version, Status -AutoSize | Out-String | Write-Host
+
+      - name: The MAT device format with Dolby Access (tools/ci/format-list-probe.ps1)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'after')
+
+      - name: MAT 2.1 Profile 4, which build 26300 prefers
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'profile4') -Format mat21-profile4
 
   build:
     name: driver build (Release, x64)
@@ -417,7 +523,14 @@ jobs:
           $trace.events | Where-Object { $_.event -match 'encoder|AsarInitialize' } | Select-Object -First 20 |
             ForEach-Object { Write-Host "$($_.time) $($_.provider) / $($_.event) $($_.fields | ConvertTo-Json -Compress)" }
           if ($trace.error) { throw "spatial-trace.ps1: $($trace.error)" }
-          if (-not @($trace.events).Count) { throw 'the recording holds no event' }
+          # A provider enabled by a GUID Windows does not use records nothing
+          # and says nothing: the renderer was missing up to v0.32.0.
+          $files = @(Get-ChildItem "$env:SystemRoot\System32\*" -Include *.dll, *.exe | Where-Object Name -Match 'audio|spatial' | ForEach-Object FullName)
+          $declared = @((python tools/ci/trace_events.py --json --match '^$' @files 2>$null | ConvertFrom-Json).providers.guid)
+          foreach ($group in $trace.providers | Group-Object name) {
+            if (-not @($group.Group | Where-Object { $_.guid.Trim('{}') -in $declared })) { throw "no audio binary declares $($group.Name) by $($group.Group.guid -join ' or ')" }
+          }
+          if (-not @($trace.events | Where-Object { $_.provider -eq 'Spatial.Renderer' })) { throw 'a spatial stream played and the renderer recorded nothing' }
           foreach ($when in 'before', 'after') {
             $state = $trace.spatial.$when
             if ($state.error) { throw "${when}: $($state.error)" }

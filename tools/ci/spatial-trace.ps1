@@ -11,12 +11,12 @@
 #   .\spatial-trace.ps1 -Seconds 15 -Out working-device.json
 #   (start it, then play any sound on the endpoint to observe)
 #
-# Only the providers named below are enabled, by the GUID TraceLogging derives
-# from each name, so nothing else on the PC is recorded. The events carry
-# endpoint ids, stream formats, APO class ids and HRESULTs. Audio.Service
-# events can also name the playing app, so only two kinds are kept: its stream
-# and device creation events, and those about encoders and spatial formats with
-# all free text taken out. Read-only: it changes no audio setting.
+# Only the providers named below are enabled, so nothing else on the PC is
+# recorded. The events carry endpoint ids, stream formats, APO class ids and
+# HRESULTs. Audio.Service events can also name the playing app, so only two
+# kinds are kept: its stream and device creation events, and those about
+# encoders and spatial formats with all free text taken out, as it is from
+# Audio.License. Read-only: it changes no audio setting.
 param(
     [ValidateRange(3, 120)] [int] $Seconds = 15,
     [string] $Out = (Join-Path (Get-Location) 'spatial-trace.json')
@@ -25,11 +25,24 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Xml.Linq
 
-$Providers = 'Microsoft.Windows.Audio.Spatial.Renderer', 'Microsoft.Windows.Audio.Spatial.ResourceManager',
-    'Microsoft.Windows.Audio.Spatial.Metadata', 'Microsoft.Windows.Audio.DeviceGraph',
-    'Microsoft.Windows.Audio.KernelStreamingEndpoint', 'Microsoft.Windows.Audio.Service'
+# TraceLogging derives a provider's GUID from its name unless the program gives
+# one, as it does for these three (trace_events.py reads them from Windows'
+# binaries, builds 20348 to 26200). Up to v0.32.0 only the derived GUIDs were
+# enabled, and the renderer recorded nothing. Both are now, whatever the build.
+$Providers = [ordered]@{
+    'Microsoft.Windows.Audio.Spatial.Renderer' = '{3B11F303-2E4F-4856-9A63-1DE8C1BAEBFB}'
+    'Microsoft.Windows.Audio.Spatial.ResourceManager' = $null
+    'Microsoft.Windows.Audio.Spatial.Metadata' = '{C9F9ECD3-6D24-46D8-B23F-37B53FA6447B}'
+    'Microsoft.Windows.Audio.DeviceGraph' = $null
+    'Microsoft.Windows.Audio.KernelStreamingEndpoint' = $null
+    'Microsoft.Windows.Audio.Service' = $null
+    'Microsoft.Windows.Audio.License' = '{030FA765-F1AE-448E-955B-44D76073E1DC}'
+}
 # Of the audio service's events, the ones about creating a stream and its device.
 $ServiceEvents = '^(SaDevice|DestroyedSaDevice|StreamGroupCreationResult|SharedStreamGroupCreationResult|CAudioResourceManager::CreateStream:|DeriveStreamGroupParametersForStream|FallbackError)'
+
+# And the ones about choosing an encoder and a format for spatial sound.
+$EncoderEvents = 'Encoder|SpatialFormat|SpatialAudioFormat'
 
 function Protect-ServiceValue([string] $field, [string] $value) {
     $guid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
@@ -83,13 +96,14 @@ try {
     $result.os_build = "$($version.CurrentBuild).$($version.UBR)"
     & logman.exe stop $session -ets 2>&1 | Out-Null
     $first = $true
-    foreach ($name in $Providers) {
-        $guid = Get-ProviderGuid $name
-        $names[$guid] = $name
-        $result.providers += [ordered]@{ name = $name; guid = $guid }
-        if ($first) { & logman.exe start $session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 16 128 | Out-Null; $first = $false }
-        else { & logman.exe update $session -p $guid 0xffffffffffffffff 0xff -ets | Out-Null }
-        if ($LASTEXITCODE -ne 0) { throw "logman could not enable $name ($LASTEXITCODE)" }
+    foreach ($name in $Providers.Keys) {
+        foreach ($guid in @($Providers[$name], (Get-ProviderGuid $name)) | Where-Object { $_ }) {
+            $names[$guid] = $name
+            $result.providers += [ordered]@{ name = $name; guid = $guid }
+            if ($first) { & logman.exe start $session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 16 128 | Out-Null; $first = $false }
+            else { & logman.exe update $session -p $guid 0xffffffffffffffff 0xff -ets | Out-Null }
+            if ($LASTEXITCODE -ne 0) { throw "logman could not enable $name ($LASTEXITCODE)" }
+        }
     }
     [Console]::Error.WriteLine("spatial-trace: recording for $Seconds s; play a sound on the endpoint now")
     Start-Sleep -Seconds $Seconds
@@ -122,8 +136,10 @@ try {
                 }
             }
             if (-not $eventName) { $eventName = "id $($system.Element($ns + 'EventID').Value)" }
-            $extra = $names[$guid] -eq 'Microsoft.Windows.Audio.Service' -and $eventName -notmatch $ServiceEvents
-            if ($extra -and $eventName -notmatch 'Encoder|SpatialFormat|SpatialAudioFormat') { continue }
+            $service = $names[$guid] -eq 'Microsoft.Windows.Audio.Service'
+            if ($service -and $eventName -notmatch $ServiceEvents -and $eventName -notmatch $EncoderEvents) { continue }
+            # Free text goes from the events that may name an app or a device.
+            $extra = $names[$guid] -eq 'Microsoft.Windows.Audio.License' -or ($service -and $eventName -notmatch $ServiceEvents)
             $fields = [ordered]@{}
             foreach ($section in 'EventData', 'UserData') {
                 $data = $event.Element($ns + $section)
