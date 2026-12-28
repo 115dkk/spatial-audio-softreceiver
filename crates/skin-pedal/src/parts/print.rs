@@ -5,9 +5,9 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Bounds, Div, ElementId, FontWeight, Role, SharedString, Stateful, canvas, div,
-    fill, linear_color_stop, linear_gradient, point, px, relative, size,
+    fill, linear_color_stop, linear_gradient, point, relative, size,
 };
-use screen_kit::{Announce, print};
+use screen_kit::{Announce, print, px};
 
 use crate::materials::{drop_shadow, inset_shadow};
 use crate::scope::Scope;
@@ -130,7 +130,7 @@ pub(crate) fn tag(scope: &Scope, words: impl Into<SharedString>) -> Div {
         .flex_none()
         .px(scope.px(4.))
         .py(px(1.))
-        .border_1()
+        .border(px(1.))
         .border_color(scope.palette.rule)
         .rounded(scope.px(3.))
         .child(say(scope, Type::new(10.5, 700), words))
@@ -215,7 +215,7 @@ fn framed(scope: &Scope, title: SharedString, line: Tint) -> Stateful<Div> {
             div()
                 .absolute()
                 .inset_0()
-                .border_1()
+                .border(px(1.))
                 .border_color(line)
                 .rounded(scope.px(12.)),
         )
@@ -275,12 +275,12 @@ fn spec_frame(scope: &Scope, rows: Vec<Div>) -> Div {
     div()
         .flex()
         .flex_col()
-        .border_t_1()
-        .border_b_1()
+        .border_t(px(1.))
+        .border_b(px(1.))
         .border_color(palette.rule)
         .children(rows.into_iter().enumerate().map(|(index, row)| {
             row.when(index > 0, |row| {
-                row.border_t_1().border_color(palette.rule_2)
+                row.border_t(px(1.)).border_color(palette.rule_2)
             })
         }))
 }

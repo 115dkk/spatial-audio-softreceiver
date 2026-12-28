@@ -6,8 +6,8 @@ use std::rc::Rc;
 use gpui_kit::base::Button;
 use gpui_kit::base::actions::Confirm;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, FontWeight, Window, div, px};
-use screen_kit::print;
+use gpui_kit::{App, FontWeight, Window, div};
+use screen_kit::{print, px};
 
 use crate::theme::Brand;
 
@@ -51,7 +51,7 @@ pub(crate) fn button(
             .min_h(px(44.))
             .px(px(12.))
             .py(px(6.))
-            .border_1()
+            .border(px(1.))
             .border_color(p.control)
             .bg(p.surface)
             .text_color(p.text)

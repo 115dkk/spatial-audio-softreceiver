@@ -8,9 +8,9 @@ use gpui_kit::base::{Button, Switch, SwitchThumb, SwitchTrack};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, ClickEvent, Div, FocusHandle, FontWeight, Hsla, IntoElement, RenderOnce,
-    SharedString, Window, div, px,
+    SharedString, Window, div,
 };
-use screen_kit::{Announce, print};
+use screen_kit::{Announce, print, px};
 use screen_model::{Tone, Word};
 
 use crate::glyph::{Glyph, glyph, spinner};
@@ -272,7 +272,7 @@ impl RenderOnce for Press {
             .px(px(padding))
             .gap(px(6.))
             .rounded(px(CONTROL))
-            .border_1()
+            .border(px(1.))
             .text_size(px(text.0))
             .line_height(px(text.1))
             .font_weight(if self.size == Size::Large {
@@ -341,7 +341,7 @@ impl RenderOnce for Press {
 /// the same distance, on corners that follow the control's. The control's last
 /// child: `border` is its own, `ground` what it stands on.
 pub fn halo(c: &Theme, ground: Hsla, border: f32) -> Div {
-    let round = || div().rounded_full().border_2();
+    let round = || div().rounded_full().border(px(2.));
     round()
         .absolute()
         .inset(px(-4. - border))
@@ -394,7 +394,7 @@ impl Ui {
             .h(px(22.))
             .px(px(8.))
             .rounded_full()
-            .border_1()
+            .border(px(1.))
             .border_color(self.c.line_strong)
             .text_color(self.c.ink)
             .font_weight(FontWeight::MEDIUM)
@@ -611,7 +611,7 @@ impl RenderOnce for Toggle {
                     .w(px(40.))
                     .h(px(20.))
                     .rounded_full()
-                    .border_1()
+                    .border(px(1.))
                     .border_color(if on { c.mark } else { c.edge })
                     .bg(if on { c.mark } else { c.surface })
                     .when(faint, |it| it.opacity(0.5))

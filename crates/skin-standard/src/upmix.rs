@@ -4,8 +4,8 @@
 
 use gpui_kit::base::{Radio, RadioGroup};
 use gpui_kit::prelude::*;
-use gpui_kit::{Axis, Div, FontWeight, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{Axis, Div, FontWeight, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::Tone;
 use screen_model::status::endpoint_name;
 use screen_model::upmix::{
@@ -209,7 +209,7 @@ impl Ui {
             .p(px(12.))
             .min_w_0()
             .rounded(px(CONTROL))
-            .border_1()
+            .border(px(1.))
             .border_color(if checked { c.mark } else { c.line })
             .when(unbuilt, |it| it.border_dashed().border_color(c.line_strong))
             .when(!off && !checked, |it| {

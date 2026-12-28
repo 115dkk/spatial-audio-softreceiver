@@ -1,8 +1,8 @@
 //! Where the playground's parts go on the console.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Pixels, Window, div, px};
-use screen_kit::{Frame, Scheme};
+use gpui_kit::{AnyElement, App, Entity, Pixels, Window, div};
+use screen_kit::{Frame, Scheme, px, viewport};
 use skin_console::{Palette, Trim};
 use ssr_types::app::{Language, Phase};
 
@@ -40,7 +40,7 @@ impl Trim for Playground {
         if over(frame) {
             return None;
         }
-        let short = f32::from(window.viewport_size().height) < SHORT;
+        let short = viewport(window).height < SHORT;
         let b = Brand::of(frame.scheme);
         Some(card::workspace(&b, own(frame), &self.hype, short))
     }
@@ -57,7 +57,7 @@ impl Trim for Playground {
         }
         let fit = if !short {
             Fit::Whole
-        } else if f32::from(window.viewport_size().height) >= LOW {
+        } else if viewport(window).height >= LOW {
             Fit::Compact
         } else {
             Fit::Low
@@ -72,7 +72,7 @@ impl Trim for Playground {
         }
         let b = Brand::of(frame.scheme);
         let own = own(frame);
-        let roomy = f32::from(window.viewport_size().width) >= ROOMY;
+        let roomy = viewport(window).width >= ROOMY;
         Some(
             div()
                 .flex()
@@ -90,7 +90,7 @@ impl Trim for Playground {
             return None;
         }
         let shown = self.hype.read(cx).tip;
-        let narrow = f32::from(window.viewport_size().width) < NARROW;
+        let narrow = viewport(window).width < NARROW;
         let b = Brand::of(frame.scheme);
         Some(tip::strip(&b, own(frame), &self.hype, shown, narrow))
     }
@@ -135,9 +135,9 @@ impl Trim for Playground {
         let b = Brand::of(frame.scheme);
         let own = own(frame);
         let dialog = modal::dialog(&b, own, frame, &self.hype, window, cx);
-        let view = window.viewport_size();
+        let view = viewport(window);
         // In a low window the two would meet.
-        let on_top = dialog.is_none() || f32::from(view.height) >= modal::LOW;
+        let on_top = dialog.is_none() || view.height >= modal::LOW;
         let shown = &self.hype.read(cx).toasts;
         let toasts = toast::toasts(&b, own, &self.hype, shown, view.width, on_top);
         Some(

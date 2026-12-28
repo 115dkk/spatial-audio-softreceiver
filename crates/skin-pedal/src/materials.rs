@@ -14,9 +14,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Bounds, BoxShadow, Corners, DevicePixels, Div, Element, ElementId, Global,
     GlobalElementId, InspectorElementId, LayoutId, Pixels, RenderImage, SharedString, Style,
-    SvgSize, Window, div, linear_color_stop, linear_gradient, point, px, quad, relative, size,
+    SvgSize, Window, div, linear_color_stop, linear_gradient, point, quad, relative, size,
 };
-use screen_kit::art;
+use screen_kit::{art, px};
 
 use crate::scope::Scope;
 use crate::theme::{BLACK, Palette, Tint, WHITE};

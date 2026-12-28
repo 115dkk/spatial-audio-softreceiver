@@ -8,9 +8,9 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, HitboxBehavior, KeyDownEvent, MouseMoveEvent, Pixels, Role,
-    ScrollHandle, SharedString, Window, canvas, div, fill as quad_fill, point, px, size,
+    ScrollHandle, SharedString, Window, canvas, div, fill as quad_fill, point, size,
 };
-use screen_kit::{Announce, print};
+use screen_kit::{Announce, print, px};
 use screen_model::Text;
 use screen_model::entrance::app_mode;
 use screen_model::health::{History, HistoryRow, HistorySelection, SLOTS, history, readout};
@@ -70,7 +70,7 @@ pub(crate) fn panel(d: &Draw, item: usize, window: &Window, cx: &App) -> AnyElem
         .gap(px(10.))
         .px(px(14.))
         .py(px(9.))
-        .rounded(SOFT)
+        .rounded(px(SOFT))
         .bg(tint.fill)
         .child(tone_glyph(past.summary.tone, tint.ink, px(16.)))
         .child(
@@ -198,7 +198,7 @@ fn part_row(d: &Draw, at: usize, row: &HistoryRow, wide: bool) -> AnyElement {
         .track_focus(&d.state.history_focus[at])
         .role(Role::Group)
         .aria_label(row.label.clone())
-        .rounded(SOFT)
+        .rounded(px(SOFT))
         .px(px(10.))
         .py(px(6.))
         .when(picked.is_some(), |this| this.bg(p.raised))

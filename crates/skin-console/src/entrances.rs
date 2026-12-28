@@ -3,8 +3,8 @@
 
 use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::entrance::{
     CAPTURE_LANES, PASS_LANE, app_mode, capture_state_word, capture_tone, choose_app, lane_name,
     lane_view, picker_key, picker_options, pickers_locked,

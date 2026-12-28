@@ -114,3 +114,22 @@ fn every_state_fits_a_large_window() {
 fn every_state_fits_where_the_layout_changes() {
     walk((1180., 740.), false, false);
 }
+
+/// It stands in the middle of the box, or between its neighbours where the
+/// middle is not clear of them.
+#[test]
+fn the_nameplate_covers_neither_the_keys_nor_the_lamps() {
+    for language in [Language::Ko, Language::En] {
+        // Round the widths where the layout changes, and between them.
+        for width in [720., 759., 760., 853., 919., 920., 1179., 1180.] {
+            let scene = Scene::new(fixture("running", language)).size(width, 600.);
+            let mut stage = Stage::open(scene, skin_pedal::view);
+            let mut at = |handle: &str| stage.find(handle).expect("it is on every face").bounds();
+            let (key, plate, lamp) = (at("manual"), at("nameplate"), at("lamp-upmix"));
+            assert!(
+                key.right() < plate.left() && plate.right() < lamp.left(),
+                "{language:?} {width}: {key:?} {plate:?} {lamp:?}"
+            );
+        }
+    }
+}

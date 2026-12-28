@@ -6,9 +6,9 @@ use gpui_kit::base::slider::{SliderEvent, SliderState};
 use gpui_kit::base::{Slider, SliderIndicator, SliderTrack};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Entity, FocusHandle, SharedString, Subscription, Window, div, px, relative,
+    AnyElement, Context, Entity, FocusHandle, SharedString, Subscription, Window, div, relative,
 };
-use screen_kit::{Screen, print};
+use screen_kit::{Screen, print, px};
 use ssr_types::app::Intent;
 
 use crate::console::OWN_KEYS;
@@ -158,7 +158,7 @@ impl Draw<'_> {
                     .rounded_full()
                     .map(|this| {
                         if dial.ringed {
-                            this.border_2().border_color(p.ink).bg(p.surface)
+                            this.border(px(2.)).border_color(p.ink).bg(p.surface)
                         } else if dial.held.is_some() {
                             this.bg(p.ink.opacity(0.2))
                         } else if off {
@@ -171,7 +171,7 @@ impl Draw<'_> {
                         div()
                             .size(px(16.))
                             .rounded_full()
-                            .border_2()
+                            .border(px(2.))
                             .border_color(p.surface)
                             .bg(ink)
                             .shadow(p.shadow.clone()),

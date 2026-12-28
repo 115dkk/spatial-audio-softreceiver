@@ -8,9 +8,8 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, ClickEvent, Context, Div, Entity, FontWeight, Role, SharedString, Stateful, Window, div,
-    px,
 };
-use screen_kit::{Frame, print};
+use screen_kit::{Frame, print, px, viewport};
 use ssr_types::DirectionId;
 use ssr_types::app::Intent;
 
@@ -58,7 +57,7 @@ impl Ui {
         view: Entity<Standard>,
         window: &Window,
     ) -> Self {
-        let window = f32::from(window.viewport_size().width);
+        let window = viewport(window).width;
         let (least, most) = GUTTERS;
         // The margin grows out of the room a wider window brings, so the
         // column never gets narrower as the window gets wider.
@@ -149,7 +148,7 @@ impl Ui {
             .min_w_0()
             .p(px(self.pad()))
             .rounded(px(CARD))
-            .border_1()
+            .border(px(1.))
             .border_color(self.c.line)
             .bg(self.c.surface)
     }
@@ -225,7 +224,9 @@ impl Ui {
                 .items_start()
                 .gap(px(16.))
                 .py(px(7.))
-                .when(at < last, |it| it.border_b_1().border_color(self.c.line))
+                .when(at < last, |it| {
+                    it.border_b(px(1.)).border_color(self.c.line)
+                })
                 .child(self.muted().flex_none().w(px(names)).child(print(*name)))
                 .child(self.value().flex_1().min_w_0().child(print(value.clone())))
         }))

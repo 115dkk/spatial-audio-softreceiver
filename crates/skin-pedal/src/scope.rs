@@ -10,9 +10,9 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, ClickEvent, Context, Div, FocusHandle, Pixels, Role, SharedString,
-    Stateful, WeakEntity, Window, div, px, transparent_black,
+    Size, Stateful, WeakEntity, Window, div, transparent_black,
 };
-use screen_kit::{Announce, Frame, Lip, print};
+use screen_kit::{Announce, Frame, Lip, print, px, viewport};
 
 use crate::Pedal;
 use crate::theme::{ALUMINIUM, DARK_METAL, Palette};
@@ -100,8 +100,7 @@ impl Scope {
         window: &Window,
         cx: &App,
     ) -> Self {
-        let size = window.viewport_size();
-        let (width, height) = (f32::from(size.width), f32::from(size.height));
+        let Size { width, height } = viewport(window);
         Self {
             palette: if frame.dark() {
                 &DARK_METAL

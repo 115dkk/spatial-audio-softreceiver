@@ -10,8 +10,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, Bounds, ContentMask, Corners, Div, MouseButton, MouseMoveEvent, MouseUpEvent,
     Pixels, Role, ScrollHandle, Window, canvas, container_query, div, fill, linear_color_stop,
-    linear_gradient, px,
+    linear_gradient,
 };
+use screen_kit::{design, px};
 use screen_model::Tab;
 use screen_model::power::ASIO_LANE;
 use ssr_types::app::Phase;
@@ -121,9 +122,9 @@ fn rail(scope: &Scope, top: bool, shown: bool) -> Div {
         ))
         .map(|it| {
             if top {
-                it.border_t_1()
+                it.border_t(px(1.))
             } else {
-                it.border_b_1()
+                it.border_b(px(1.))
             }
         })
         .border_color(palette.rail_edge)
@@ -400,7 +401,7 @@ pub(crate) fn etched_room(scope: &Scope, gap: f32) -> Div {
     let (k, svg) = (scope.k, etched_flow(palette));
     div().flex_1().min_h(px(0.)).mt(-scope.px(gap)).child(
         container_query(move |room, _, _| {
-            let (width, height) = (f32::from(room.width) / k, f32::from(room.height) / k);
+            let (width, height) = (design(room.width) / k, design(room.height) / k);
             // In steps, so a window being resized does not make a new raster
             // of every width.
             let wide = ((width.min(800.) / 40.).floor() * 40.).min((height - 24.) / 156. * 940.);

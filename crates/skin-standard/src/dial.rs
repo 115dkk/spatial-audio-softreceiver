@@ -10,9 +10,9 @@ use gpui_kit::base::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    App, Context, Entity, FocusHandle, SharedString, Subscription, Window, div, px, relative,
+    App, Context, Entity, FocusHandle, SharedString, Subscription, Window, div, relative,
 };
-use screen_kit::{Screen, print};
+use screen_kit::{Screen, print, px};
 use ssr_types::app::Intent;
 
 use crate::Standard;

@@ -4,8 +4,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, FontFeatures, FontWeight, Role, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, Entity, FontFeatures, FontWeight, Role, div};
+use screen_kit::{print, px};
 use ssr_i18n::screen::Own;
 
 use crate::hype::Hype;
@@ -37,7 +37,7 @@ pub(crate) fn strip(
         .gap(px(12.))
         .h(px(HEIGHT))
         .px(px(if narrow { 16. } else { 24. }))
-        .border_b_1()
+        .border_b(px(1.))
         .border_color(b.tip_line)
         .bg(b.tip_ground())
         .text_color(b.tip_ink)
@@ -77,7 +77,7 @@ pub(crate) fn strip(
                 .h(px(28.))
                 .px(px(12.))
                 .rounded(px(8.))
-                .border_1()
+                .border(px(1.))
                 .border_color(b.tip_ink.opacity(0.55))
                 .line_height(px(18.))
                 .cursor_pointer()

@@ -11,9 +11,9 @@ use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, BorderStyle, Bounds, Div, Font, FontWeight, Hsla, IntoElement, Pixels, Rgba, Role,
-    ShapedLine, TextAlign, TextRun, Window, div, point, px, quad, size,
+    ShapedLine, TextAlign, TextRun, Window, div, point, quad, size,
 };
-use screen_kit::{art, fonts, moving, print};
+use screen_kit::{art, fonts, moving, print, px};
 use screen_model::entrance::{CAPTURE_LANES, app_mode, lane_name};
 use screen_model::map::{
     Height, MAP_GEOMETRY, MapGeometry, ObjectOrder, height_of, object_status,
@@ -140,7 +140,7 @@ impl Ui {
                 .map(|lane| (lane, endpoint_name(t, lane)))
                 .collect()
         };
-        let ring = || div().border_2().border_color(c.muted);
+        let ring = || div().border(px(2.)).border_color(c.muted);
         div()
             .id("map-legend")
             .role(Role::Group)
@@ -149,7 +149,7 @@ impl Ui {
             .justify_between()
             .gap(px(16.))
             .pt(px(12.))
-            .border_t_1()
+            .border_t(px(1.))
             .border_color(c.line)
             .child(
                 column(2.).flex_1().children(

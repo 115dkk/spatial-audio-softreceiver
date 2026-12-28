@@ -4,8 +4,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, FocusHandle, Pixels, Role, SharedString, Window, div, px};
-use screen_kit::{Announce, print};
+use gpui_kit::{AnyElement, App, Div, FocusHandle, Role, SharedString, Window, div};
+use screen_kit::{Announce, print, px};
 use screen_model::banner::{self, BannerAction};
 use screen_model::health::{HealthAction, health};
 use screen_model::{Tab, Text, Tone};
@@ -56,8 +56,8 @@ pub(crate) fn topbar(
             .on_click(move |_, window, cx| run(window, cx))
             .flex_none()
             .size(px(36.))
-            .rounded(SOFT)
-            .border_1()
+            .rounded(px(SOFT))
+            .border(px(1.))
             .border_color(p.control)
             .cursor_pointer()
             .hover(|style| style.bg(p.raised))
@@ -79,7 +79,7 @@ pub(crate) fn topbar(
             .flex_none()
             .relative()
             .p(px(1.))
-            .rounded(SOFT)
+            .rounded(px(SOFT))
             .bg(p.search_edge)
             .cursor_pointer()
             .focus_visible(|style| style.shadow(p.ring()))
@@ -118,7 +118,7 @@ pub(crate) fn topbar(
         .gap(px(if narrow { 8. } else { 12. }))
         .h(px(56.))
         .px(px(if narrow { 16. } else { 24. }))
-        .border_b_1()
+        .border_b(px(1.))
         .border_color(p.line)
         .bg(p.bg)
         .children(menu)
@@ -151,7 +151,7 @@ pub(crate) fn keycap(d: &Draw, key: &'static str) -> Div {
         .flex_none()
         .px(px(6.))
         .rounded(px(5.))
-        .border_1()
+        .border(px(1.))
         .border_color(p.line_strong)
         .bg(p.raised)
         .text_color(p.text_2)
@@ -218,10 +218,10 @@ pub(crate) fn health_line(d: &Draw) -> AnyElement {
         .when(wraps, |this| this.flex_col())
         .when(!wraps, |this| this.items_center())
         .gap(px(12.))
-        .px(EDGE)
+        .px(px(EDGE))
         .py(px(14.))
-        .rounded(PANEL)
-        .border_1()
+        .rounded(px(PANEL))
+        .border(px(1.))
         .border_color(if loud { tint.ink.opacity(0.45) } else { p.line })
         .bg(p.surface)
         .shadow(p.shadow.clone())
@@ -231,14 +231,14 @@ pub(crate) fn health_line(d: &Draw) -> AnyElement {
                 .flex_1()
                 .items_center()
                 .min_w_0()
-                .gap(AFTER)
+                .gap(px(AFTER))
                 .child(
                     div()
                         .flex()
                         .flex_none()
                         .items_center()
                         .justify_center()
-                        .size(MARK)
+                        .size(px(MARK))
                         .rounded_full()
                         .bg(tint.fill)
                         .child(tone_glyph(state.tone, tint.ink, px(18.))),
@@ -252,7 +252,7 @@ pub(crate) fn health_line(d: &Draw) -> AnyElement {
                         .child(
                             div()
                                 .strong()
-                                .text_size(HEAD)
+                                .text_size(px(HEAD))
                                 .line_height(px(23.))
                                 .child(print(state.title).announced(Announce::Polite)),
                         )
@@ -268,9 +268,9 @@ pub(crate) fn health_line(d: &Draw) -> AnyElement {
 }
 
 /// The lines before a page begin alike: a mark in this much room, then words.
-const EDGE: Pixels = px(16.);
-const MARK: Pixels = px(36.);
-const AFTER: Pixels = px(14.);
+const EDGE: f32 = 16.;
+const MARK: f32 = 36.;
+const AFTER: f32 = 14.;
 
 /// A mark on its line's first row of words, under the health line's.
 fn mark(glyph: impl IntoElement) -> Div {
@@ -279,7 +279,7 @@ fn mark(glyph: impl IntoElement) -> Div {
         .flex_none()
         .items_center()
         .justify_center()
-        .w(MARK)
+        .w(px(MARK))
         .h(px(21.))
         .child(glyph)
 }
@@ -352,10 +352,10 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
             .flex_wrap()
             .items_center()
             .gap(px(12.))
-            .px(EDGE)
+            .px(px(EDGE))
             .py(px(10.))
-            .rounded(PANEL)
-            .border_1()
+            .rounded(px(PANEL))
+            .border(px(1.))
             .border_color(tint.ink.opacity(0.45))
             .bg(tint.fill)
             .child(
@@ -363,7 +363,7 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
                     .flex()
                     .flex_1()
                     .min_w(px(260.))
-                    .gap(AFTER)
+                    .gap(px(AFTER))
                     .child(mark(tone_glyph(shown.tone, tint.ink, px(18.))))
                     .child(
                         div()
@@ -375,7 +375,7 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
                             .children(shown.hint.map(|hint| {
                                 div()
                                     .id("hint")
-                                    .text_size(CAPTION)
+                                    .text_size(px(CAPTION))
                                     .text_color(p.text_2)
                                     .child(print(hint).announced(Announce::Polite))
                             })),
@@ -386,7 +386,7 @@ pub(crate) fn bands(d: &Draw) -> Option<AnyElement> {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .min_h(CONTROL)
+                    .min_h(px(CONTROL))
                     .gap(px(12.))
                     .children(controls)
             }))
@@ -423,9 +423,9 @@ pub(crate) fn notes(d: &Draw) -> Option<AnyElement> {
                 div()
                     .id((SharedString::from(note.clone()), same))
                     .flex()
-                    .gap(AFTER)
+                    .gap(px(AFTER))
                     // With the border of the lines above.
-                    .px(EDGE + px(1.))
+                    .px(px(EDGE) + px(1.))
                     .text_color(p.text_2)
                     .child(mark(Icon::Info.draw(p.text_2, px(18.))))
                     .child(
@@ -461,9 +461,9 @@ pub(crate) fn skip(
             .test_support()
             .flex()
             .items_center()
-            .h(CONTROL)
+            .h(px(CONTROL))
             .px(px(14.))
-            .rounded(SOFT)
+            .rounded(px(SOFT))
             .bg(p.ink)
             .text_color(p.on_ink)
             .strong()

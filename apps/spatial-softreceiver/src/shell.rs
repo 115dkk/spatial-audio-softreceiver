@@ -16,12 +16,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, QuitMode, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui_kit::{App, Entity, QuitMode, TitlebarOptions, WindowBounds, WindowOptions};
 use screen_kit::Screen;
 use screen_model::{Tab, UpdateState};
 use ssr_guard::language;
 use ssr_sys::host::RESTORE_POINT_FILE;
 use ssr_sys::session::SessionWatch;
+use ssr_sys::text_size::TextSizeWatch;
 use ssr_types::EngineStatus;
 use ssr_types::app::{Intent, Phase, Snapshot, UserError};
 use supervisor::machine::Config;
@@ -46,6 +47,7 @@ enum Event {
     Reply(futures_channel::oneshot::Sender<Answer>, Answer),
     Snapshot(Box<Snapshot>),
     Update(UpdateState),
+    TextSize(f32),
     Open,
     RetryOpen(u64),
     Toggle(crate::tray::Toggle),
@@ -184,6 +186,16 @@ fn setup(cx: &mut App, args: Args, state_dir: PathBuf) -> gpui_kit::Result<Shutd
     let updater = Updater::spawn(state_dir.clone(), move |state| {
         post(&updates, Event::Update(state.clone()))
     });
+    let sizes = tx.clone();
+    let text_size = TextSizeWatch::start(move |scale| post(&sizes, Event::TextSize(scale)));
+    let text_scale = text_size.as_ref().map_err(Clone::clone);
+    let text_scale = text_scale
+        .and_then(TextSizeWatch::scale)
+        .unwrap_or_else(|error| {
+            log::line(&format!("shell: the text size of Windows: {error}"));
+            1.
+        });
+    log_text_size(text_scale);
     let events = tx.clone();
     // A guard that lost the lock may have put the request here before setup.
     thread::spawn(move || {
@@ -212,6 +224,8 @@ fn setup(cx: &mut App, args: Args, state_dir: PathBuf) -> gpui_kit::Result<Shutd
         show_on_start: !args.minimized || args.smoke.is_some(),
         resume: args.resume,
         smoke,
+        text_scale,
+        _text_size: text_size.ok(),
     };
     let pump = cx.spawn(async move |cx| {
         while let Ok(first) = rx.recv().await {
@@ -254,6 +268,15 @@ struct Shell {
     show_on_start: bool,
     resume: bool,
     smoke: Option<mpsc::Sender<Phase>>,
+    text_scale: f32,
+    _text_size: Option<TextSizeWatch>,
+}
+
+fn log_text_size(scale: f32) {
+    log::line(&format!(
+        "shell: the text size of Windows is {:.0} %",
+        scale * 100.
+    ));
 }
 
 impl Shell {
@@ -281,6 +304,7 @@ impl Shell {
                     let screen =
                         cx.new(|cx| Screen::new(*snapshot, Tab::Status, self.port.clone(), cx));
                     screen.update(cx, |screen, cx| {
+                        screen.set_text_scale(self.text_scale, cx);
                         screen.updated(self.port.updater.state(), cx)
                     });
                     let replies = self.port.replies.clone();
@@ -308,6 +332,13 @@ impl Shell {
             Event::Update(update) => {
                 if let Some(screen) = &self.screen {
                     screen.update(cx, |screen, cx| screen.updated(update, cx));
+                }
+            }
+            Event::TextSize(scale) => {
+                log_text_size(scale);
+                self.text_scale = scale;
+                if let Some(screen) = &self.screen {
+                    screen.update(cx, |screen, cx| screen.set_text_scale(scale, cx));
                 }
             }
             Event::Open => self.open(cx, None),
@@ -358,14 +389,16 @@ impl Shell {
         let attempt = self.open_attempt;
         let language = screen.read(cx).controller().snapshot().language;
         let placement = self.placement.clone();
+        let room = cx.primary_display().map(|it| it.visible_bounds().size);
+        let (usual, least) = desktop::window_sizes(self.text_scale, room);
         let (display_id, bounds) = placement.get().reopen(
             |id| cx.find_display(id).is_some(),
-            |size| WindowBounds::centered(None, size, cx),
+            || WindowBounds::centered(None, usual, cx),
         );
         let options = WindowOptions {
             display_id,
             window_bounds: Some(bounds),
-            window_min_size: Some(size(px(720.), px(480.))),
+            window_min_size: Some(least),
             titlebar: Some(TitlebarOptions {
                 title: Some(language::title(language).into()),
                 ..Default::default()

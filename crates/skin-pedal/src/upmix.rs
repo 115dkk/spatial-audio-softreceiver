@@ -5,7 +5,8 @@
 //! slots with the key that opens the plugin's editor.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, SharedString, Stateful, div, px, relative};
+use gpui_kit::{AnyElement, Div, SharedString, Stateful, div, relative};
+use screen_kit::px;
 use screen_model::Tone as Meaning;
 use screen_model::format::one_decimal;
 use screen_model::profile::kind_name;
@@ -175,7 +176,7 @@ fn upmixer(scope: &Scope, view: &EndpointUpmixView) -> Div {
                     .mt(scope.px(8.))
                     .px(scope.px(12.))
                     .py(scope.px(9.))
-                    .border_1()
+                    .border(px(1.))
                     .border_color(palette.rule)
                     .rounded(scope.px(6.))
                     .child(say(scope, FINE, caption))

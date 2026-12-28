@@ -71,6 +71,8 @@ pub struct Scenario {
     pub fixture: &'static str,
     pub tab: Option<Tab>,
     pub size: (u16, u16),
+    /// Windows' text size, in percent.
+    pub text: u16,
     pub schemes: &'static [Scheme],
     pub shell: Shell,
     steps: &'static [Step],
@@ -93,6 +95,7 @@ const fn scene(
         fixture,
         tab,
         size: (1280, 800),
+        text: 100,
         schemes: BOTH,
         shell: Shell::Normal,
         steps: &[],
@@ -118,7 +121,8 @@ impl Scenario {
     pub fn stage(&self, skin: Skin, language: Language, scheme: Scheme) -> Scene {
         let mut scene = Scene::fixture(self.fixture, language, skin)
             .tab(self.tab.unwrap_or_default())
-            .size(self.size.0.into(), self.size.1.into());
+            .size(self.size.0.into(), self.size.1.into())
+            .text_scale(f32::from(self.text) / 100.);
         scene.scheme = scheme;
         scene.hold = self.shell == Shell::Hold;
         if self.shell == Shell::UpdateReady {
@@ -458,6 +462,22 @@ pub static SCENES: &[Scenario] = &[
         size: (720, 480),
         schemes: &[Scheme::Light],
         ..scene("running-apps-720x480", "window", "앱 소리 입구, 켜짐, 720×480", "running-apps", Some(Status))
+    },
+
+    Scenario {
+        text: 150,
+        schemes: &[Scheme::Light],
+        ..scene("running-text-150", "window", "상태, Windows의 텍스트 크기 150%", "running", Some(Status))
+    },
+    Scenario {
+        text: 225,
+        schemes: &[Scheme::Light],
+        ..scene("running-profile-text-225", "window", "프로필, Windows의 텍스트 크기 225%(이 창에는 178%까지 들어감)", "running", Some(Profile))
+    },
+    Scenario {
+        text: 225,
+        schemes: &[Scheme::Light],
+        ..scene("ready-settings-text-225", "window", "설정, Windows의 텍스트 크기 225%(이 창에는 178%까지 들어감)", "ready", Some(Settings))
     },
 
     Scenario {

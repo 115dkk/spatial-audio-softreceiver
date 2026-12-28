@@ -8,8 +8,9 @@ use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, ClickEvent, Div, ElementId, FocusHandle, IntoElement, Role, SharedString, Window, div,
-    linear_color_stop, linear_gradient, px,
+    linear_color_stop, linear_gradient,
 };
+use screen_kit::px;
 
 use super::choice::{Press, Rove, Stop, focus_of, focus_ring, near, travels};
 use super::keyart::{Mark, Ring, actuator_svg, arrow_svg, bezel_svg, cap_svg, slot_shadows};
