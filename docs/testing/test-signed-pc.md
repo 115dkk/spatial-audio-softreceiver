@@ -369,7 +369,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\volume_check.ps1 -Summary 
 
 우리 드라이버가 형식 목록만으로 Windows에 "Dolby Atmos for home theater"를 열어 주는지가 이 단계의 핵심입니다. 아키텍처 문서의 "확인하지 못한 것" 첫 항목입니다.
 
-CI 러너로는 이 질문에 답할 수 없어 시험서명 PC에서 확인해야 합니다. `mat-probe.yml`이 windows-2025 러너(Windows Server 2025)에 드라이버와 Dolby Access를 설치해 확인한 결과는 다음과 같습니다(2026-10-29).
+**Windows 11 빌드 26200에서는 열어 줍니다(2026-12-28).** `windows-11-arm` 러너(Windows 11 Enterprise 25H2, ARM64)에 드라이버와 Dolby Access를 설치하고 엔드포인트 0에 홈 시어터 형식을 고르면 `Succeeded`로 답하고, 활성 공간 형식이 홈 시어터가 됩니다. 그 상태로 10초짜리 소리를 재생하니 렌더러에 홈 시어터 인코더가 연결됐고, 드라이버가 MAT 2.1 Profile 4로 30.7 MB를 받았습니다(초당 3,072,000바이트). `mat-probe.yml`의 `format-list` 잡이 이것을 확인합니다.
+
+Windows가 Dolby Access의 라이선스를 알게 되는 때가 중요합니다. 설치한 직후 첫 요청에서는 인코더의 `License`가 0이고, 그 요청 때문에 Windows가 Dolby Access에 물어 몇십 초 안에 1로 바뀝니다. 2026-12-14에 같은 러너가 `LicenseNotValidForAudioEndpoint`로 답한 것은 그 전에 물었기 때문으로 보입니다. 이 답을 받으면 잠시 뒤에 다시 고르십시오.
+
+남은 문제는 두 가지입니다. 빌드 26300의 형식 목록에서 고르면 형식은 설정되는데 소리가 오지 않고, Windows Server 2025는 여전히 거부합니다. 아래는 그동안 확인한 것을 순서대로 적은 기록입니다.
+
+`mat-probe.yml`이 windows-2025 러너(Windows Server 2025)에 드라이버와 Dolby Access를 설치해 확인한 결과는 다음과 같습니다(2026-10-29).
 - 엔드포인트 0의 인코딩 형식 목록에 MAT 2.0, MAT 2.1이 들어 있습니다.
 - 공간 형식 이름에 "Dolby Atmos for Home Theater"가 있고, `IsSpatialAudioFormatSupported`도 참이라고 답합니다.
 - 그런데 기본 형식으로 고르면 `NotSupportedOnAudioEndpoint`로 거부합니다.
@@ -401,14 +407,47 @@ Windows Sonic은 같은 러너에서 켜집니다. windows-2022 러너는 모든
 - 원인이 아닌 것으로 확인한 것: 독점 모드 정책, 채널 마스크, Profile 4를 알리는지, 잭과 싱크 정보, 라이선스(Dolby Access는 우리 엔드포인트를 쓸 수 있다고 답하고, "Dolby Atmos for Headphones"는 우리 엔드포인트에서 켜져 PCM이 옵니다).
 - 형식이 켜지는 장치에만 있던 엔드포인트 속성들(`{bb8bdb4a-…}`, `{ac7b1dbb-…}`, `{8a845654-…},2`)은 공간 음향 형식을 한 번 켜면 Windows가 저장하는 값이라 원인이 아닙니다. 평범한 USB DAC에도 있습니다.
 
-그래서 지금 필요한 것은 홈 시어터가 실제로 재생되는 장치의 기록입니다. 그런 장치가 있는 PC라면 관리자 PowerShell에서 아래를 실행하고, 실행하자마자 그 장치로 아무 소리나 재생해 주십시오. 우리 엔드포인트로도 한 번 더 받아 두 파일을 함께 보내 주십시오.
+형식 목록에서 고른 홈 시어터가 Windows의 **활성 공간 형식**이 되는지는 아직 모릅니다(이슈 #150). 장치 형식만 MAT로 바뀌고 활성 공간 형식은 비어 있다면 렌더러에 인코더가 없는 까닭이 됩니다. 홈 시어터가 재생되는 빌드 26300.10253 PC의 AMD 모니터 출력에서는 활성 공간 형식이 홈 시어터라고 합니다(이슈 #150의 제보).
+
+러너에서 엔드포인트 0의 장치 형식만 MAT로 바꿔 보니(`tools/ci/format-list-probe.ps1`, 2026-12-28) Windows의 오디오 서비스가 판단 과정을 이벤트로 남겼습니다.
+- 서비스가 가진 인코더 여섯 개 가운데 MAT를 쓰는 것은 홈 시어터(`{A289735D-FA3E-4E35-9D7D-B6F896ACB2E7}`)뿐입니다. MAT 2.1 Profile 4(`0x070c`), 8채널, 192 kHz, 16비트, 마스크 `0x63f`입니다.
+- 장치 형식만 이 값으로 바꾸면 빌드 26100과 26200 모두 거부합니다(`0x88890008`). `windows-2025`에서는 라이선스가 있고 형식의 모든 값이 인코더와 같은데도 `GetSpatialFormatForAudioFormatDisableInMAT`을 남기고 거부했습니다. 그때 엔드포인트의 공간 음향은 꺼져 있었고 현재 인코더(`CurrentSpatialEncoderId`)는 0이었습니다.
+- 같은 엔드포인트에서 공간 형식을 고르는 API를 부르면 `windows-11-arm`에서는 인코더와 장치 형식이 함께 정해지고 재생됩니다.
+
+장치 형식과 공간 형식은 따로 정해지고, 인코더는 공간 형식을 골라야 연결됩니다. 빌드 26300의 형식 목록이 장치 형식만 바꾼다면 증상이 모두 설명되지만, 그 빌드에서 직접 확인한 것은 아닙니다.
+
+그래서 지금 필요한 기록은 두 가지입니다. 홈 시어터가 실제로 재생되는 장치의 기록과, 형식 목록에서 홈 시어터를 고른 우리 엔드포인트 0의 기록입니다. 관리자 PowerShell에서 아래를 하나씩 실행하고, 실행하자마자 그 장치로 아무 소리나 재생해 주십시오. 한쪽만 있어도 도움이 됩니다.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\spatial-trace.ps1 -Seconds 15 -Out working-device.json
 powershell -ExecutionPolicy Bypass -File .\spatial-trace.ps1 -Seconds 15 -Out spatial-softreceiver.json
 ```
 
-`spatial-trace.ps1`은 Windows 오디오 엔진의 공간 음향 렌더러와 장치 그래프 기록만 받고 설정은 바꾸지 않습니다. 파일에는 엔드포인트 식별자, 스트림 형식, 오류 코드가 들어가고 재생한 소리나 앱 이름은 들어가지 않습니다.
+`spatial-trace.ps1`은 Windows 오디오 엔진의 공간 음향 렌더러와 장치 그래프 기록, 오디오 서비스가 공간 형식과 인코더를 정하는 기록을 받습니다. 녹화 앞뒤에는 켜져 있는 출력마다 활성 공간 형식과 장치 형식을 함께 적습니다. 설정은 바꾸지 않습니다. 파일에는 엔드포인트 식별자, 스트림 형식, 형식과 인코더의 GUID, 오류 코드가 들어가고, 재생한 소리와 앱 이름과 장치 이름은 들어가지 않습니다. v0.32.0까지의 스크립트는 렌더러의 이벤트를 받지 못했으니 그다음 판의 묶음을 쓰십시오.
+
+활성 공간 형식만 바로 보려면 아래를 실행하십시오. 관리자 권한은 필요 없습니다. `ours`가 0인 항목이 엔드포인트 0입니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\spatial-format.ps1 -All
+```
+
+기록은 다음 순서로 읽습니다.
+
+1. `spatial.after.endpoints`에서 그 장치의 `active`가 `DolbyAtmosForHomeTheater`인지 봅니다. `none`이면 Windows가 장치 형식만 바꾼 것입니다.
+2. `device_format`의 `subformat`이 `{0000030c-…}` 또는 `{0000070c-…}`(MAT 2.1)인지 봅니다.
+3. `events`의 `SpatialDumpCurrentEncoders`에서 홈 시어터의 GUID(`spatial.after.subtypes`에 있습니다)를 가진 항목의 `License`를 봅니다. `EncoderNotUsable`이 있으면 그 `Reason`도 봅니다.
+4. `GetSpatialFormatForAudioFormatFromRegistry`의 `CurrentSpatialEncoderId`와 `ConfiguredSpatialEncoderId`가 0인지 봅니다. 장치 형식에서 인코더를 정하는 단계입니다.
+5. `AsarInitialize`의 `SpatialEncoderId`가 0이 아니면 렌더러에 인코더가 연결된 것입니다.
+
+빌드 26300의 엔드포인트 0에서 `active`가 `none`이면 공간 형식을 API로도 골라 보십시오. 지금 고른 형식을 바꾸는 명령이고, Windows 설정의 형식 목록에서 다시 되돌릴 수 있습니다.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHomeTheater
+```
+
+`set.status`가 `Succeeded`면 `spatial-trace.ps1`을 한 번 더 실행하면서 소리를 재생하고, 그 파일도 함께 보내 주십시오. 빌드 26300은 전에 이 요청에 `AccessDenied`로 답한 적이 있습니다. 답이 무엇이든 알려 주시면 도움이 됩니다.
+
+SpatialAudioLab의 소스를 본 분도 스크립트의 출력 파일과 Windows에서 직접 본 것(레지스트리를 비교한 결과 포함)을 보내 주셔도 됩니다. SpatialAudioLab의 소스에서 나온 코드와 글은 받지 않습니다(ADR 0005의 2026-12-28 덧붙임).
 
 `Spatial SoftReceiver`(엔드포인트 0)와 `Spatial SoftReceiver Music`(엔드포인트 1)에 대해 각각:
 

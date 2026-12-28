@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)] [string] $Package,
     [Parameter(Mandatory)] [string] $Version,
     [Parameter(Mandatory)] [string] $OutDir,
-    [ValidateSet('x64')] [string] $Arch = 'x64'
+    # ARM64 is for the one hosted client Windows (mat-probe.yml); no release
+    # carries it.
+    [ValidateSet('x64', 'ARM64')] [string] $Arch = 'x64'
 )
 $ErrorActionPreference = 'Stop'
 
@@ -58,7 +60,8 @@ try {
 
     $sign = @('sign', '/fd', 'sha256', '/sm', '/s', 'My', '/sha1', $thumbprint)
     Invoke-Checked $signtool ($sign + (Join-Path $kit 'spatialsoftreceiver.sys'))
-    Invoke-Checked $inf2cat @("/driver:$kit", '/os:10_VB_X64,ServerFE_X64', '/uselocaltime')
+    $os = if ($Arch -eq 'ARM64') { '10_VB_ARM64' } else { '10_VB_X64,ServerFE_X64' }
+    Invoke-Checked $inf2cat @("/driver:$kit", "/os:$os", '/uselocaltime')
     Invoke-Checked $signtool ($sign + (Join-Path $kit 'spatialsoftreceiver.cat'))
     Invoke-Checked $signtool @('verify', '/pa', '/v', (Join-Path $kit 'spatialsoftreceiver.sys'))
     Invoke-Checked $signtool @('verify', '/pa', '/v', '/c', (Join-Path $kit 'spatialsoftreceiver.cat'), (Join-Path $kit 'spatialsoftreceiver.sys'))
@@ -75,7 +78,7 @@ try {
 foreach ($name in 'install.ps1', 'uninstall.ps1', 'collect.ps1', 'strings.psd1') {
     Copy-Item (Join-Path $repo "tools\testkit\$name") $kit
 }
-foreach ($name in 'RootDevice.cs', 'endpoints.ps1', 'endpoints.py', 'package-identities.ps1', 'driver_flow_check.py', 'ring_record.py', 'volume_check.py', 'volume_check.ps1', 'endpoint-volume.ps1', 'exclusive-policy.ps1', 'exclusive_policy_check.ps1', 'ioctl_fuzz.py', 'ssr_abi.py', 'ssr_control.py', 'ring_stats.py', 'numpy_compat.py', 'report_check.py', 'endpoint_format_check.py', 'endpoint_name_check.py', 'KsProbe.cs', 'bitstream_check.py', 'format-cache.ps1', 'spatial-trace.ps1') {
+foreach ($name in 'RootDevice.cs', 'endpoints.ps1', 'endpoints.py', 'package-identities.ps1', 'driver_flow_check.py', 'ring_record.py', 'volume_check.py', 'volume_check.ps1', 'endpoint-volume.ps1', 'exclusive-policy.ps1', 'exclusive_policy_check.ps1', 'ioctl_fuzz.py', 'ssr_abi.py', 'ssr_control.py', 'ring_stats.py', 'numpy_compat.py', 'report_check.py', 'endpoint_format_check.py', 'endpoint_name_check.py', 'KsProbe.cs', 'bitstream_check.py', 'format-cache.ps1', 'spatial-format.ps1', 'spatial-trace.ps1') {
     Copy-Item (Join-Path $repo "tools\ci\$name") $kit
 }
 # bitstream_check.py resolves this synthetic fixture relative to its own directory.

@@ -15,12 +15,14 @@
 # repository secret MAT_DUMP_KEY before it becomes an artifact, and nothing
 # is uploaded when the secret is missing.
 #
-# No runner turns the home theater format on so far: windows-2025 answers
-# NotSupportedOnAudioEndpoint (what is known is in test-signed-pc.md section
-# 3). Until one does, this job is where that refusal is studied: two legs for
-# the exclusive mode setting, the same choice on PASS, Dolby Atmos for
-# Headphones as a control, and three traces around the choices (the KS
-# requests to our filters, the audio stack's ETW providers, the registry).
+# windows-11-arm turns the home theater format on (since 2026-12-28, job
+# `format-list`), once Dolby Access has told Windows its licence, and that is
+# where the dump comes from. windows-2025 answers NotSupportedOnAudioEndpoint
+# (what is known is in test-signed-pc.md section 3); the `probe` job is where
+# that refusal is studied: two legs for the exclusive mode setting, the same
+# choice on PASS, Dolby Atmos for Headphones as a control, and three traces
+# around the choices (the KS requests to our filters, the audio stack's ETW
+# providers, the registry).
 name: MAT probe
 
 on:
@@ -32,6 +34,10 @@ on:
       - tools/ci/audio-etw.ps1
       - tools/ci/property-reads.ps1
       - tools/ci/format-cache.ps1
+      - tools/ci/spatial-trace.ps1
+      - tools/ci/trace_events.py
+      - tools/ci/device-format.ps1
+      - tools/ci/format-list-probe.ps1
       # What the driver accepts decides what Windows caches for the endpoint.
       - driver/core/ssr_core.h
       - driver/core/ssr_format.cpp
@@ -50,6 +56,221 @@ env:
   CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
 
 jobs:
+  # What each Windows can say about spatial encoders at all: the events its
+  # audio binaries declare for tools to read (TraceLogging metadata, which is
+  # data). ADR 0005 wants such a name seen by our own tool before anything
+  # stands on it: issue #150 named one, from a reader of SpatialAudioLab.
+  events:
+    name: Audio events Windows declares (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Events about encoders and spatial formats (tools/ci/trace_events.py)
+        shell: pwsh
+        run: |
+          $build = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          $files = @(Get-ChildItem "$env:SystemRoot\System32\*" -Include *.dll, *.exe |
+            Where-Object Name -Match 'audio|spatial|mmdev|Windows\.Media\.Devices' | ForEach-Object FullName)
+          $text = @(python tools/ci/trace_events.py --match 'encoder|spatialformat|spatialaudioformat|asar' @files 2>$null)
+          if ($LASTEXITCODE -ne 0) { throw "trace_events.py exited $LASTEXITCODE" }
+          # Files without a matching event say nothing here. The metadata does
+          # not say which of a file's providers an event is from, so a file
+          # that has one is shown with all its audio providers.
+          $kept = @(); $file = @()
+          foreach ($line in $text) {
+            if ($line -match '^[A-Z]:\\') { $file = @($line) }
+            elseif ($line -match '^Provider .*Audio') { $file += "  $line" }
+            elseif ($line -notmatch '^Provider ') { $kept += $file; $file = @(); $kept += "  $line" }
+          }
+          $kept | ForEach-Object { Write-Host $_ }
+          $found = @($kept | Where-Object { $_ -match 'EncoderNotUsable' })
+          $said = if ($found) { $found[0].Trim() } else { 'not declared' }
+          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`nEncoderNotUsable: ``$said```n"
+
+  # Build 26300 offers home theater in the output's Format list, and choosing
+  # it there leaves our endpoint with the MAT device format and a renderer
+  # without an encoder (test-signed-pc.md, 3). No runner has that build, but
+  # the device format can be set on any: windows-11-arm is the hosted client
+  # Windows (26200), windows-2025 the control.
+  kit:
+    name: driver test kit (${{ matrix.arch }})
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        arch: [x64, ARM64]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build with the NuGet WDK (tools/build-driver.ps1)
+        shell: pwsh
+        run: ./tools/build-driver.ps1 -Configuration Release -Platform ${{ matrix.arch }}
+
+      - name: Test-sign and pack it (tools/ci/driver-test-kit.ps1)
+        shell: pwsh
+        run: ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/${{ matrix.arch }} -Version "probe-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mat-probe-kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit/*.zip
+          if-no-files-found: error
+          retention-days: 3
+
+  format-list:
+    name: Home theater as the format list sets it (${{ matrix.os }})
+    needs: kit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: ARM64 }
+          - { os: windows-2025, arch: x64 }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/rust-toolchain
+
+      - name: Build ssr-live and ssr-replay
+        shell: bash
+        run: cargo build --locked --release -p ssr-live -p ssr-replay
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: mat-probe-kit-${{ matrix.arch }}
+          path: ${{ runner.temp }}/kit
+
+      - uses: ./.github/actions/audio-services
+
+      - name: Install the test-signed driver (the kit's install.ps1)
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1
+          $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
+          Expand-Archive -Path $zip.FullName -DestinationPath $expanded -Force
+          $kit = (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName
+          & (Join-Path $kit 'install.ps1') -AllowWithoutTestSigning
+          if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
+
+      # Whether Dolby Access registers an encoder is part of the question, so
+      # the format is set before it is there and once more after.
+      - name: The MAT device format before Dolby Access (tools/ci/format-list-probe.ps1)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'before')
+
+      # The user accepted the Store and package agreements for this workflow
+      # (2026-10-30). The client image has the Store but not winget, which
+      # Microsoft's own module registers.
+      - name: Install Dolby Access (winget, msstore source)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest -Force
+            $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          }
+          winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
+          Get-AppxPackage -AllUsers *Dolby* | Format-Table Name, Version, Status -AutoSize | Out-String | Write-Host
+
+      - name: The MAT device format with Dolby Access (tools/ci/format-list-probe.ps1)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'after')
+
+      - name: MAT 2.1 Profile 4, which build 26300 prefers
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'profile4') -Format mat21-profile4
+
+      # Windows asks Dolby Access for the licence when a format is set, and the
+      # answer comes after the first refusal. By now it is there.
+      - name: Home theater through the public API, now that the licence is known
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'api') -Format api
+
+      # The client Windows takes it, so a refusal there is news.
+      - name: Home theater is on, and the driver gets MAT
+        id: live
+        if: ${{ !cancelled() && matrix.os == 'windows-11-arm' }}
+        shell: powershell
+        run: |
+          $json = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-format.ps1 -Endpoint 0
+          $json
+          $active = ($json | ConvertFrom-Json).active
+          if ($active -ne 'DolbyAtmosForHomeTheater') { throw "the active format of endpoint 0 is $active" }
+          $trace = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'api/format-list-api.json') | ConvertFrom-Json
+          $encoder = $trace.spatial.after.subtypes.DolbyAtmosForHomeTheater
+          $connected = @($trace.events | Where-Object { $_.event -eq 'AsarInitialize' -and $_.fields.SpatialEncoderId -eq $encoder })
+          if (-not $connected) { throw 'the renderer started without the home theater encoder' }
+          # Ten seconds of tone are 30.7 MB of MAT at 3,072,000 bytes a second;
+          # the same tone as PCM is half of that.
+          $said = (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'api/ring.out')) + (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'api/ring.err'))
+          # The last of the recorder's lines.
+          $bytes = [long][regex]::Match($said, 'endpoint 0: (\d+) payload bytes', 'RightToLeft').Groups[1].Value
+          if ($bytes -lt 25000000) { throw "endpoint 0 got $bytes bytes" }
+          Add-Content $env:GITHUB_STEP_SUMMARY "Home theater is on for endpoint 0 and the driver got $bytes bytes of MAT`n"
+
+      # What this workflow is for: Windows' own encoder at work on signals we
+      # know. 80 s cover every isolated sound and the motion.
+      - name: mat-probe on endpoint 0, then mat-analyze
+        if: ${{ !cancelled() && steps.live.outcome == 'success' }}
+        timeout-minutes: 8
+        shell: bash
+        env:
+          SSR_LANG: en
+        run: |
+          out="$(cygpath -u "$RUNNER_TEMP")/mat"
+          mkdir -p "$out"
+          target/release/ssr-live.exe mat-probe --endpoint 0 --seconds 80 --out "$(cygpath -w "$out/mat-probe-ep0.ssrdump")" --truth "$(cygpath -w "$out/mat-probe-ep0.truth.json")" 2>&1 | tee "$out/mat-probe.log"
+          target/release/ssr-replay.exe mat-analyze "$(cygpath -w "$out/mat-probe-ep0.ssrdump")" "$(cygpath -w "$out/mat-probe-ep0.truth.json")" --json "$(cygpath -w "$out/mat-probe-ep0.analysis.json")" 2>&1 | tee "$out/mat-analyze.log"
+
+      # As in the `probe` job, which says how to decrypt it.
+      - name: Encrypt the dump, truth and logs (secret MAT_DUMP_KEY)
+        id: encrypt
+        if: ${{ !cancelled() && steps.live.outcome == 'success' }}
+        shell: bash
+        env:
+          MAT_DUMP_KEY: ${{ secrets.MAT_DUMP_KEY }}
+        run: |
+          set -euo pipefail
+          KEY="$(printf '%s' "$MAT_DUMP_KEY" | tr -d '\r\n\t ')"
+          if [ -z "$KEY" ]; then
+            echo "::warning::MAT_DUMP_KEY is not set; nothing is uploaded"
+            exit 0
+          fi
+          export KEY
+          temp="$(cygpath -u "$RUNNER_TEMP")"
+          tar -C "$temp" -cf "$temp/mat-probe.tar" mat
+          mkdir -p "$temp/encrypted"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass env:KEY \
+            -in "$temp/mat-probe.tar" -out "$temp/encrypted/mat-probe-${{ matrix.os }}.tar.enc"
+          rm -f "$temp/mat-probe.tar"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.encrypt.outcome == 'success' }}
+        with:
+          name: mat-probe-${{ matrix.os }}
+          path: ${{ runner.temp }}/encrypted/*.enc
+          if-no-files-found: ignore
+          retention-days: 14
+
   build:
     name: driver build (Release, x64)
     runs-on: windows-2022
@@ -348,6 +569,54 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./tools/ci/crash-dumps.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'dumps')
+
+      # The recording that volunteers make with the test kit, on a Windows of
+      # its own: the WinRT and registry reads run only here, and a guide that
+      # asks people for a file must know that the file holds the answer.
+      - name: A volunteer's recording while a sound plays (tools/ci/spatial-trace.ps1)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          SSR_LANG: en
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'spatial-trace.json'
+          $sound = Start-Job -ArgumentList (Resolve-Path target/release/ssr-live.exe).Path, $env:RUNNER_TEMP {
+            param($exe, $temp)
+            Start-Sleep -Seconds 12
+            & $exe mat-probe --endpoint 0 --seconds 4 --out (Join-Path $temp 'trace.ssrdump') --truth (Join-Path $temp 'trace.truth.json') 2>&1 | Select-Object -Last 3
+          }
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-trace.ps1 -Seconds 20 -Out $out
+          Receive-Job -Wait -AutoRemoveJob $sound
+          $trace = Get-Content -Raw -LiteralPath $out | ConvertFrom-Json
+          Write-Host '::group::The spatial state before and after'
+          $trace.spatial | ConvertTo-Json -Depth 8 | Write-Host
+          Write-Host '::endgroup::'
+          Write-Host '::group::Events by provider and name'
+          $trace.events | Group-Object { "$($_.provider) / $($_.event)" } | Sort-Object Count -Descending |
+            ForEach-Object { Write-Host ('{0,6}  {1}' -f $_.Count, $_.Name) }
+          Write-Host '::endgroup::'
+          $trace.events | Where-Object { $_.event -match 'encoder|AsarInitialize' } | Select-Object -First 20 |
+            ForEach-Object { Write-Host "$($_.time) $($_.provider) / $($_.event) $($_.fields | ConvertTo-Json -Compress)" }
+          if ($trace.error) { throw "spatial-trace.ps1: $($trace.error)" }
+          # A provider enabled by a GUID Windows does not use records nothing
+          # and says nothing: the renderer was missing up to v0.32.0.
+          $files = @(Get-ChildItem "$env:SystemRoot\System32\*" -Include *.dll, *.exe | Where-Object Name -Match 'audio|spatial' | ForEach-Object FullName)
+          $declared = @((python tools/ci/trace_events.py --json --match '^$' @files 2>$null | ConvertFrom-Json).providers.guid)
+          foreach ($group in $trace.providers | Group-Object name) {
+            if (-not @($group.Group | Where-Object { $_.guid.Trim('{}') -in $declared })) { throw "no audio binary declares $($group.Name) by $($group.Group.guid -join ' or ')" }
+          }
+          if (-not @($trace.events | Where-Object { $_.provider -eq 'Spatial.Renderer' })) { throw 'a spatial stream played and the renderer recorded nothing' }
+          foreach ($when in 'before', 'after') {
+            $state = $trace.spatial.$when
+            if ($state.error) { throw "${when}: $($state.error)" }
+            $zero = @($state.endpoints | Where-Object { $_.ours -eq 0 })
+            if ($zero.Count -ne 1) { throw "${when}: endpoint 0 is not in the recording" }
+            if ($zero[0].error) { throw "${when}: endpoint 0: $($zero[0].error)" }
+            if ($zero[0].active -notin 'WindowsSonic', 'DolbyAtmosForHomeTheater') { throw "${when}: endpoint 0 has the active format $($zero[0].active)" }
+            if (-not $zero[0].device_format.rate) { throw "${when}: endpoint 0 has no device format" }
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY "A volunteer's recording: $(@($trace.events).Count) events, endpoint 0 ``$($zero[0] | ConvertTo-Json -Compress -Depth 4)```n"
 
       # mat-probe ended with 0xC0000374 (heap corruption) after 1.2 s and
       # printed nothing. Full page heap puts a guard page after every block,
