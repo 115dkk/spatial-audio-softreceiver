@@ -49,6 +49,7 @@ function Protect-ServiceValue([string] $field, [string] $value) {
     $guid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
     if ($value -match '\A(?:true|false|0x[0-9a-f]+|[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:e[+-]?[0-9]+)?)\z' -or
         $value -match "\A(?:$guid|(?:\{0\.0\.0\.00000000\}\.)?\{$guid\})\z") { return $value }
+    if ($field -ceq 'SpatialEnabled' -and $value -in 'Enabled', 'Disabled') { return $value }
     if ($field -cmatch 'Reason\z' -and $value -cmatch '\A[A-Za-z][A-Za-z0-9_ ]{0,63}\z') { return $value }
     "(text, $($value.Length) characters)"
 }
