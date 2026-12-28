@@ -49,68 +49,44 @@ pub fn first_check_ok(bytes: &[u8]) -> bool {
         && crc(crc(0, &bytes[2..CHECK]), &bytes[CHECK + 2..START]) == word(&bytes[CHECK..])
 }
 
-/// Does not require the rest of the burst. Only a validated prefix is eligible
-/// for an early job; the capture thread need not touch any channel samples.
+/// The first section of a frame, or of a prefix that already holds it and the
+/// check behind it. Reads the header only: the capture thread asks this about
+/// an early prefix and need not touch any channel samples.
 pub fn first_section(bytes: &[u8]) -> Result<Range<usize>, DecodeError> {
     if !starts_as_pcm(bytes) || !first_check_ok(bytes) {
         return Err(corrupt("invalid header or first check"));
     }
     walk(&bytes[4..CHECK], |_| {})?;
     let end = START + usize::from(word(&bytes[CHECK + 2..])) * 2;
-    if end <= START || end > bytes.len() {
+    if end <= START || end + 2 > bytes.len() {
         return Err(corrupt("invalid first section length"));
     }
     Ok(START..end)
 }
 
-/// `rest` begins with the second check and ends with the final check.
+/// The first section, once the check behind it holds. The three checks do not
+/// cover the same things (ADR 0049): the first is over the header and the first
+/// length, the second over the first section alone, and the last over the
+/// second length and section.
+fn checked_first(bytes: &[u8]) -> Result<&[u8], DecodeError> {
+    let range = first_section(bytes)?;
+    if crc(0, &bytes[range.clone()]) != word(&bytes[range.end..]) {
+        return Err(corrupt("first section check mismatch"));
+    }
+    Ok(&bytes[range])
+}
+
+/// `rest` begins with the check behind the first section and ends with the
+/// last one.
 fn second_section(rest: &[u8]) -> Result<&[u8], DecodeError> {
     if rest.len() <= 6 || 6 + usize::from(word(&rest[2..])) * 2 != rest.len() {
         return Err(corrupt("invalid second section length"));
     }
-    Ok(&rest[4..rest.len() - 2])
-}
-
-/// Hypotheses only. Set this once the two trailing checks are confirmed on
-/// recordings. A candidate includes the next length when one is present.
-const PROVEN_COVERAGE: Option<Coverage> = None;
-#[derive(Clone, Copy, Debug)]
-pub struct Coverage {
-    pub name: &'static str,
-    before: usize,
-}
-pub const CANDIDATES: [Coverage; 3] = [
-    Coverage {
-        name: "section",
-        before: 0,
-    },
-    Coverage {
-        name: "length+section",
-        before: 2,
-    },
-    Coverage {
-        name: "check+length+section",
-        before: 4,
-    },
-];
-impl Coverage {
-    /// Include the preceding word(s) only for the corresponding hypothesis.
-    fn section_crc(self, framed: &[u8]) -> u16 {
-        crc(0, &framed[4 - self.before..])
+    let end = rest.len() - 2;
+    if crc(0, &rest[2..end]) != word(&rest[end..]) {
+        return Err(corrupt("second section check mismatch"));
     }
-    fn compare(self, first_crc: u16, rest: &[u8]) -> [bool; 2] {
-        let last = rest.len() - 2;
-        [
-            crc(first_crc, &rest[2..4]) == word(rest),
-            self.section_crc(&rest[..last]) == word(&rest[last..]),
-        ]
-    }
-    pub fn matches(self, bytes: &[u8]) -> Result<[bool; 2], DecodeError> {
-        let first = first_section(bytes)?;
-        let rest = &bytes[first.end..];
-        second_section(rest)?;
-        Ok(self.compare(self.section_crc(&bytes[CHECK..first.end]), rest))
-    }
+    Ok(&rest[4..end])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,12 +187,7 @@ impl<'a> Section<'a> {
 
 /// Check the complete structure without decoding metadata or allocating.
 pub fn parse(bytes: &[u8]) -> Result<[Section<'_>; 2], DecodeError> {
-    let first = first_section(bytes)?;
-    let second = second_section(&bytes[first.end..])?;
-    if let Some(c) = PROVEN_COVERAGE
-        && c.matches(bytes)? != [true, true]
-    {
-        return Err(corrupt("section check mismatch"));
-    }
-    Ok([Section::parse(&bytes[first])?, Section::parse(second)?])
+    let first = checked_first(bytes)?;
+    let second = second_section(&bytes[START + first.len()..])?;
+    Ok([Section::parse(first)?, Section::parse(second)?])
 }

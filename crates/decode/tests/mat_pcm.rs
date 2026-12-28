@@ -11,8 +11,7 @@ use ssr_types::{
 
 #[test]
 fn mat_pcm_observed_header_and_section_heads() {
-    let m = [0; 130]; // The recording's OAMD bytes are not part of the observation.
-    let part = |h| section(h, Some(&m), 32, Some(3), |_, _| 0);
+    let part = |h| section(h, Some(&SILENT_METADATA), 32, Some(3), |_, _| 0);
     let mut bytes = frame(&part(1), &part(2));
     assert_eq!(bytes.len(), 60782);
     assert_eq!(&bytes[..22], &HEADER);
@@ -30,9 +29,10 @@ fn mat_pcm_observed_header_and_section_heads() {
         &bytes[60772..60780],
         &[0xc3, 0xc5, 0xc2, 0xc5, 0xc0, 0xc5, 0xc4, 0]
     );
-    assert_eq!(CANDIDATES[0].matches(&bytes).unwrap(), [true, true]);
-    bytes[30396..30398].copy_from_slice(&[0x17, 0xb4]);
-    bytes[60780..].copy_from_slice(&[0x21, 0x66]);
+    // With the recorded metadata the frame is the recorded one to the last
+    // byte, so its checks have to be the recorded checks.
+    assert_eq!(&bytes[30396..30398], &[0x17, 0xb4]);
+    assert_eq!(&bytes[60780..], &[0x21, 0x66]);
     let sections = parse(&bytes).unwrap();
     for s in sections {
         assert_eq!(s.channels().len(), 32);
@@ -85,9 +85,17 @@ fn mat_pcm_truncations_mutations_and_contradictions() {
         .windows(4)
         .position(|v| v == [0x83, 0x41, 0x43, 0xc2])
         .unwrap();
+    for at in [i + 4, 40_000] {
+        data[at] ^= 1;
+        assert!(matches!(
+            parse(&data),
+            Err(DecodeError::Corrupt { codec: CODEC, .. })
+        ));
+        data[at] ^= 1;
+    }
     data[i + 4] = 99;
     assert!(matches!(
-        parse(&data),
+        Section::parse(&data[first_section(&data).unwrap()]),
         Err(DecodeError::Unsupported { codec: CODEC, .. })
     ));
     assert!(walk(&[0x81, 1, 4, 1], |_| {}).is_err());

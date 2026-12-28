@@ -16,7 +16,8 @@ pub(super) struct Stats {
     pub starts: usize,
     pub parsed: usize,
     pub first_check: usize,
-    pub checks: BTreeMap<&'static str, [usize; 2]>,
+    /// Burst, payload bytes, why, and the start of what was not decoded.
+    pub refused: Vec<(usize, usize, String, String)>,
     pub tags: BTreeMap<String, usize>,
     pub formats: BTreeSet<String>,
     pub metadata: [usize; 2],
@@ -119,27 +120,25 @@ pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks) -> Stats {
             back.reset();
         }
         epoch = Some(f.epoch);
+        let refused = |e: decode::DecodeError| (f.index, b.len(), e.to_string(), super::hex(b));
+        let parsed = mat::parse(b);
+        stats.parsed += usize::from(parsed.is_ok());
+        if let Err(e) = parsed {
+            stats.refused.push(refused(e));
+        }
         if !mat::starts_as_pcm(b) {
             continue;
         }
         stats.starts += 1;
         stats.first_check += usize::from(mat::first_check_ok(b));
-        for c in mat::CANDIDATES {
-            let count = stats.checks.entry(c.name).or_default();
-            if let Ok(pass) = c.matches(b) {
-                for (n, ok) in count.iter_mut().zip(pass) {
-                    *n += usize::from(ok);
-                }
-            }
-        }
         let Ok(first) = mat::first_section(b) else {
             let _ = front.decode(MatPart::Whole, b, &mut decoded);
             back.reset();
             continue;
         };
-        stats.parsed += usize::from(mat::parse(b).is_ok());
         stats.records(&b[4..first.start - 4]);
-        let (head, tail) = b.split_at(first.end);
+        // The check between the sections ends the first part and begins the rest.
+        let (head, tail) = (&b[..first.end + 2], &b[first.end..]);
         for (half, (part, bytes, body)) in [
             (MatPart::First, head, Some(&b[first])),
             (
@@ -160,7 +159,11 @@ pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks) -> Stats {
             let now = Instant::now();
             let result = front.decode(part, bytes, &mut decoded);
             let us = now.elapsed().as_secs_f64() * 1e6;
-            if result.is_err() {
+            if let Err(e) = result {
+                // A sound frame whose metadata the decoder cannot use.
+                if stats.refused.last().is_none_or(|r| r.0 != f.index) {
+                    stats.refused.push(refused(e));
+                }
                 back.reset();
                 break;
             }

@@ -838,7 +838,7 @@ mod tests {
             (100, 100, 100, 200)
         );
         assert_eq!(s.metadata, [150, 50]);
-        assert_eq!(s.checks["section"], [100, 100]);
+        assert!(s.refused.is_empty(), "{:?}", s.refused);
         assert_eq!(s.tags["41:962"], 200);
         assert!(s.formats.contains("082f"));
         assert_eq!(s.updates.values().sum::<usize>(), 150);

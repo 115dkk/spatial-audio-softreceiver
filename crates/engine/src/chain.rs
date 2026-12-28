@@ -2939,7 +2939,9 @@ impl Chain {
                             };
                             (
                                 DeferredInput::MatPcm(MatPart::First),
-                                &prefix.payload[..range.end],
+                                // With the check behind it, so that a damaged
+                                // section is refused before it is heard.
+                                &prefix.payload[..range.end + 2],
                             )
                         } else {
                             let Ok(content) = decode::mat_frame::first_content(prefix.payload)

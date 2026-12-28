@@ -3196,14 +3196,6 @@ pub mod replay {
         }
     }
 
-    #[doc = "검사 범위 | 둘째 / 마지막 검사합 일치 수"]
-    pub fn mat_pcm_checks(language: Language) -> &'static str {
-        match language {
-            Language::Ko => "검사 범위 | 둘째 / 마지막 검사합 일치 수",
-            Language::En => "Check coverage | second / last passes",
-        }
-    }
-
     #[doc = "고도 45° 초과: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"]
     pub fn mat_pcm_high(language: Language) -> &'static str {
         match language {
@@ -3223,6 +3215,16 @@ pub mod replay {
             Language::En => {
                 "Probe object | solo samples | sign agreement | RMS | angular error ° median/p95/max (absolute elevation ≤45° | >45°)"
             }
+        }
+    }
+
+    #[doc = "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수)"]
+    pub fn mat_pcm_refused(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수)"
+            }
+            Language::En => "Not decoded: burst | payload bytes | reason | first 32 bytes (hex)",
         }
     }
 

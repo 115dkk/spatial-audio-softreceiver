@@ -295,7 +295,7 @@ asio_driver_panicked = "An internal error occurred in the ASIO driver."
 [replay]
 mat_about = "Compare MAT observations and decoded scenes with spatial excitation truth"
 mat_pcm_summary = "PCM frames: starts / parsed / first check OK / decoded sections / skipped before sync; sections with / without metadata; front µs per section (median / p99)"
-mat_pcm_checks = "Check coverage | second / last passes"
+mat_pcm_refused = "Not decoded: burst | payload bytes | reason | first 32 bytes (hex)"
 mat_pcm_tags = "Tag:length=count (hex tag) | channel formats (hex) | update offset:ramp=count (samples)"
 mat_pcm_objects = "Probe object | solo samples | sign agreement | RMS | angular error ° median/p95/max (absolute elevation ≤45° | >45°)"
 mat_pcm_high = "Above 45°: object | truth (right, up, back) | raw room (x, y, z)"

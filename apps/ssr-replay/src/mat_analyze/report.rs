@@ -437,10 +437,10 @@ fn pcm_report(out: &mut Report, s: &super::pcm::Stats) {
         opt(s.front_us.map(|[m, p]| format!("{m:.2} / {p:.2}")))
     ));
     out.table(
-        text::mat_pcm_checks(lang),
-        s.checks
+        text::mat_pcm_refused(lang),
+        s.refused
             .iter()
-            .map(|(key, [a, b])| format!("{key}\t{a} / {b}")),
+            .map(|(burst, bytes, why, hex)| format!("{burst}\t{bytes}\t{why}\t{hex}")),
         8,
     );
     out.lines.push(text::mat_pcm_tags(lang).into());

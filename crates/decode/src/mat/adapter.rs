@@ -1,4 +1,4 @@
-use super::{CODEC, FRAMES, Section, corrupt, first_section, second_section};
+use super::{CODEC, FRAMES, START, Section, checked_first, corrupt, second_section};
 use crate::{
     DecodeConfig, DecodeError, MatPart, SceneBuffers,
     mat_objects::{ObjectMetadata, evolution_at},
@@ -184,7 +184,6 @@ impl MatPcmDecoded {
 pub struct MatPcmFront {
     shape: Option<Shape>,
     lfe: Interpolator,
-    first_crc: Option<u16>,
 }
 impl MatPcmFront {
     pub fn new() -> Self {
@@ -192,11 +191,10 @@ impl MatPcmFront {
     }
     pub fn reset(&mut self) {
         self.shape = None;
-        self.first_crc = None;
         self.lfe.past.fill(0.)
     }
-    /// First carries the header through the end of the first section. Rest
-    /// begins at the next check. Whole opens sections in order so a corrupt
+    /// First carries the header through the check behind the first section, and
+    /// Rest begins with that check. Whole opens sections in order so a corrupt
     /// second section cannot erase a completed first one.
     pub fn decode(
         &mut self,
@@ -219,23 +217,12 @@ impl MatPcmFront {
         into: &mut MatPcmDecoded,
     ) -> Result<(), DecodeError> {
         if part != MatPart::Rest {
-            let first = first_section(bytes)?;
-            self.section(&bytes[first.clone()], into)?;
-            self.first_crc =
-                super::PROVEN_COVERAGE.map(|c| c.section_crc(&bytes[super::CHECK..first.end]));
-            bytes = &bytes[first.end..];
+            let first = checked_first(bytes)?;
+            self.section(first, into)?;
+            bytes = &bytes[START + first.len()..];
         }
         if part != MatPart::First {
-            let second = second_section(bytes)?;
-            if let Some(c) = super::PROVEN_COVERAGE
-                && self
-                    .first_crc
-                    .take()
-                    .is_none_or(|v| c.compare(v, bytes) != [true, true])
-            {
-                return Err(corrupt("section check mismatch"));
-            }
-            self.section(second, into)?;
+            self.section(second_section(bytes)?, into)?;
         }
         Ok(())
     }
