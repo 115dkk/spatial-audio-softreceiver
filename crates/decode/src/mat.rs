@@ -36,8 +36,8 @@ const CRC_TABLE: [u16; 256] = {
     }
     table
 };
-fn crc(bytes: &[u8], length: &[u8]) -> u16 {
-    bytes.iter().chain(length).fold(0u16, |v, &b| {
+fn crc(start: u16, bytes: &[u8]) -> u16 {
+    bytes.iter().fold(start, |v, &b| {
         (v << 8) ^ CRC_TABLE[usize::from((v >> 8) as u8 ^ b)]
     })
 }
@@ -45,7 +45,8 @@ fn word(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
 pub fn first_check_ok(bytes: &[u8]) -> bool {
-    bytes.len() >= START && crc(&bytes[2..CHECK], &bytes[CHECK + 2..START]) == word(&bytes[CHECK..])
+    bytes.len() >= START
+        && crc(crc(0, &bytes[2..CHECK]), &bytes[CHECK + 2..START]) == word(&bytes[CHECK..])
 }
 
 /// Does not require the rest of the burst. Only a validated prefix is eligible
@@ -93,20 +94,22 @@ pub const CANDIDATES: [Coverage; 3] = [
     },
 ];
 impl Coverage {
-    /// Input includes the preceding check and length. For the second check
-    /// `following` is the next two length bytes; for the last it is empty.
-    fn expected(self, framed: &[u8], following: &[u8]) -> u16 {
-        crc(&framed[4 - self.before..], following)
+    /// Include the preceding word(s) only for the corresponding hypothesis.
+    fn section_crc(self, framed: &[u8]) -> u16 {
+        crc(0, &framed[4 - self.before..])
+    }
+    fn compare(self, first_crc: u16, rest: &[u8]) -> [bool; 2] {
+        let last = rest.len() - 2;
+        [
+            crc(first_crc, &rest[2..4]) == word(rest),
+            self.section_crc(&rest[..last]) == word(&rest[last..]),
+        ]
     }
     pub fn matches(self, bytes: &[u8]) -> Result<[bool; 2], DecodeError> {
         let first = first_section(bytes)?;
         let rest = &bytes[first.end..];
         second_section(rest)?;
-        let last = rest.len() - 2;
-        Ok([
-            self.expected(&bytes[CHECK..first.end], &rest[2..4]) == word(rest),
-            self.expected(&rest[..last], &[]) == word(&rest[last..]),
-        ])
+        Ok(self.compare(self.section_crc(&bytes[CHECK..first.end]), rest))
     }
 }
 

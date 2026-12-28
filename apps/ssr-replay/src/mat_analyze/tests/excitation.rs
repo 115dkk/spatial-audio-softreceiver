@@ -353,3 +353,60 @@ fn two_half_four_thousand_frame_budget() {
     assert!((a.records.levels[1].mean - 0.5).abs() < 0.01);
     assert!(text.lines().count() <= 400 && elapsed.as_secs() < 180);
 }
+
+#[test]
+#[ignore = "80 s synthetic ADR 0049 capture; run in release"]
+fn mat_pcm_four_thousand_frame_budget() {
+    use crate::mat_fixture::{frame, section};
+    let (mut frames, truth) = capture(34, 4000, 51, true, false);
+    let signals: Vec<_> = truth.objects.iter().map(|o| sequence(o.seed).0).collect();
+    for f in &mut frames {
+        let part = |half: usize| {
+            let t = f.index * 960 + half * 480;
+            let states = &truth.events[t / 480].objects;
+            let dynamic: Vec<_> = states[14..]
+                .iter()
+                .rev()
+                .map(|state| {
+                    let [x, y, z] = state.position;
+                    let r =
+                        ssr_types::windows_direction_to_room(ssr_types::Position::new(x, -z, y));
+                    probe::ObjectState {
+                        position: [2. * r.x - 1., r.z.clamp(-1., 1.), 2. * r.y - 1.],
+                        volume: 1.,
+                        ..*state
+                    }
+                })
+                .collect();
+            let meta = packet_at(&dynamic, 0, false, true, 0).0;
+            section(half as u8 + 1, Some(&meta), 32, Some(3), |c, k| {
+                let i = if c < 12 { c } else { c + 2 };
+                let sample = t + if c == 3 { k * 4 } else { k };
+                if !probe::audible(i, 34, sample as u64) {
+                    return 0;
+                }
+                (signals[i][sample % probe::PERIOD] * 32768. * f64::from(states[i].volume)) as i16
+            })
+        };
+        f.content = frame(&part(0), &part(1));
+        f.signature.payload_bytes = f.content.len();
+    }
+    let start = std::time::Instant::now();
+    let a = analyze(&frames, &truth);
+    let text = report::render(&a, Language::En);
+    let json = serde_json::to_vec_pretty(&a).unwrap();
+    let elapsed = start.elapsed();
+    eprintln!(
+        "4000 MAT PCM bursts, {elapsed:?}, {} lines, {} JSON bytes, front us {:?}",
+        text.lines().count(),
+        json.len(),
+        a.pcm.front_us
+    );
+    assert_eq!(a.pcm.decoded, 8000);
+    for (i, o) in a.pcm.objects.iter().enumerate() {
+        if ![3, 12, 13].contains(&i) {
+            assert_eq!(o.sign_agreement, Some(1.), "{}", o.name);
+        }
+    }
+    assert!(text.lines().count() <= 400 && elapsed.as_secs() < 180);
+}

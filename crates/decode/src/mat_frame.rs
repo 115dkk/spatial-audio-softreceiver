@@ -1,4 +1,5 @@
-//! IEC 61937-9 MAT framing shared by the TrueHD adapter and diagnostics.
+//! Fixed-record IEC 61937-9 framing for MLP only. Uncompressed MAT has
+//! variable-length sections and goes directly to [`crate::mat`].
 //!
 //! [`bitstream::Deframer`] has already undone the little-endian carrier-word
 //! storage: [`Burst::payload`] is in codec byte order (the high octet of each

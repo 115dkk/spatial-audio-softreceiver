@@ -5407,3 +5407,30 @@ fn mat_pcm_partial_survives_loss_of_rest() {
     chain.finish(&mut |e| rendered.event(e));
     assert!(rendered.errors.is_empty(), "{:?}", rendered.errors);
 }
+
+#[test]
+fn mat_pcm_large_first_section_falls_back_to_whole() {
+    let m = mat_fixture::metadata([1., 0., 0.], true);
+    let mut first = mat_fixture::section(1, Some(&m), 32, Some(3), |_, _| 1024);
+    // Unknown markers before the section body move the boundary beyond R-MAT.
+    first.splice(1..1, [0xfe; 400]);
+    let second = mat_fixture::section(2, None, 32, Some(3), |_, _| 1024);
+    let payload = mat_fixture::frame(&first, &second);
+    let mut wire = Vec::new();
+    bitstream::frame_burst(bitstream::DataType::Mat, &payload, 61440, &mut wire);
+    let (mut chain, mut rendered) = mat_chain(true);
+    chain.push_record(mat_record(&wire[..30728], 0, 100000), &mut |e| {
+        rendered.event(e)
+    });
+    assert!(chain.layout(ENDPOINT_PRIMARY).is_none());
+    chain.push_record(mat_record(&wire[30728..], 30728, 200000), &mut |e| {
+        rendered.event(e)
+    });
+    assert_eq!(
+        chain.layout(ENDPOINT_PRIMARY).unwrap().source,
+        ssr_types::SceneSource::MatPcm
+    );
+    chain.finish(&mut |e| rendered.event(e));
+    assert!(rendered.errors.is_empty(), "{:?}", rendered.errors);
+    assert!(rendered.audible() > 0);
+}

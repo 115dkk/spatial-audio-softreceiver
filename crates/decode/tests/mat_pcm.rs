@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 #[path = "support/mat_pcm.rs"]
 mod fixture;
 use decode::{DecodeConfig, DecodeError, MatPart, mat::*};
@@ -37,6 +39,14 @@ fn mat_pcm_observed_header_and_section_heads() {
         assert_eq!(s.channels()[3].len(), 240);
         assert_eq!(s.metadata.unwrap().len(), 130);
     }
+    // The other observed length ends in a single zero after C1. Use a
+    // shorter dummy metadata value followed by both extra tags.
+    let mut first = section(1, Some(&[0; 127]), 32, Some(3), |_, _| 0);
+    first.splice(140..140, [0x11, 1, 0, 4, 1, 0x80]);
+    let padded = frame(&first, &part(2));
+    assert_eq!(first_section(&padded).unwrap(), 26..30400);
+    assert_eq!(&padded[30396..30400], &[0xc3, 0xc5, 0xc1, 0]);
+    parse(&padded).unwrap();
     for (length, check) in [
         (0x3b58u16, 0x99d4u16),
         (0x3b59, 0x19d1),
@@ -216,4 +226,46 @@ fn mat_pcm_section_time() {
         times[2000],
         times[3960]
     );
+}
+
+#[test]
+fn mat_pcm_gain_quantization_and_shape_change() {
+    use decode::mat_probe::ObjectState;
+    let state = ObjectState {
+        position: [0.4, 0.3, -1.],
+        volume: 0.5,
+        ..Default::default()
+    };
+    let m = packet_at(&[state], 0, false, false, 0).0;
+    let first = section(
+        1,
+        Some(&metadata([0., 0., 0.], true)),
+        32,
+        Some(3),
+        |_, _| 0,
+    );
+    let second = section(2, Some(&m), 1, None, |_, _| 8192);
+    let mut front = MatPcmFront::new();
+    let mut decoded = MatPcmDecoded::default();
+    let mut back = MatPcmBack::new(DecodeConfig::default());
+    front
+        .decode(MatPart::Whole, &frame(&first, &second), &mut decoded)
+        .unwrap();
+    let mut count = 0;
+    back.place(&decoded, 1, 1, &mut |s| {
+        if count == 480 {
+            assert!(s.lfe.is_none());
+            assert_eq!(s.objects.len(), 1);
+            let o = &s.objects[0];
+            assert_eq!(o.signal[0], 0.25);
+            assert!((o.gain - 0.5011872).abs() < 1e-5, "{}", o.gain);
+            assert!((o.position.x - 0.4).abs() <= 1. / 62.);
+            assert_eq!(o.position.y, 1.);
+            assert!((o.position.z - 0.6).abs() <= 1. / 15. + 1e-6);
+        }
+        count += s.frames;
+    })
+    .unwrap();
+    assert_eq!(count, 960);
+    assert_eq!(back.layout().objects, 1);
 }

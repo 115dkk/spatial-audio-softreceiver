@@ -184,6 +184,7 @@ impl MatPcmDecoded {
 pub struct MatPcmFront {
     shape: Option<Shape>,
     lfe: Interpolator,
+    first_crc: Option<u16>,
 }
 impl MatPcmFront {
     pub fn new() -> Self {
@@ -191,6 +192,7 @@ impl MatPcmFront {
     }
     pub fn reset(&mut self) {
         self.shape = None;
+        self.first_crc = None;
         self.lfe.past.fill(0.)
     }
     /// First carries the header through the end of the first section. Rest
@@ -219,10 +221,21 @@ impl MatPcmFront {
         if part != MatPart::Rest {
             let first = first_section(bytes)?;
             self.section(&bytes[first.clone()], into)?;
+            self.first_crc =
+                super::PROVEN_COVERAGE.map(|c| c.section_crc(&bytes[super::CHECK..first.end]));
             bytes = &bytes[first.end..];
         }
         if part != MatPart::First {
-            self.section(second_section(bytes)?, into)?;
+            let second = second_section(bytes)?;
+            if let Some(c) = super::PROVEN_COVERAGE
+                && self
+                    .first_crc
+                    .take()
+                    .is_none_or(|v| c.compare(v, bytes) != [true, true])
+            {
+                return Err(corrupt("section check mismatch"));
+            }
+            self.section(second, into)?;
         }
         Ok(())
     }
@@ -258,14 +271,16 @@ impl MatPcmFront {
             let start = output.unwrap_or(shape.objects()) * FRAMES;
             let dst = &mut group.samples[start..start + FRAMES];
             let samples = channel
-                .chunks_exact(2)
-                .map(|s| f32::from(i16::from_be_bytes([s[0], s[1]])) / 32768.);
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&s| f32::from(i16::from_be_bytes(s)) / 32768.);
             if output.is_some() {
                 for (d, x) in dst.iter_mut().zip(samples) {
                     *d = x;
                 }
             } else {
-                for (d, x) in dst.chunks_exact_mut(4).zip(samples) {
+                for (d, x) in dst.as_chunks_mut::<4>().0.iter_mut().zip(samples) {
                     d.copy_from_slice(&self.lfe.push(x));
                 }
             }
@@ -371,7 +386,7 @@ impl MatPcmBack {
         }
         for start in (0..FRAMES).step_by(self.buffers.max_frames()) {
             let n = (FRAMES - start).min(self.buffers.max_frames());
-            for (i, src) in g.samples.chunks_exact(FRAMES).enumerate() {
+            for (i, src) in g.samples.as_chunks::<FRAMES>().0.iter().enumerate() {
                 let dst = if i == shape.objects() {
                     self.buffers.lfe_mut(n)
                 } else {

@@ -798,6 +798,60 @@ mod tests {
         }
         (frames, truth)
     }
+    #[test]
+    fn mat_pcm_analysis_checks_both_sections_and_solo_signs() {
+        use crate::mat_fixture::{frame, metadata, section};
+        let (mut frames, mut truth) = synthetic(
+            &Layout {
+                slots: vec![0],
+                ..Layout::planar()
+            },
+            100,
+        );
+        let signal = sequence(truth.objects[0].seed).0;
+        let m = metadata([0.5, 0., 0.], false);
+        for (f, event) in frames.iter_mut().zip(&mut truth.events) {
+            let start = f.index * 960;
+            if f.index >= 75 {
+                event.objects[0].position = [0., 1., 0.];
+            }
+            let part = |h: u8, meta| {
+                section(h, meta, 1, None, |_, k| {
+                    let t = start + 480 * usize::from(h - 1) + k;
+                    if probe::audible(0, 1, t as u64) {
+                        (signal[t % probe::PERIOD] * 32768.) as i16
+                    } else {
+                        0
+                    }
+                })
+            };
+            f.content = frame(
+                &part(1, Some(&m)),
+                &part(2, (f.index % 2 == 0).then_some(m.as_slice())),
+            );
+            f.signature.payload_bytes = f.content.len();
+        }
+        let a = analyze(&frames, &truth);
+        let s = &a.pcm;
+        assert_eq!(
+            (s.starts, s.first_check, s.parsed, s.decoded),
+            (100, 100, 100, 200)
+        );
+        assert_eq!(s.metadata, [150, 50]);
+        assert_eq!(s.checks["section"], [100, 100]);
+        assert_eq!(s.tags["41:962"], 200);
+        assert!(s.formats.contains("082f"));
+        assert_eq!(s.updates.values().sum::<usize>(), 150);
+        let o = &s.objects[0];
+        assert_eq!(o.samples, 24000);
+        assert_eq!(o.sign_agreement, Some(1.));
+        assert_eq!(o.rms, Some(0.25));
+        assert_eq!(o.degrees[0].unwrap()[0], 0.);
+        assert_eq!(o.degrees[1].unwrap()[0], 90.);
+        assert_eq!(s.examples.len(), 10);
+        assert!(s.front_us.is_some());
+        assert!(report::render(&a, Language::En).lines().count() <= 400);
+    }
     fn recover(layout: Layout) -> Analysis {
         let (frames, truth) = synthetic(&layout, 300);
         let result = analyze(&frames, &truth);

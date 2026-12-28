@@ -146,9 +146,9 @@ pub enum MatPart {
     Rest,
 }
 
-/// The selected deferred input syntax. MAT first/rest jobs carry marker-free
-/// content spans validated by the capture-side framing adapter; whole jobs
-/// retain the complete payload for the compatibility path.
+/// Early MLP jobs carry marker-free content. Early PCM jobs split at the
+/// second check, retaining the header and checks for validation. Whole jobs
+/// carry an entire payload in codec byte order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeferredInput {
     Ddp,
@@ -277,6 +277,8 @@ impl Decoders {
 
     /// `Some` while the active adapter decodes on the decode thread. The chain
     /// then copies the burst into a job instead of calling [`Self::push_burst`].
+    /// For MAT this gives the default fixed-record route; the capture thread
+    /// overrides it per burst when [`mat::starts_as_pcm`] matches.
     pub fn deferred(&self) -> Option<DeferredInput> {
         match self.active {
             Active::Ddp => Some(DeferredInput::Ddp),

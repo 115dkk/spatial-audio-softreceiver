@@ -85,7 +85,7 @@ pub struct ChainConfig {
     pub endpoints: EndpointFilter,
     /// Time retained after an interval ends, in 48 kHz timeline frames.
     pub arrival_slack_frames: u64,
-    /// Decode MAT-carried TrueHD at R-MAT instead of waiting for the full burst.
+    /// Decode MAT early at R-MAT (MLP content or a complete first PCM section).
     pub mat_early_decode: bool,
 }
 

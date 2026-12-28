@@ -118,7 +118,7 @@ pub fn state(index: usize, count: usize, sample: u64, object: &ProbeObject) -> O
     let moving = sample.saturating_sub(together_start(count)) as f32 / RATE as f32;
     let azimuth = (index as f32 * 30.0 + moving * (13.0 + index as f32 * 3.0)).to_radians();
     // Elevation also varies during motion, so y is identifiable rather than constant.
-    let elevation = (if index % 5 == 4 {
+    let elevation = (if object.audio_object_type == 1 && index % 5 == 4 {
         75.0
     } else if index.is_multiple_of(2) {
         0.0
@@ -188,6 +188,10 @@ mod tests {
         assert!(audible(1, 2, 72000));
         let a = state(0, 2, 0, &object);
         assert_eq!(a.position, [0.0, 0.0, -1.0]);
+        assert_eq!(
+            state(4, 5, 0, &object).position[1],
+            75f32.to_radians().sin()
+        );
         let b = state(0, 2, 144000, &object);
         assert_ne!(a.position, b.position);
         assert_eq!(b.volume, 0.5);

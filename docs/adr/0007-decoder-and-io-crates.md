@@ -43,3 +43,4 @@ E-AC-3 JOC와 TrueHD 디코더를 맨바닥부터 쓰는 데는 몇 달이 듭�
 - 객체(OAMD) 경로는 DD+와 공용 타임라인(`decode::timeline`)을 씁니다. 객체가 든 실제 TrueHD 표본으로 확인하기 전까지 `decode.truehd_objects`는 '일부'입니다. 채널 기반 TrueHD(`decode.truehd`)는 ffmpeg로 만든 픽스처를 정수 표본까지 원본과 대조하므로 '구현됨'입니다.
 - 패스스루 엔드포인트(2)의 기본 코덱 마스크는 `0x7c`로 TrueHD를 켭니다. 주 입구와 음악 입구(0, 1)는 `0x6c` 그대로입니다(ADR 0024, 0027).
 
+2026-12-28 고침: MAT 2.x의 비압축 PCM은 버스트마다 TrueHD와 구분해 디코드합니다. [ADR 0049](0049-pcm-in-mat.md)를 따릅니다.
