@@ -13,9 +13,9 @@ use gpui_kit::base::{Dialog, DialogChangeReason, Input};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, FocusHandle, Role, ScrollHandle, SharedString, Subscription,
-    Window, div, px,
+    Window, div,
 };
-use screen_kit::print;
+use screen_kit::{print, px, viewport};
 use screen_model::Text;
 
 use crate::console::{Console, scrollbar};
@@ -122,7 +122,7 @@ impl Finder {
         cx: &mut Context<Console>,
     ) -> AnyElement {
         let c = &t.console;
-        let height = f32::from(window.viewport_size().height);
+        let height = viewport(window).height;
         let top = (height * 0.1).clamp(16., 72.);
         let found = self.found(commands, cx);
         let at = self.at(&found);
@@ -169,8 +169,8 @@ impl Finder {
             .w_full()
             .max_w(px(640.))
             .occlude()
-            .rounded(PANEL)
-            .border_1()
+            .rounded(px(PANEL))
+            .border(px(1.))
             .border_color(p.line_strong)
             .bg(p.surface)
             .shadow(p.lift.clone())
@@ -181,7 +181,7 @@ impl Finder {
                     .gap(px(10.))
                     .h(px(52.))
                     .px(px(16.))
-                    .border_b_1()
+                    .border_b(px(1.))
                     .border_color(p.line)
                     .child(Icon::Search.draw(p.text_2, px(16.)))
                     .child(
@@ -208,7 +208,7 @@ impl Finder {
                 div()
                     .px(px(16.))
                     .py(px(8.))
-                    .border_t_1()
+                    .border_t(px(1.))
                     .border_color(p.line)
                     .caption()
                     .text_color(p.text_2)
@@ -238,7 +238,7 @@ fn key(p: &Palette, name: &'static str) -> impl IntoElement {
         .flex_none()
         .px(px(6.))
         .rounded(px(5.))
-        .border_1()
+        .border(px(1.))
         .border_color(p.line_strong)
         .bg(p.raised)
         .text_color(p.text_2)
@@ -285,7 +285,7 @@ fn option(
         .min_h(px(38.))
         .px(px(10.))
         .py(px(6.))
-        .rounded(SOFT)
+        .rounded(px(SOFT))
         .when(!off, |this| this.cursor_pointer())
         .on_mouse_move(cx.listener(move |console, _, _, cx| console.mark(&over, cx)))
         .on_click(cx.listener(move |console, _, window, cx| {

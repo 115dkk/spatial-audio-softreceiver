@@ -32,9 +32,9 @@ use gpui_kit::base::{Scrollbar, ScrollbarAxis, ScrollbarHandle, ScrollbarMode};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, Bounds, Context, Entity, Keystroke, Pixels, Point, Render, Role, ScrollHandle,
-    Size, Subscription, Window, div, point, px,
+    Size, Subscription, Window, div, point,
 };
-use screen_kit::{Frame, Screen, fonts};
+use screen_kit::{Frame, Screen, fonts, px, viewport};
 use screen_model::Tab;
 use screen_model::profile::{GAIN_MAX, GAIN_MIN, GAIN_STEP};
 use ssr_types::DirectionId;
@@ -253,7 +253,7 @@ impl Render for Standard {
         let setup = head.is_some();
         // The first run sits a little below the top of a tall window.
         let top = match (setup, ui.narrow) {
-            (true, _) => (f32::from(window.viewport_size().height) * 0.1).clamp(32., 104.),
+            (true, _) => (viewport(window).height * 0.1).clamp(32., 104.),
             (false, true) => 16.,
             (false, false) => 24.,
         };

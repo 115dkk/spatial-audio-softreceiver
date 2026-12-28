@@ -1,7 +1,8 @@
 //! The status face's inputs: a channel hangs under each jack.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, ElementId, SharedString, Stateful, div, px};
+use gpui_kit::{AnyElement, Div, ElementId, SharedString, Stateful, div};
+use screen_kit::px;
 use screen_model::Tone as Meaning;
 use screen_model::entrance::{
     PASS_LANE, app_mode, capture_state_word, choose_app, lane_name, lane_view, picker_key,

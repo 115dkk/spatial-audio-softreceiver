@@ -43,6 +43,8 @@ pub struct Screen {
     backend: Rc<dyn Backend>,
     /// Instead of the window's, for the gallery.
     scheme: Option<Scheme>,
+    /// Windows' text size, 1 to 2.25.
+    text_scale: f32,
     page: ScrollHandle,
     live: Entity<Live>,
     /// Statuses since the page was drawn for one.
@@ -79,6 +81,7 @@ impl Screen {
             controller,
             backend,
             scheme: None,
+            text_scale: 1.,
             page: ScrollHandle::new(),
             live: cx.new(|_| {
                 let mut live = Live::default();
@@ -96,6 +99,16 @@ impl Screen {
     pub fn set_scheme(&mut self, scheme: Option<Scheme>, cx: &mut Context<Self>) {
         self.scheme = scheme;
         cx.notify();
+    }
+
+    /// The text size the user chose in Windows, beside the display's scale.
+    pub fn set_text_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
+        self.text_scale = scale;
+        cx.notify();
+    }
+
+    pub fn text_scale(&self) -> f32 {
+        self.text_scale
     }
 
     /// The shell has a new snapshot.

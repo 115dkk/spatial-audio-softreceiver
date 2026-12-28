@@ -3,8 +3,8 @@
 //! from or read stands on a card.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, FontWeight, IntoElement, Role, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{Div, FontWeight, IntoElement, Role, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::entrance::{
     ENTRANCE_KINDS, capture_of, entrance_blocked, entrance_gets, entrance_key, entrance_name,
     entrance_needs, entrance_of, step_index, step_labels, switch_target,
@@ -66,7 +66,7 @@ impl Ui {
             .justify_center()
             .size(px(24.))
             .rounded_full()
-            .border_1()
+            .border(px(1.))
             .map(|it| {
                 if now {
                     it.bg(c.mark).border_color(c.mark)
@@ -92,7 +92,7 @@ impl Ui {
             .items_center()
             .gap(px(8.))
             .pt(px(12.))
-            .border_t_2()
+            .border_t(px(2.))
             .border_color(if done || now { c.mark } else { c.line })
             .child(number)
             .child(
@@ -286,7 +286,7 @@ impl Ui {
         let names = names.into_iter().enumerate().map(|(at, (name, purpose))| {
             row(16.)
                 .py(px(8.))
-                .when(at > 0, |it| it.border_t_1().border_color(self.c.line))
+                .when(at > 0, |it| it.border_t(px(1.)).border_color(self.c.line))
                 .child(
                     self.value()
                         .flex_none()

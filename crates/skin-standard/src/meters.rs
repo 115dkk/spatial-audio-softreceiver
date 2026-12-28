@@ -3,8 +3,8 @@
 //! are folded under them.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, FontWeight, div, px};
-use screen_kit::print;
+use gpui_kit::{Div, FontWeight, div};
+use screen_kit::{print, px};
 use screen_model::status::{MeterRow, meter_groups};
 
 use crate::glyph::Glyph;
@@ -57,7 +57,7 @@ impl Ui {
                                 .gap_x(px(12.))
                                 .min_h(px(40.))
                                 .py(px(8.))
-                                .border_t_1()
+                                .border_t(px(1.))
                                 .border_color(self.c.line)
                                 .child(
                                     self.value()
@@ -103,7 +103,7 @@ impl Ui {
             .gap(px(12.))
             .min_h(px(40.))
             .py(px(8.))
-            .border_t_1()
+            .border_t(px(1.))
             .border_color(self.c.line)
             .child(
                 self.muted()

@@ -7,9 +7,9 @@ use gpui_kit::base::{Button, Popup, TestSupportExt as _, Tooltip};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent, Render, RenderOnce,
-    SharedString, TextRun, Window, div, px,
+    SharedString, TextRun, Window, div,
 };
-use screen_kit::{fonts, print};
+use screen_kit::{fonts, print, px};
 
 use crate::controls::halo;
 use crate::glyph::{Glyph, glyph};
@@ -32,7 +32,7 @@ fn paper(c: &Theme) -> gpui_kit::Div {
         .px(px(PADDING))
         .py(px(8.))
         .rounded(px(CONTROL))
-        .border_1()
+        .border(px(1.))
         .border_color(c.line_strong)
         .bg(c.surface)
         .shadow(c.lifted())

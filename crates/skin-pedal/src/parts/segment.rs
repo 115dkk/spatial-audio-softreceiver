@@ -5,8 +5,8 @@
 use std::fmt::Write as _;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, SharedString, div, linear_color_stop, linear_gradient, px};
-use screen_kit::art;
+use gpui_kit::{Div, SharedString, div, linear_color_stop, linear_gradient};
+use screen_kit::{art, px};
 
 use super::print::{Type, say};
 use crate::materials::{blur, drawing, drop_shadow, inset_shadow, spread};

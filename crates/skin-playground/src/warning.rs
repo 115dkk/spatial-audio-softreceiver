@@ -8,9 +8,9 @@ use gpui_kit::base::{Dialog, DialogChangeReason};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Background, BoxShadow, FocusHandle, FontWeight, Hsla, Window, div,
-    linear_color_stop, linear_gradient, px, rgb,
+    linear_color_stop, linear_gradient, rgb,
 };
-use screen_kit::{Frame, Scheme, fonts, print};
+use screen_kit::{Frame, Scheme, fonts, print, px};
 use screen_model::SkinQuestion;
 use ssr_types::app::Skin;
 
@@ -170,7 +170,7 @@ pub fn warning(frame: &Frame, window: &mut Window, cx: &mut App) -> Option<AnyEl
                         .child(
                             decide("skin-warning-no", own.no, false)
                                 .track_focus(&no)
-                                .border_1()
+                                .border(px(1.))
                                 .border_color(c.edge)
                                 .hover(|style| style.bg(c.raised))
                                 .active(|style| style.bg(c.line)),

@@ -1225,6 +1225,80 @@ fn asio_sdk_license_stays_in_its_isolation_crate() {
     }
 }
 
+/// GPUI's own lengths do not follow the text size of Windows; the kit's do
+/// (ADR 0048).
+fn fixed_length(source: &str) -> Option<&str> {
+    let taken_from_gpui = source
+        .split("use gpui_kit::")
+        .skip(1)
+        .filter_map(|rest| rest.split(';').next())
+        .any(|items| {
+            items
+                .split(|c: char| !is_identifier_character(c))
+                .any(|item| item == "px")
+        });
+    if taken_from_gpui || source.contains("gpui_kit::px(") {
+        return Some("gpui_kit::px");
+    }
+    // `.border_1()`, `.gap_2()`, `.text_sm()` and the like. Nothing is nothing
+    // at any size, and `.flex_1()` is no length.
+    source.lines().find(|line| {
+        line.split('.').skip(1).any(|call| {
+            let Some((name, _)) = call.split_once("()") else {
+                return false;
+            };
+            name.rsplit_once('_').is_some_and(|(style, size)| {
+                let sized = size.parse::<u32>().is_ok_and(|size| size > 0)
+                    || matches!(size, "px" | "0p5" | "xs" | "sm" | "md" | "lg" | "xl");
+                sized
+                    && !style.starts_with("flex")
+                    && style.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+            })
+        })
+    })
+}
+
+#[test]
+fn the_skins_take_every_length_from_the_kit() {
+    let mut fixed = Vec::new();
+    for krate in first_party_crates() {
+        if !krate.name.starts_with("skin-") {
+            continue;
+        }
+        for file in rust_files(&krate.dir.join("src")) {
+            let source = strip_comments_and_literals(&fs::read_to_string(&file).unwrap());
+            if let Some(found) = fixed_length(&source) {
+                fixed.push(format!("{}: {}", relative_path(&file), found.trim()));
+            }
+        }
+    }
+    assert!(
+        fixed.is_empty(),
+        "use screen_kit::px:\n{}",
+        fixed.join("\n")
+    );
+}
+
+#[test]
+fn fixed_lengths_are_found() {
+    for source in [
+        "use gpui_kit::{App, px, size};",
+        "use gpui_kit::px;",
+        "div().w(gpui_kit::px(3.))",
+        "div().border_1().flex()",
+        "div().border_t_2()",
+        "div().text_sm()",
+    ] {
+        assert!(fixed_length(source).is_some(), "{source}");
+    }
+    for source in [
+        "use gpui_kit::{App, size};\nuse screen_kit::px;",
+        "div().min_w_0().flex_1().size_full().border(px(1.))",
+    ] {
+        assert_eq!(fixed_length(source), None, "{source}");
+    }
+}
+
 #[test]
 fn asio_link_rules_reject_non_dll_owners_and_aliases() {
     let packages = workspace_dependency_packages();

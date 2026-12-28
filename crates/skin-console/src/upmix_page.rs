@@ -5,8 +5,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::{Popup, Radio, RadioGroup};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Role, SharedString, Window, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Role, SharedString, Window, div};
+use screen_kit::{print, px};
 use screen_model::format::one_decimal;
 use screen_model::profile::{kind_name, show_upmix_apply};
 use screen_model::status::endpoint_name;
@@ -290,7 +290,7 @@ fn chooser(d: &Draw, view: &EndpointUpmixView) -> Vec<AnyElement> {
             .mt(px(3.))
             .size(px(16.))
             .rounded_full()
-            .border_2()
+            .border(px(2.))
             .border_color(if checked { p.ink } else { p.control })
             .when(dim, |this| this.opacity(0.5))
             .children(checked.then(|| div().size(px(8.)).rounded_full().bg(p.ink)));
@@ -304,8 +304,8 @@ fn chooser(d: &Draw, view: &EndpointUpmixView) -> Vec<AnyElement> {
             .gap(px(12.))
             .px(px(14.))
             .py(px(10.))
-            .rounded(INNER)
-            .border_1()
+            .rounded(px(INNER))
+            .border(px(1.))
             .border_color(if checked { p.ink } else { p.line_strong })
             .when(checked, |this| {
                 this.shadow(vec![
@@ -367,7 +367,7 @@ fn chooser(d: &Draw, view: &EndpointUpmixView) -> Vec<AnyElement> {
         .flex_col()
         .gap(px(8.))
         .w_full()
-        .max_w(MEASURE)
+        .max_w(px(MEASURE))
         .children(radios);
     vec![
         Some(group.into_any_element()),

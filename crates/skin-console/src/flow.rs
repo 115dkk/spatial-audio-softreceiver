@@ -3,8 +3,8 @@
 //! A line moves only while its input has sound.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, Hsla, Pixels, Point, canvas, div, point, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Div, Hsla, Pixels, Point, canvas, div, point};
+use screen_kit::{design, print, px};
 use screen_model::entrance::{CAPTURE_LANES, app_label, app_mode, capture_state_word, lane_view};
 use screen_model::format::{
     codec_name, describe_format, describe_output_format, describe_output_mode,
@@ -276,8 +276,8 @@ fn stop(d: &Draw, title: &'static str) -> Div {
         .gap(px(2.))
         .px(px(12.))
         .py(px(10.))
-        .rounded(INNER)
-        .border_1()
+        .rounded(px(INNER))
+        .border(px(1.))
         .border_color(d.p.line_strong)
         .child(div().caption().text_color(d.p.text_2).child(print(title)))
 }
@@ -293,8 +293,8 @@ fn input_stop(d: &Draw, input: &Input, mark: Option<Option<f32>>) -> Div {
         .gap(px(8.))
         .h(px(NODE))
         .px(px(12.))
-        .rounded(INNER)
-        .border_1()
+        .rounded(px(INNER))
+        .border(px(1.))
         .border_color(p.line_strong)
         .child(
             div()
@@ -351,7 +351,7 @@ fn sound(line: &[Point<Pixels>], moved: Option<f32>, ink: Hsla, window: &mut gpu
     let mut walked = 0.;
     for pair in line.windows(2) {
         let (from, to) = (pair[0], pair[1]);
-        let length = f32::from(to.x - from.x).hypot((to.y - from.y).into());
+        let length = design(to.x - from.x).hypot(design(to.y - from.y));
         if length <= 0. {
             continue;
         }
@@ -470,8 +470,8 @@ fn turn(line: &mut Vec<Point<Pixels>>, corner: Point<Pixels>, along: Point<f32>)
         return;
     };
     let way = corner - from;
-    let long = f32::from(way.x).hypot(way.y.into()).max(f32::EPSILON);
-    let before = point(f32::from(way.x) / long, f32::from(way.y) / long);
+    let long = design(way.x).hypot(design(way.y)).max(f32::EPSILON);
+    let before = point(design(way.x) / long, design(way.y) / long);
     let bend = BEND.min(long);
     for step in 0..=6 {
         let (sin, cos) = (std::f32::consts::FRAC_PI_2 * step as f32 / 6.).sin_cos();
@@ -505,7 +505,7 @@ fn gather(p: &Palette, inputs: &[Input], moved: Option<f32>) -> impl IntoElement
             let own = |at: usize| {
                 let y = row(at);
                 let mut line = vec![point(bounds.left() + px(4.), y)];
-                let gap = f32::from(middle - y);
+                let gap = design(middle - y);
                 if gap.abs() < 1. {
                     line.push(point(trunk, y));
                     return line;
@@ -523,7 +523,7 @@ fn gather(p: &Palette, inputs: &[Input], moved: Option<f32>) -> impl IntoElement
             };
             let shared = |at: usize| {
                 let y = row(at);
-                let gap = f32::from(middle - y);
+                let gap = design(middle - y);
                 let bend = BEND.min(gap.abs()) * gap.signum();
                 [point(trunk, y + px(bend)), point(trunk, middle)]
             };

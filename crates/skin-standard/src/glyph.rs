@@ -7,8 +7,9 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, Bounds, Canvas, ElementId, Hsla, PathBuilder, Pixels, Point,
-    Window, canvas, div, fill, point, px, size,
+    Window, canvas, div, fill, point, size,
 };
+use screen_kit::px;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Glyph {

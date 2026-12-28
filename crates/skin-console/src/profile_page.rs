@@ -5,8 +5,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::{Tab as TabPart, Tabs};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Role, SharedString, Window, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Role, SharedString, Window, div};
+use screen_kit::{print, px};
 use screen_model::Tone;
 use screen_model::format::one_decimal;
 use screen_model::profile::{
@@ -60,7 +60,7 @@ fn kind(d: &Draw) -> AnyElement {
             .gap(px(4.))
             .px(px(14.))
             .py(px(10.))
-            .rounded(INNER)
+            .rounded(px(INNER))
             .bg(p.raised)
             .child(
                 div()
@@ -148,8 +148,8 @@ fn tabs(d: &Draw, open: ProfileKind) -> impl IntoElement {
             .flex()
             .gap(px(2.))
             .p(px(3.))
-            .rounded(INNER)
-            .border_1()
+            .rounded(px(INNER))
+            .border(px(1.))
             .border_color(p.line)
             .bg(p.raised)
             .children(tabs),
@@ -377,18 +377,18 @@ fn channels(d: &Draw) -> AnyElement {
         .flex()
         .w_full()
         .max_w(px(columns as f32 * 224.))
-        .rounded(INNER)
-        .border_1()
+        .rounded(px(INNER))
+        .border(px(1.))
         .border_color(p.line)
         .children(rows.chunks(tall).enumerate().map(|(at, column)| {
-            let radius = INNER - px(1.);
+            let radius = px(INNER) - px(1.);
             div()
                 .flex()
                 .flex_col()
                 .flex_basis(px(0.))
                 .flex_grow(1.)
                 .min_w_0()
-                .when(at > 0, |this| this.border_l_1().border_color(p.line))
+                .when(at > 0, |this| this.border_l(px(1.)).border_color(p.line))
                 .child(
                     line()
                         .bg(p.raised)
@@ -399,7 +399,7 @@ fn channels(d: &Draw) -> AnyElement {
                 )
                 .children(column.iter().map(|row| {
                     line()
-                        .border_t_1()
+                        .border_t(px(1.))
                         .border_color(p.line)
                         .child(
                             number()
@@ -494,7 +494,7 @@ fn foot(d: &Draw, kind: ProfileKind) -> AnyElement {
         .items_start()
         .gap(px(8.))
         .pt(px(14.))
-        .border_t_1()
+        .border_t(px(1.))
         .border_color(d.p.line)
         .child(first)
         .children(why.map(|words| d.hint(words)))

@@ -20,6 +20,7 @@
 //!   elevated `ssr-setup` runs (ADR 0032).
 //! * `apartment` (Windows): keeps the multithreaded apartment, and the audio
 //!   DLLs COM loaded into it, until the process exits.
+//! * `text_size` (Windows): the text size of the accessibility settings.
 //! * `qpc`, `mmcss` (Windows): QueryPerformanceCounter and MMCSS "Pro Audio"
 //!   registration for real-time threads.
 //!
@@ -72,6 +73,8 @@ pub mod sal;
 pub mod session;
 #[cfg(windows)]
 pub mod spatial;
+#[cfg(windows)]
+pub mod text_size;
 
 #[cfg(windows)]
 pub use host::WindowsHost;

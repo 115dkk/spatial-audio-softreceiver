@@ -11,9 +11,9 @@ use gpui_kit::base::{Button, ElementExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Bounds, Div, FontWeight, IntoElement, Pixels, Role, SharedString, Window, canvas, div,
-    fill, point, px, size,
+    fill, point, size,
 };
-use screen_kit::{art, print};
+use screen_kit::{art, print, px};
 use screen_model::Tab;
 use screen_model::power::power_state;
 
@@ -64,7 +64,7 @@ impl Ui {
             .flex()
             .justify_center()
             .bg(self.c.surface)
-            .border_b_1()
+            .border_b(px(1.))
             .border_color(self.c.line)
             .child(
                 row(if self.narrow { 12. } else { 28. })

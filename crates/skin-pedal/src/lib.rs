@@ -33,9 +33,9 @@ use std::time::Duration;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, Context, Entity, FocusHandle, KeyDownEvent, Pixels, Render, ScrollHandle, Task,
-    Window, px,
+    Window,
 };
-use screen_kit::{Frame, Screen};
+use screen_kit::{Frame, Screen, px};
 use screen_model::Tab;
 use screen_model::map::BelowLegend;
 use ssr_types::app::Phase;

@@ -9,6 +9,7 @@
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Div, ElementId, KeyDownEvent, Role, SharedString, Stateful, div};
+use screen_kit::px;
 use screen_model::profile::{
     KINDS, LAYOUTS, brir_dialog, channel_table, correction_dialog, kind_name, layout_hint,
     layout_locked, profile_tab,
@@ -278,7 +279,7 @@ fn channels(scope: &Scope) -> Stateful<Div> {
                 .items_center()
                 .gap(scope.px(10.))
                 .h(scope.px(26.))
-                .border_b_1()
+                .border_b(px(1.))
                 .border_color(scope.palette.rule_2)
                 .child(
                     say(scope, NUMBER, row.channel.to_string())

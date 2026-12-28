@@ -36,6 +36,8 @@ pub struct Scene {
     pub size: (f32, f32),
     /// Device pixels per pixel.
     pub scale: f32,
+    /// Windows' text size.
+    pub text_scale: f32,
     pub autostart: Option<bool>,
     pub update: UpdateState,
     /// Intents get no answer, so a control stays as it is while sending.
@@ -50,6 +52,7 @@ impl Scene {
             scheme: Scheme::Light,
             size: (1280., 800.),
             scale: 1.,
+            text_scale: 1.,
             autostart: Some(false),
             update: UpdateState {
                 current: "0.15.0".to_owned(),
@@ -82,6 +85,11 @@ impl Scene {
 
     pub fn size(mut self, width: f32, height: f32) -> Self {
         self.size = (width, height);
+        self
+    }
+
+    pub fn text_scale(mut self, scale: f32) -> Self {
+        self.text_scale = scale;
         self
     }
 
@@ -249,11 +257,16 @@ impl PlatformTextSystem for Listener {
 }
 
 /// Holds the skin's view, as the app's root view does.
-struct Host(AnyView);
+struct Host(Entity<Screen>, AnyView);
 
 impl Render for Host {
-    fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl IntoElement {
-        div().size_full().child(self.0.clone())
+    fn render(
+        &mut self,
+        window: &mut Window,
+        cx: &mut gpui_kit::Context<Self>,
+    ) -> impl IntoElement {
+        crate::follow_text_size(&self.0, window, cx);
+        div().size_full().child(self.1.clone())
     }
 }
 
@@ -313,6 +326,7 @@ impl Stage {
             cx.new(|cx| {
                 let mut screen = Screen::new(scene.snapshot, scene.tab, backend, cx);
                 screen.set_scheme(Some(scene.scheme), cx);
+                screen.set_text_scale(scene.text_scale, cx);
                 screen.updated(scene.update, cx);
                 screen
             })
@@ -321,8 +335,8 @@ impl Stage {
         let shown = screen.clone();
         let window = cx
             .open_window(size(px(width), px(height)), move |window, cx| {
-                let view = build(shown, window, cx);
-                let host = cx.new(|_| Host(view));
+                let view = build(shown.clone(), window, cx);
+                let host = cx.new(|_| Host(shown, view));
                 cx.new(|cx| Root::new(host, window, cx))
             })
             .expect("a headless window opens")
@@ -539,6 +553,24 @@ impl Stage {
             .cx
             .update(|cx| self.screen.read(cx).page().max_offset());
         (f32::from(hidden.x), f32::from(hidden.y))
+    }
+
+    /// Every control and where it is, by its name and from the top down.
+    pub fn places(&mut self) -> Vec<(String, Bounds<Pixels>)> {
+        self.on_window(|window, _| {
+            let elements = window.elements().into_iter();
+            let mut all: Vec<_> = elements
+                .map(|it| (format!("{:?}", it.path()), it.bounds()))
+                .collect();
+            all.sort_by(|(a, x), (b, y)| {
+                let across = |at: &Bounds<Pixels>| f32::from(at.left());
+                let down = |at: &Bounds<Pixels>| f32::from(at.top());
+                a.cmp(b)
+                    .then(down(x).total_cmp(&down(y)))
+                    .then(across(x).total_cmp(&across(y)))
+            });
+            all
+        })
     }
 
     /// The controls that reach past the left or the right edge of the window,

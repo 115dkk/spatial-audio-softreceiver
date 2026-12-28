@@ -2,8 +2,8 @@
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{FontWeight, IntoElement, Role, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{FontWeight, IntoElement, Role, SharedString, div};
+use screen_kit::{print, px};
 use ssr_types::app::{Intent, OutputChoice};
 use ssr_types::ports::DeviceId;
 
@@ -72,7 +72,7 @@ impl Ui {
                 .py(px(8.))
                 .pl(px(left))
                 .pr(px(right))
-                .when(at > 0, |it| it.border_t_1().border_color(c.line))
+                .when(at > 0, |it| it.border_t(px(1.)).border_color(c.line))
                 .child(
                     sized(theme::BODY)
                         .flex_1()
@@ -92,7 +92,7 @@ impl Ui {
             .flex_col()
             .rounded(px(corner))
             .bg(c.surface)
-            .border_1()
+            .border(px(1.))
             .border_color(c.line)
             .children(rows)
     }

@@ -6,9 +6,9 @@
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, ElementId, Role, SharedString, div, px};
-use screen_kit::Announce;
+use gpui_kit::{AnyElement, Div, ElementId, Role, SharedString, div};
 use screen_kit::model::Band;
+use screen_kit::{Announce, px};
 use screen_model::Tone as Meaning;
 use screen_model::banner::{BannerAction, band};
 use ssr_types::app::Phase;
@@ -95,7 +95,7 @@ fn field(scope: &Scope, entry: &Band, index: usize) -> AnyElement {
         .pl(scope.px(16.))
         .pr(scope.px(14.))
         .py(scope.px(10.))
-        .border_1()
+        .border(px(1.))
         .border_color(scope.palette.rule)
         .rounded(scope.px(10.))
         .child(led(scope, tone, Glow::On, LedSize::Md))

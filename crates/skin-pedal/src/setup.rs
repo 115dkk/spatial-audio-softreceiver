@@ -7,7 +7,8 @@
 //! and every light of the box is dark.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, Role, SharedString, Stateful, div, px};
+use gpui_kit::{AnyElement, Div, Role, SharedString, Stateful, div};
+use screen_kit::px;
 use screen_model::entrance::{
     ENTRANCE_KINDS, entrance_blocked, entrance_gets, entrance_key, entrance_name, entrance_needs,
     entrance_of, step_index, step_labels, switch_target,
