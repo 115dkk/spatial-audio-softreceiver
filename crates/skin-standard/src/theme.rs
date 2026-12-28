@@ -9,8 +9,8 @@
 //! * Which input a sound came in through, on the map and its legend, which
 //!   names each, so colour is never the only cue.
 
-use gpui_kit::{BoxShadow, Hsla, px, rgb};
-use screen_kit::Scheme;
+use gpui_kit::{BoxShadow, Hsla, rgb};
+use screen_kit::{Scheme, px};
 use screen_model::Tone;
 
 /// Both palettes keep text at 4.5:1 or better on every ground it stands on,

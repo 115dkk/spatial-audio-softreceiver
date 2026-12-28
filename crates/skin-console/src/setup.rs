@@ -3,8 +3,8 @@
 //! what moves it.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::Tone;
 use screen_model::entrance::{
     ENTRANCE_KINDS, entrance_blocked, entrance_gets, entrance_key, entrance_name, entrance_needs,

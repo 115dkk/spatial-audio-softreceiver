@@ -217,6 +217,14 @@ jobs:
         timeout-minutes: 10
         run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90 -Pictures (Join-Path $env:RUNNER_TEMP 'app-smoke')
 
+      # GPUI does not read this setting, so the app does (ADR 0048), and only
+      # a Windows can say whether it does.
+      - name: The same at a larger text size of Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./tools/ci/app-smoke.ps1 -Build ${{ matrix.profile }} -Features spatial-softreceiver/updater -Seconds 90 -TextSize 150 -Pictures (Join-Path $env:RUNNER_TEMP 'app-smoke/text-150')
+
       # The only sight of the app on Windows before it is released.
       - name: Upload the pictures of the window
         if: always() && runner.os == 'Windows'

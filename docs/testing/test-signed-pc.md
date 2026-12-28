@@ -447,7 +447,7 @@ powershell -ExecutionPolicy Bypass -File .\spatial-format.ps1 -Endpoint 0 -Set D
 
 `set.status`가 `Succeeded`면 `spatial-trace.ps1`을 한 번 더 실행하면서 소리를 재생하고, 그 파일도 함께 보내 주십시오. 빌드 26300은 전에 이 요청에 `AccessDenied`로 답한 적이 있습니다. 답이 무엇이든 알려 주시면 도움이 됩니다.
 
-SpatialAudioLab의 소스를 본 분도 위 두 스크립트의 출력 파일은 그대로 보내 주셔도 됩니다. 직접 비교하거나 정리한 결과와 코드는 받지 않습니다(ADR 0005의 2026-12-28 덧붙임).
+SpatialAudioLab의 소스를 본 분도 스크립트의 출력 파일과 Windows에서 직접 본 것(레지스트리를 비교한 결과 포함)을 보내 주셔도 됩니다. SpatialAudioLab의 소스에서 나온 코드와 글은 받지 않습니다(ADR 0005의 2026-12-28 덧붙임).
 
 `Spatial SoftReceiver`(엔드포인트 0)와 `Spatial SoftReceiver Music`(엔드포인트 1)에 대해 각각:
 

@@ -2,8 +2,8 @@
 //! their rules as tables (law 6), the PC and the driver as facts.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, SharedString, Window, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, SharedString, Window, div};
+use screen_kit::{print, px};
 use screen_model::entrance::{
     ENTRANCE_KINDS, app_mode, entrance_blocked, entrance_gets, entrance_name, entrance_needs,
 };

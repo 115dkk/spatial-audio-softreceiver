@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyView, App, Context, Div, FontWeight, Render, SharedString, Window, div, px};
-use screen_kit::{fonts, print};
+use gpui_kit::{AnyView, App, Context, Div, FontWeight, Render, SharedString, Window, div};
+use screen_kit::{fonts, print, px};
 
 use crate::controls::Type;
 use crate::theme::{Palette, SOFT};
@@ -30,7 +30,7 @@ pub(crate) fn plate(p: &Palette, words: SharedString) -> Div {
         .max_w(px(300.))
         .px(px(10.))
         .py(px(6.))
-        .rounded(SOFT)
+        .rounded(px(SOFT))
         .bg(p.ink)
         .text_color(p.on_ink)
         .font_family(fonts::PRETENDARD)

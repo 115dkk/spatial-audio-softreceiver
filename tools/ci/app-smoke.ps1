@@ -24,7 +24,11 @@ param(
     # A folder for the pictures of the window and of the whole screen. None
     # are taken without it. The screen's picture shows whatever is on the
     # desktop, so this is for runners.
-    [string] $Pictures = ''
+    [string] $Pictures = '',
+    # Windows' text size in percent (Settings > Accessibility > Text size) for
+    # this run. The app's log must name it, and then the size it goes back to
+    # while the window is open. 0 leaves the setting alone.
+    [ValidateRange(0, 225)] [int] $TextSize = 0
 )
 $ErrorActionPreference = 'Continue'
 $AppName = 'spatial-softreceiver'
@@ -134,6 +138,19 @@ function Show-Aftermath {
     if (-not $events) { Write-Host '    none' }
 }
 
+# The value behind the slider in Windows' settings.
+$TextSizeKey = 'HKCU:\Software\Microsoft\Accessibility'
+function Set-TextSize([int] $percent) {
+    $null = New-Item -Path $TextSizeKey -Force -ErrorAction SilentlyContinue
+    Set-ItemProperty -Path $TextSizeKey -Name TextScaleFactor -Value $percent -Type DWord
+}
+
+# How often the app's log named this size.
+function Measure-TextSize([int] $percent) {
+    $log = Join-Path $env:LOCALAPPDATA 'Spatial SoftReceiver\app.log'
+    @(Select-String -LiteralPath $log -SimpleMatch "the text size of Windows is $percent %" -ErrorAction SilentlyContinue).Count
+}
+
 Show 'Display adapters' { Show-Display }
 if ($Pictures) { Show 'What takes the pictures' { Initialize-Pictures } }
 
@@ -143,6 +160,10 @@ if ($Features) { $arguments += @('--features', $Features) }
 $arguments += @('--', '--smoke', "$Seconds")
 Write-Host "cargo $($arguments -join ' ')"
 $env:SSR_SMOKE_HOLD = "$Hold"
+if ($TextSize) {
+    $before = (Measure-TextSize $TextSize), (Measure-TextSize 100)
+    Set-TextSize $TextSize
+}
 $cargo = Start-Process -FilePath 'cargo' -ArgumentList $arguments -NoNewWindow -PassThru
 # Without the handle the exit code is lost once the process is gone.
 $null = $cargo.Handle
@@ -160,6 +181,7 @@ while (-not $cargo.WaitForExit(500)) {
         $pictured = $true
         $id = $app.Id
         Show 'Pictures of the window' { Save-Pictures $id $Pictures }
+        if ($TextSize) { Set-TextSize 100 }
     }
     if (-not $dumped -and $age -ge $DumpAfter) {
         $dumped = $true
@@ -176,6 +198,16 @@ if ($code -eq 0) {
 } else {
     Show 'After the failed smoke: Application log' { Show-Aftermath }
     Show 'app.log after the failed smoke' { Show-AppLog }
+}
+if ($TextSize) {
+    Set-TextSize 100
+    $told = (Measure-TextSize $TextSize) - $before[0]
+    $changed = (Measure-TextSize 100) - $before[1]
+    Write-Host "app-smoke: the app started at $TextSize % ($told times in its log) and followed the change to 100 % ($changed times)"
+    if ($code -eq 0 -and (-not $told -or -not $changed)) {
+        Write-Host '::error::the app does not follow the text size of Windows'
+        $code = 1
+    }
 }
 # A pwsh step reports any failure of this script as exit code 1 (pwsh -Command
 # does that to codes other than 0); cargo's own line above has the real one.

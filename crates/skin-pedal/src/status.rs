@@ -13,7 +13,8 @@ use std::rc::Rc;
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ContentMask, Pixels, Point, canvas, div, px, relative};
+use gpui_kit::{AnyElement, ContentMask, Pixels, Point, canvas, div, relative};
+use screen_kit::px;
 use screen_model::entrance::{app_mode, pickers_locked};
 use ssr_types::app::Phase;
 

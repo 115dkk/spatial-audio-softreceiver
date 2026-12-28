@@ -11,9 +11,9 @@ use gpui_kit::base::{ElementExt as _, Tab, Tabs, TestSupportExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Bounds, Div, FocusHandle, FontWeight, IntoElement, Pixels, Role, ScrollHandle,
-    SharedString, Window, div, px,
+    SharedString, Window, div,
 };
-use screen_kit::print;
+use screen_kit::{design, print, px};
 use screen_model::format::one_decimal;
 use screen_model::profile::{
     FileDialog, GAIN_MAX, GAIN_MIN, KINDS, LAYOUTS, brir_dialog, change_hint, channel_table,
@@ -51,7 +51,7 @@ impl Beside {
     fn down(&self, page: &ScrollHandle) -> f32 {
         let it = self.0.get();
         // Where it stands at rest, if that is nearer the page's top.
-        let gone = GAP.min(it.top) - f32::from(page.offset().y) - it.top;
+        let gone = GAP.min(it.top) - design(page.offset().y) - it.top;
         gone.min(it.tall - it.map).max(0.)
     }
 
@@ -126,8 +126,8 @@ impl Ui {
                     .on_prepaint(beside.measures(
                         |it, bounds, page| {
                             let top = bounds.top() - page.bounds().top() - page.offset().y;
-                            it.top = f32::from(top);
-                            it.tall = f32::from(bounds.size.height);
+                            it.top = design(top);
+                            it.tall = design(bounds.size.height);
                         },
                         &self.page,
                     )),
@@ -138,7 +138,7 @@ impl Ui {
                     .w(px(side))
                     .pt(px(beside.down(&self.page)))
                     .child(map.on_prepaint(beside.measures(
-                        |it, bounds, _| it.map = f32::from(bounds.size.height),
+                        |it, bounds, _| it.map = design(bounds.size.height),
                         &self.page,
                     ))),
             )
@@ -168,7 +168,7 @@ impl Ui {
                 .set_position(at + 1, KINDS.len())
                 .h(px(44.))
                 .px(px(12.))
-                .border_b_2()
+                .border_b(px(2.))
                 .border_color(if chosen {
                     c.mark
                 } else {
@@ -217,7 +217,7 @@ impl Ui {
                     .mt(px(4.))
                     .flex()
                     .gap(px(4.))
-                    .border_b_1()
+                    .border_b(px(1.))
                     .border_color(c.line)
                     .children(tabs),
             )
@@ -437,7 +437,7 @@ impl Ui {
             row(8.)
                 .h(px(36.))
                 .min_w_0()
-                .border_t_1()
+                .border_t(px(1.))
                 .border_color(c.line)
                 .child(
                     self.muted()

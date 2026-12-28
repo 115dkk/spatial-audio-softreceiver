@@ -3,8 +3,8 @@
 use std::fmt::Write as _;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, Hsla, Pixels, div, linear_color_stop, linear_gradient, px, relative};
-use screen_kit::{Art, art};
+use gpui_kit::{Div, Hsla, Pixels, div, linear_color_stop, linear_gradient, relative};
+use screen_kit::{Art, art, px};
 
 use crate::theme::{Brand, css};
 

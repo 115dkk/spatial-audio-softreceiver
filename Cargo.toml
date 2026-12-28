@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.32.0"
+version = "0.33.1"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
@@ -65,6 +65,7 @@ windows-core = "0.62.2"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
     "UI_Notifications",
+    "UI_ViewManagement",
     "Wdk_System_SystemInformation",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Properties",

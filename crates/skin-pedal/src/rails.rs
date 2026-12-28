@@ -6,8 +6,9 @@ use gpui_kit::base::{Button, TestSupportExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Div, ElementId, FocusHandle, IntoElement, KeyDownEvent, Role, SharedString, Stateful,
-    Window, div, px,
+    Window, div,
 };
+use screen_kit::px;
 use screen_model::power::{
     Signal, brir_in_use, lit_lanes, power_lamp, power_word, signals, upmix_applied,
 };
@@ -413,7 +414,12 @@ pub(crate) fn foot(scope: &Scope, power: Switch) -> Div {
         .names
         .product;
     let own = scope.t.names.product;
-    let plate = nameplate(scope, brand, (own != brand).then_some(own), scope.room);
+    // From this width on, the middle of the box is clear of the keys.
+    let middle = scope.size.0 >= 920.;
+    let size = if middle { scope.room } else { Room::Narrow };
+    let plate = nameplate(scope, brand, (own != brand).then_some(own), size)
+        .id("nameplate")
+        .test_support();
     let row = div()
         .flex_none()
         .relative()
@@ -433,7 +439,7 @@ pub(crate) fn foot(scope: &Scope, power: Switch) -> Div {
         .gap(scope.px(if narrow { 12. } else { 18. }))
         .child(indicators(scope))
         .child(power);
-    if narrow {
+    if !middle {
         return row
             .child(div().flex_none().pb(scope.px(14.)).child(plate))
             .child(end);

@@ -4,8 +4,8 @@
 //! by the same number, as an equipment panel prints what its lamps mean.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, FontWeight, SharedString, Stateful, div, px};
-use screen_kit::print;
+use gpui_kit::{Div, FontWeight, SharedString, Stateful, div};
+use screen_kit::{print, px};
 
 use super::led::{Glow, LedSize, led};
 use super::print::{FINE, LABEL, Type, VALUE, group, say};
@@ -60,7 +60,7 @@ impl Notes {
                 .items_start()
                 .gap(scope.px(10.))
                 .py(scope.px(7.))
-                .when(index > 0, |it| it.border_t_1().border_color(rule))
+                .when(index > 0, |it| it.border_t(px(1.)).border_color(rule))
                 .child(
                     div()
                         .flex()
@@ -101,7 +101,7 @@ fn number(scope: &Scope, number: usize) -> Div {
         .h(scope.px(17.))
         .px(scope.px(4.))
         .rounded(scope.px(9.))
-        .border_1()
+        .border(px(1.))
         .border_color(ink)
         .child(
             NUMBER

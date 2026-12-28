@@ -10,8 +10,9 @@ use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, ClickEvent, Div, FocusHandle, KeyDownEvent, Pixels, Role, SharedString, Stateful, Window,
-    canvas, div, px,
+    canvas, div,
 };
+use screen_kit::px;
 
 use crate::scope::Scope;
 use crate::theme::WHITE;
@@ -221,7 +222,7 @@ pub(crate) fn focus_ring(
             .absolute()
             .inset(-scope.px(clear + 2.))
             .rounded(radius + px(clear + 2.))
-            .border_2()
+            .border(px(2.))
             .border_color(scope.palette.ink)
             .child(
                 canvas(

@@ -7,28 +7,28 @@
 //! controls and the input marks are 3:1 on `surface`. The four input colours
 //! stay apart under protanopia, deuteranopia and tritanopia.
 
-use gpui_kit::{Background, BoxShadow, Hsla, Pixels, Rgba, px, rgb, rgba};
-use screen_kit::Scheme;
+use gpui_kit::{Background, BoxShadow, Hsla, Rgba, rgb, rgba};
+use screen_kit::{Scheme, px};
 use screen_model::Tone;
 
 /// Text a person reads or operates.
-pub(crate) const BODY: Pixels = px(14.);
+pub(crate) const BODY: f32 = 14.;
 /// Captions and secondary facts.
-pub(crate) const CAPTION: Pixels = px(13.);
+pub(crate) const CAPTION: f32 = 13.;
 /// A keyboard hint and the map's names.
-pub(crate) const TINY: Pixels = px(12.);
+pub(crate) const TINY: f32 = 12.;
 /// A section's heading and the health sentence.
-pub(crate) const HEAD: Pixels = px(16.);
+pub(crate) const HEAD: f32 = 16.;
 
 /// The height of every control that stands in a row of others.
-pub(crate) const CONTROL: Pixels = px(34.);
+pub(crate) const CONTROL: f32 = 34.;
 /// Corners: a panel, a table inside it, a control.
-pub(crate) const PANEL: Pixels = px(12.);
-pub(crate) const INNER: Pixels = px(10.);
-pub(crate) const SOFT: Pixels = px(8.);
+pub(crate) const PANEL: f32 = 12.;
+pub(crate) const INNER: f32 = 10.;
+pub(crate) const SOFT: f32 = 8.;
 
 /// The widest a sentence runs: forty em of the body size.
-pub(crate) const MEASURE: Pixels = px(560.);
+pub(crate) const MEASURE: f32 = 560.;
 
 /// A status colour on the page and behind its own word.
 #[derive(Clone, Copy, Debug, PartialEq)]

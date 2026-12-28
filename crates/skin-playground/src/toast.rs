@@ -9,10 +9,10 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::TOP_PRIORITY;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, ElementId, Entity, FontWeight, Pixels, Role,
-    deferred, div, ease_out_quint, px,
+    Animation, AnimationExt as _, AnyElement, ElementId, Entity, FontWeight, Role, deferred, div,
+    ease_out_quint,
 };
-use screen_kit::{Announce, print};
+use screen_kit::{Announce, print, px};
 use ssr_i18n::screen::Own;
 
 use crate::emoji;
@@ -31,13 +31,13 @@ pub(crate) fn toasts(
     own: &'static Own,
     hype: &Entity<Hype>,
     toasts: &[Toast],
-    window: Pixels,
+    window: f32,
     on_top: bool,
 ) -> Option<AnyElement> {
     if toasts.is_empty() {
         return None;
     }
-    let width = px(WIDTH).min(window - px(32.));
+    let width = px(WIDTH.min(window - 32.));
     let stack = div()
         .id("playground-toasts")
         .test_support()

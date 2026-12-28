@@ -4,8 +4,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::{Button, FocusTrapElement as _, ScrollBounce};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, MouseButton, Role, SharedString, Window, deferred, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Div, MouseButton, Role, SharedString, Window, deferred, div};
+use screen_kit::{print, px, viewport};
 use screen_model::Tab;
 use screen_model::power::power_state;
 use ssr_types::app::Phase;
@@ -48,7 +48,7 @@ pub(crate) fn sidebar(
     let p = &d.p;
     let t = d.t;
     let phase = &d.snapshot.phase;
-    let height = f32::from(window.viewport_size().height);
+    let height = viewport(window).height;
     let short = height < SHORT;
     let brand = div()
         .flex()
@@ -69,7 +69,7 @@ pub(crate) fn sidebar(
                 .gap(px(10.))
                 .h(px(36.))
                 .px(px(10.))
-                .rounded(SOFT)
+                .rounded(px(SOFT))
                 .bg(p.raised)
                 .child(Icon::Setup.draw(p.text, px(16.)))
                 .child(print(t.wizard.heading))
@@ -178,7 +178,7 @@ fn page_item(d: &Draw, tab: Tab, current: bool) -> AnyElement {
         .gap(px(10.))
         .h(px(36.))
         .px(px(10.))
-        .rounded(SOFT)
+        .rounded(px(SOFT))
         .text_color(ink)
         .line_height(px(21.))
         .cursor_pointer()
@@ -251,7 +251,7 @@ fn subnav(d: &Draw, sections: &[Section], here: usize) -> Div {
                 .px(px(8.))
                 .py(px(4.))
                 .rounded(px(6.))
-                .text_size(CAPTION)
+                .text_size(px(CAPTION))
                 .line_height(px(20.))
                 .text_color(if current { p.text } else { p.text_2 })
                 .cursor_pointer()
@@ -314,8 +314,8 @@ fn engine_card(d: &Draw, low: bool) -> AnyElement {
         .gap(px(4.))
         .px(px(12.))
         .py(px(10.))
-        .rounded(INNER)
-        .border_1()
+        .rounded(px(INNER))
+        .border(px(1.))
         .border_color(p.line)
         .bg(p.bg)
         .caption()
@@ -352,7 +352,7 @@ fn engine_card(d: &Draw, low: bool) -> AnyElement {
             div()
                 .pt(px(6.))
                 .mt(px(2.))
-                .border_t_1()
+                .border_t(px(1.))
                 .border_color(p.line)
                 .text_color(p.text_2)
                 .child(print(device).at_most(2))

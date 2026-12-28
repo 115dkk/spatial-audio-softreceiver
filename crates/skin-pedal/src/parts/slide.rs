@@ -8,8 +8,9 @@ use gpui_kit::base::{Button, TestSupportExt as _, Transition, transition};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Div, ElementId, IntoElement, MouseButton, Role, SharedString, Window, div,
-    linear_color_stop, linear_gradient, px,
+    linear_color_stop, linear_gradient,
 };
+use screen_kit::px;
 
 use super::choice::{Rove, Stop, focus_ring, near};
 use super::keyart::slot_shadows;

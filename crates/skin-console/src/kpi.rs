@@ -3,8 +3,8 @@
 
 use gpui_kit::canvas;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, div, point, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Div, div, point};
+use screen_kit::{print, px};
 use screen_model::format::{count, one_decimal};
 use ssr_types::status::{ClockStatus, EngineStatus};
 
@@ -84,14 +84,14 @@ pub(crate) fn panel(d: &Draw, item: usize, cx: &mut App) -> AnyElement {
                 div()
                     .flex()
                     .flex_1()
-                    .rounded(INNER)
-                    .border_1()
+                    .rounded(px(INNER))
+                    .border(px(1.))
                     .border_color(d.p.line)
                     .children(tiles.enumerate().map(|(at, tile_at)| {
                         tile(tile_at)
                             .flex_basis(px(0.))
                             .flex_grow(1.)
-                            .when(at > 0, |this| this.border_l_1().border_color(d.p.line))
+                            .when(at > 0, |this| this.border_l(px(1.)).border_color(d.p.line))
                     })),
             )
     };

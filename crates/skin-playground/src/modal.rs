@@ -12,9 +12,9 @@ use gpui_kit::base::{Dialog, DialogChangeReason};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Div, Entity, FocusHandle, FontWeight, Role,
-    SharedString, Window, div, ease_out_quint, px,
+    SharedString, Window, div, ease_out_quint,
 };
-use screen_kit::{Frame, Link, print};
+use screen_kit::{Frame, Link, print, px, viewport};
 use screen_model::SkinQuestion;
 use ssr_i18n::screen::Own;
 use ssr_types::app::Skin;
@@ -327,7 +327,7 @@ impl Desk<'_> {
             .flex()
             .flex_col()
             .rounded(px(12.))
-            .border_1()
+            .border(px(1.))
             .border_color(p.line)
             .bg(p.raised)
             .font_weight(FontWeight::BOLD)
@@ -339,7 +339,7 @@ impl Desk<'_> {
                     .gap(px(10.))
                     .px(px(12.))
                     .py(px(8.))
-                    .when(at > 0, |this| this.border_t_1().border_color(p.line))
+                    .when(at > 0, |this| this.border_t(px(1.)).border_color(p.line))
                     .children(sign.map(|sign| {
                         div()
                             .flex_none()
@@ -399,8 +399,8 @@ impl Desk<'_> {
     fn lay(&self, sheet: Sheet, focus: FocusHandle, window: &Window, cx: &mut App) -> AnyElement {
         let b = self.b;
         let p = &b.p;
-        let view = window.viewport_size();
-        let low = f32::from(view.height) < LOW;
+        let view = viewport(window);
+        let low = view.height < LOW;
         let (head, tile, sign) = if low {
             (56., 48., 26.)
         } else {
@@ -418,7 +418,7 @@ impl Desk<'_> {
             .flex()
             .flex_col()
             .w(px(WIDTH))
-            .max_h(view.height - px(32.))
+            .max_h(px(view.height - 32.))
             .rounded(px(CORNER))
             .bg(p.surface)
             .shadow(b.float.clone())
@@ -440,7 +440,7 @@ impl Desk<'_> {
                             .justify_center()
                             .size(px(tile))
                             .rounded(px(tile * 0.28))
-                            .border_1()
+                            .border(px(1.))
                             .border_color(p.line)
                             .bg(p.surface)
                             .shadow(p.lift.clone())
@@ -514,7 +514,7 @@ impl Desk<'_> {
                 .bg(gpui_kit::black().opacity(0.28))
                 .hover(|style| style.bg(gpui_kit::black().opacity(0.42)))
                 .active(|style| style.bg(gpui_kit::black().opacity(0.55)))
-                .focus_visible(|style| style.border_2().border_color(white))
+                .focus_visible(|style| style.border(px(2.)).border_color(white))
                 .child(cross(white)),
         )
     }

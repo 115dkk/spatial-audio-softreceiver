@@ -112,6 +112,7 @@ pub fn run(shot: Shot) -> Result<()> {
                 });
                 let mut screen = Screen::new(scene.snapshot, scene.tab, backend, cx);
                 screen.set_scheme(Some(scene.scheme), cx);
+                screen.set_text_scale(scene.text_scale, cx);
                 screen.updated(scene.update, cx);
                 screen
             });

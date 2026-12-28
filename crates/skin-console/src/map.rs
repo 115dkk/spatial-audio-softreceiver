@@ -8,9 +8,9 @@ use gpui_kit::TestSupportExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Bounds, Font, FontWeight, Hsla, Pixels, Point, Role, ShapedLine, SharedString,
-    TextAlign, TextRun, Window, canvas, div, point, px,
+    TextAlign, TextRun, Window, canvas, div, point,
 };
-use screen_kit::{fonts, moving, print};
+use screen_kit::{design, fonts, moving, print, px};
 use screen_model::map::{
     CONSOLE_GEOMETRY, Height, MapGeometry, ObjectOrder, PlacedDirection, PlacedObject,
     direction_height, direction_vector, height_of, object_status, place_directions_with,
@@ -168,7 +168,7 @@ pub(crate) fn panel(d: &Draw, item: usize, width: f32) -> AnyElement {
 fn geometry(side: f32) -> MapGeometry {
     let unit = f64::from(side) / CONSOLE_GEOMETRY.size;
     MapGeometry {
-        em: f64::from(f32::from(TINY)) / unit,
+        em: f64::from(TINY) / unit,
         ..CONSOLE_GEOMETRY
     }
 }
@@ -279,7 +279,7 @@ fn sounds(d: &Draw, directions: Rc<[DirectionView]>, side: f32) -> impl IntoElem
         let map = Map::new(bounds, side, &p);
         let names = Names::new();
         let placed = place_directions_with(&directions, map.g, |name| {
-            f64::from(f32::from(names.shape(name, p.text_2, window).width())) / f64::from(map.unit)
+            f64::from(design(names.shape(name, p.text_2, window).width())) / f64::from(map.unit)
         });
         let scene = engine.map_or(&[][..], |engine| &engine.scene);
         let objects = place_objects(scene, map.g, ObjectOrder::Scene);
@@ -395,7 +395,7 @@ impl<'a> Map<'a> {
         window: &Window,
     ) -> Bounds<Pixels> {
         let width = names.shape(name, self.p.text_2, window).width();
-        let half = point(width * 0.5 + px(2.), TINY * 0.5 + px(1.));
+        let half = point(width * 0.5 + px(2.), px(TINY) * 0.5 + px(1.));
         Bounds::from_corners(at - half, at + half)
     }
 
@@ -441,7 +441,7 @@ impl<'a> Map<'a> {
                 .into_iter()
                 .map(|turn: f32| {
                     let (sin, cos) = (side + turn * std::f32::consts::FRAC_PI_6).sin_cos();
-                    let edge = |half: Pixels, along: f32| f32::from(half) / along.abs().max(1e-3);
+                    let edge = |half: Pixels, along: f32| design(half) / along.abs().max(1e-3);
                     let reach = edge(half.width, cos).min(edge(half.height, sin)) + 7.;
                     let at = point_at + point(px(cos * reach), px(sin * reach));
                     Bounds::from_corners(
@@ -516,6 +516,6 @@ impl Names {
         };
         window
             .text_system()
-            .shape_line(SharedString::from(name.to_owned()), TINY, &[run], None)
+            .shape_line(SharedString::from(name.to_owned()), px(TINY), &[run], None)
     }
 }

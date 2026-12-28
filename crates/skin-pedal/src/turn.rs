@@ -6,7 +6,7 @@ use std::mem;
 use std::time::Duration;
 
 use gpui_kit::{App, Context, Entity, Pixels, Point, ScrollDelta, Task};
-use screen_kit::Screen;
+use screen_kit::{Screen, design};
 use screen_model::Moment;
 use screen_model::profile::{GAIN_MAX, GAIN_MIN, GAIN_STEP, gain};
 use screen_model::settings::asio_settings;
@@ -179,7 +179,7 @@ impl Pedal {
     pub(crate) fn pull(&mut self, dial: Dial, at: Point<Pixels>, cx: &mut Context<Self>) {
         if let Some((from, start)) = self.dial(dial).from {
             let moved = at - from;
-            let steps = f32::from(moved.x - moved.y) / PULL;
+            let steps = design(moved.x - moved.y) / PULL;
             self.turn_to(dial, |_| start + steps * dial.scale().2, cx);
         }
     }
@@ -301,7 +301,8 @@ impl Pedal {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{point, px};
+    use gpui_kit::point;
+    use screen_kit::px;
 
     use super::*;
 

@@ -3,8 +3,8 @@
 //! into. With app sound, the lanes and their apps.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Bounds, Div, FontWeight, IntoElement, div, fill, px, size};
-use screen_kit::{moving, print};
+use gpui_kit::{Bounds, Div, FontWeight, IntoElement, div, fill, size};
+use screen_kit::{moving, print, px};
 use screen_model::entrance::{
     CAPTURE_LANES, PASS_LANE, app_mode, capture_state_word, capture_tone, choose_app, lane_name,
     lane_view, picker_key, picker_options, pickers_locked,
@@ -111,7 +111,7 @@ impl Ui {
             .items_start()
             .gap(px(16.))
             .py(px(14.))
-            .border_t_1()
+            .border_t(px(1.))
             .border_color(self.c.line)
             .child(head)
             .child(rest.flex_1().min_w_0())
@@ -353,7 +353,7 @@ impl Ui {
         let line = |first: gpui_kit::AnyElement, app: Div, state: Div| {
             row(16.)
                 .py(px(10.))
-                .border_t_1()
+                .border_t(px(1.))
                 .border_color(c.line)
                 .child(div().flex_none().w(px(widths.0)).child(first))
                 .child(app.flex_1().min_w_0())
@@ -409,7 +409,7 @@ impl Ui {
             .child(
                 column(4.)
                     .pt(px(16.))
-                    .border_t_1()
+                    .border_t(px(1.))
                     .border_color(c.line)
                     // Why the pickers are locked comes first, next to them.
                     .children(locked.map(|why| self.hint(why).text_color(c.ink)))
