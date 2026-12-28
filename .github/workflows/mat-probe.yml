@@ -32,6 +32,8 @@ on:
       - tools/ci/audio-etw.ps1
       - tools/ci/property-reads.ps1
       - tools/ci/format-cache.ps1
+      - tools/ci/spatial-trace.ps1
+      - tools/ci/trace_events.py
       # What the driver accepts decides what Windows caches for the endpoint.
       - driver/core/ssr_core.h
       - driver/core/ssr_format.cpp
@@ -50,6 +52,39 @@ env:
   CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
 
 jobs:
+  # What each Windows can say about spatial encoders at all: the events its
+  # audio binaries declare for tools to read (TraceLogging metadata, which is
+  # data). ADR 0005 wants such a name seen by our own tool before anything
+  # stands on it: issue #150 named one, from a reader of SpatialAudioLab.
+  events:
+    name: Audio events Windows declares (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Events about encoders and spatial formats (tools/ci/trace_events.py)
+        shell: pwsh
+        run: |
+          $build = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          $files = @(Get-ChildItem "$env:SystemRoot\System32\*" -Include *.dll, *.exe |
+            Where-Object Name -Match 'audio|spatial|mmdev|Windows\.Media\.Devices' | ForEach-Object FullName)
+          $text = @(python tools/ci/trace_events.py --match 'encoder|spatialformat|spatialaudioformat|asar' @files 2>$null)
+          if ($LASTEXITCODE -ne 0) { throw "trace_events.py exited $LASTEXITCODE" }
+          # Files without a metadata block or a matching event say nothing here.
+          $kept = @(); $file = $null
+          foreach ($line in $text) {
+            if ($line -match '^[A-Z]:\\') { $file = $line }
+            elseif ($line -notmatch '^Provider ') { if ($file) { $kept += $file; $file = $null }; $kept += "  $line" }
+          }
+          $kept | ForEach-Object { Write-Host $_ }
+          $found = @($kept | Where-Object { $_ -match 'EncoderNotUsable' })
+          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`nEncoderNotUsable: $(if ($found) { "declared, ``$($found[0].Trim())``" } else { 'not declared' })`n"
+
   build:
     name: driver build (Release, x64)
     runs-on: windows-2022
@@ -348,6 +383,47 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: ./tools/ci/crash-dumps.ps1 -Folder (Join-Path $env:RUNNER_TEMP 'dumps')
+
+      # The recording that volunteers make with the test kit, on a Windows of
+      # its own: the WinRT and registry reads run only here, and a guide that
+      # asks people for a file must know that the file holds the answer.
+      - name: A volunteer's recording while a sound plays (tools/ci/spatial-trace.ps1)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          SSR_LANG: en
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'spatial-trace.json'
+          $sound = Start-Job -ArgumentList (Resolve-Path target/release/ssr-live.exe).Path, $env:RUNNER_TEMP {
+            param($exe, $temp)
+            Start-Sleep -Seconds 12
+            & $exe mat-probe --endpoint 0 --seconds 4 --out (Join-Path $temp 'trace.ssrdump') --truth (Join-Path $temp 'trace.truth.json') 2>&1 | Select-Object -Last 3
+          }
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/ci/spatial-trace.ps1 -Seconds 20 -Out $out
+          Receive-Job -Wait -AutoRemoveJob $sound
+          $trace = Get-Content -Raw -LiteralPath $out | ConvertFrom-Json
+          Write-Host '::group::The spatial state before and after'
+          $trace.spatial | ConvertTo-Json -Depth 8 | Write-Host
+          Write-Host '::endgroup::'
+          Write-Host '::group::Events by provider and name'
+          $trace.events | Group-Object { "$($_.provider) / $($_.event)" } | Sort-Object Count -Descending |
+            ForEach-Object { Write-Host ('{0,6}  {1}' -f $_.Count, $_.Name) }
+          Write-Host '::endgroup::'
+          $trace.events | Where-Object { $_.event -match 'encoder|AsarInitialize' } | Select-Object -First 20 |
+            ForEach-Object { Write-Host "$($_.time) $($_.provider) / $($_.event) $($_.fields | ConvertTo-Json -Compress)" }
+          if ($trace.error) { throw "spatial-trace.ps1: $($trace.error)" }
+          if (-not @($trace.events).Count) { throw 'the recording holds no event' }
+          foreach ($when in 'before', 'after') {
+            $state = $trace.spatial.$when
+            if ($state.error) { throw "${when}: $($state.error)" }
+            $zero = @($state.endpoints | Where-Object { $_.ours -eq 0 })
+            if ($zero.Count -ne 1) { throw "${when}: endpoint 0 is not in the recording" }
+            if ($zero[0].error) { throw "${when}: endpoint 0: $($zero[0].error)" }
+            if ($zero[0].active -notin 'WindowsSonic', 'DolbyAtmosForHomeTheater') { throw "${when}: endpoint 0 has the active format $($zero[0].active)" }
+            if (-not $zero[0].device_format.rate) { throw "${when}: endpoint 0 has no device format" }
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY "A volunteer's recording: $(@($trace.events).Count) events, endpoint 0 ``$($zero[0] | ConvertTo-Json -Compress -Depth 4)``, registered encoders ``$(ConvertTo-Json -InputObject @($trace.spatial.after.encoders) -Compress -Depth 4)```n"
 
       # mat-probe ended with 0xC0000374 (heap corruption) after 1.2 s and
       # printed nothing. Full page heap puts a guard page after every block,
