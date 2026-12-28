@@ -36,4 +36,4 @@ SpatialAudioLab(SAL)에는 라이선스가 없어서, 소스를 읽고 비슷한
 
 받지 않는 것이 이슈나 PR에 올라오면 옮겨 적거나 요약하지 않고, 그것을 읽은 작업자는 그 부분의 구현을 맡지 않습니다.
 
-첫 적용은 #150의 `EncoderNotUsable`입니다. `tools/ci/trace_events.py`가 Windows 바이너리에 공개된 이벤트 선언(TraceLogging 메타데이터)을 읽어, `windows-2022`, `windows-2025`, `windows-11-arm` 러너의 `audiosrv.dll`에 이 이벤트가 있는 것을 확인했습니다. 홈 시어터를 고를 때 Windows가 `Spatial\Encoder` 키에서 그 형식의 인코더를 찾는다는 것은 제보와 상관없이 우리 레지스트리 추적(`tools/ci/property-reads.ps1`, 2026-12-13)에 이미 있었습니다.
+첫 적용은 #150의 `EncoderNotUsable`입니다. `tools/ci/trace_events.py`가 Windows 바이너리에 공개된 이벤트 선언(TraceLogging 메타데이터)을 읽어, `windows-2022`, `windows-2025`, `windows-11-arm` 러너의 `audiosrv.dll`에 이 이벤트가 있는 것을 확인했습니다. 같은 방법으로 Windows가 공간 음향 인코더를 고르는 과정을 남기는 다른 이벤트도 찾았고, 그 뒤의 조사는 그 이벤트를 우리 스크립트로 기록해서 합니다.
