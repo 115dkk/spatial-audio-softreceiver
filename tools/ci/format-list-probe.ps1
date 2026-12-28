@@ -57,7 +57,11 @@ $trace = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardEr
 $null = $trace.Handle
 $limit = (Get-Date).AddSeconds(90)
 while (-not (Select-String -LiteralPath $said -SimpleMatch 'recording for' -Quiet -ErrorAction SilentlyContinue)) {
-    if ($trace.HasExited -or (Get-Date) -gt $limit) { throw "spatial-trace.ps1 did not start: $(Get-Content -Raw $said)" }
+    if ($trace.HasExited -or (Get-Date) -gt $limit) {
+        # It reports what went wrong on its output, as its last line of JSON.
+        $output = (Get-Content -LiteralPath $said, (Join-Path $OutDir 'trace.out') -ErrorAction SilentlyContinue) -join ' | '
+        throw "spatial-trace.ps1 did not start: $output"
+    }
     Start-Sleep -Milliseconds 500
 }
 $dump = Join-Path $OutDir "format-list-$Format.ssrdump"
