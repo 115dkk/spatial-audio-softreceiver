@@ -362,7 +362,7 @@ impl Pearson {
 }
 // Beds have labels, not changing room positions. Do not invent a coordinate
 // correlation or infer a bed identity from the ambiguous three-volume cycle.
-fn bed_probe(truth: &Truth, label: usize) -> Option<usize> {
+pub(super) fn bed_probe(truth: &Truth, label: usize) -> Option<usize> {
     let name = *[
         "FrontLeft",
         "FrontRight",

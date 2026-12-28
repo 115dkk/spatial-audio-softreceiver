@@ -229,7 +229,7 @@ fn mat_without_mlp_is_rejected_on_the_decode_thread() {
 
     let pcm_inside = Err(DecodeError::Unsupported {
         codec: "MAT 2.x",
-        detail: "PCM inside MAT is not decoded yet",
+        detail: "no TrueHD major sync in fixed-record MAT",
     });
     let mut front = FrontDecoders::new();
     let mut decoded = Decoded::new();

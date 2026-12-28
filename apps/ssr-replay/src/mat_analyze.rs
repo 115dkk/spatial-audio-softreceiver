@@ -1,6 +1,7 @@
-//! Observational hypotheses only. No inferred layout is installed in a decoder.
+//! Observational hypotheses and an independent pass through the ADR 0049 decoder.
 mod fields;
 mod objects;
+mod pcm;
 mod records;
 mod report;
 mod samples;
@@ -136,6 +137,7 @@ struct Analysis {
     residual: Vec<Residual>,
     metadata: objects::Search,
     records: records::Measurements,
+    pcm: pcm::Stats,
     warnings: Vec<&'static str>,
 }
 
@@ -401,6 +403,16 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
     result.content_bytes = frames[0].content.len();
     result.truehd = group.truehd_frames > 0;
     if result.truehd {
+        // A start-up burst may be MLP. Never exclude the other groups
+        // from the decoder pass even if MLP is the largest group.
+        let candidates: Vec<_> = all
+            .iter()
+            .filter(|f| decode::mat::starts_as_pcm(&f.content))
+            .collect();
+        if !candidates.is_empty() {
+            let runs = samples::objects(&candidates, truth);
+            result.pcm = pcm::measure(all, truth, &Clocks::new(&candidates, &runs));
+        }
         return result;
     }
     result.warnings.push("hypotheses_only");
@@ -419,6 +431,7 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
         .unwrap_or(0);
     result.together = samples::together(&pcm, truth, lag, &result.objects);
     let clocks = Clocks::new(&pcm, &result.objects);
+    result.pcm = pcm::measure(all, truth, &clocks);
     let layouts: Vec<_> = pcm
         .iter()
         .map(|f| records::Layout::observe(&f.content))

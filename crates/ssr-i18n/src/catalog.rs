@@ -2715,6 +2715,14 @@ pub mod live {
         }
     }
 
+    #[doc = "MAT PCM (위치 포함)"]
+    pub fn scene_source_mat_pcm(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "MAT PCM (위치 포함)",
+            Language::En => "MAT PCM objects",
+        }
+    }
+
     #[doc = "PCM"]
     pub fn scene_source_pcm(language: Language) -> &'static str {
         match language {
@@ -2964,12 +2972,12 @@ pub mod replay {
         }
     }
 
-    #[doc = "MAT 관찰 결과와 원래 공간 음향 신호를 비교합니다(디코더 아님)."]
+    #[doc = "MAT 관찰 결과와 디코드한 장면을 원래 공간 음향 신호와 비교합니다."]
     pub fn mat_about(language: Language) -> &'static str {
         match language {
-            Language::Ko => "MAT 관찰 결과와 원래 공간 음향 신호를 비교합니다(디코더 아님).",
+            Language::Ko => "MAT 관찰 결과와 디코드한 장면을 원래 공간 음향 신호와 비교합니다.",
             Language::En => {
-                "Compare MAT observations with spatial excitation truth (not a decoder)"
+                "Compare MAT observations and decoded scenes with spatial excitation truth"
             }
         }
     }
@@ -3184,6 +3192,60 @@ pub mod replay {
             }
             Language::En => {
                 "Record headers: silence (1/0) | content bytes | frames | repetitions | first byte | length | hex (.. changes; up to 192 bytes per half header, 32 elsewhere)"
+            }
+        }
+    }
+
+    #[doc = "검사 범위 | 둘째 / 마지막 검사합 일치 수"]
+    pub fn mat_pcm_checks(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "검사 범위 | 둘째 / 마지막 검사합 일치 수",
+            Language::En => "Check coverage | second / last passes",
+        }
+    }
+
+    #[doc = "고도 45° 초과: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"]
+    pub fn mat_pcm_high(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "고도 45° 초과: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"
+            }
+            Language::En => "Above 45°: object | truth (right, up, back) | raw room (x, y, z)",
+        }
+    }
+
+    #[doc = "시험 객체 | 단독 표본 수 | 부호 일치율 | RMS | 각도 오차 ° 중앙값/95백분위/최댓값 (절대 고도 45° 이하 | 초과)"]
+    pub fn mat_pcm_objects(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "시험 객체 | 단독 표본 수 | 부호 일치율 | RMS | 각도 오차 ° 중앙값/95백분위/최댓값 (절대 고도 45° 이하 | 초과)"
+            }
+            Language::En => {
+                "Probe object | solo samples | sign agreement | RMS | angular error ° median/p95/max (absolute elevation ≤45° | >45°)"
+            }
+        }
+    }
+
+    #[doc = "PCM 프레임: 시작 일치 / 구문 통과 / 첫 검사합 일치 / 디코드한 구간 / 동기 전 건너뛴 구간; 메타데이터 있음 / 없음; 구간당 디코드 시간 µs (중앙값 / 99백분위)"]
+    pub fn mat_pcm_summary(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "PCM 프레임: 시작 일치 / 구문 통과 / 첫 검사합 일치 / 디코드한 구간 / 동기 전 건너뛴 구간; 메타데이터 있음 / 없음; 구간당 디코드 시간 µs (중앙값 / 99백분위)"
+            }
+            Language::En => {
+                "PCM frames: starts / parsed / first check OK / decoded sections / skipped before sync; sections with / without metadata; front µs per section (median / p99)"
+            }
+        }
+    }
+
+    #[doc = "태그:길이=수 (태그는 16진수) | 채널 형식 (16진수) | 갱신 위치:램프=수 (표본)"]
+    pub fn mat_pcm_tags(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "태그:길이=수 (태그는 16진수) | 채널 형식 (16진수) | 갱신 위치:램프=수 (표본)"
+            }
+            Language::En => {
+                "Tag:length=count (hex tag) | channel formats (hex) | update offset:ramp=count (samples)"
             }
         }
     }

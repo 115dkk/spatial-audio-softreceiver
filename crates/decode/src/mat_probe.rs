@@ -118,8 +118,13 @@ pub fn state(index: usize, count: usize, sample: u64, object: &ProbeObject) -> O
     let moving = sample.saturating_sub(together_start(count)) as f32 / RATE as f32;
     let azimuth = (index as f32 * 30.0 + moving * (13.0 + index as f32 * 3.0)).to_radians();
     // Elevation also varies during motion, so y is identifiable rather than constant.
-    let elevation = (if index.is_multiple_of(2) { 0.0 } else { 30.0 }
-        + 15.0 * (moving * (0.7 + index as f32 * 0.03)).sin())
+    let elevation = (if index % 5 == 4 {
+        75.0
+    } else if index.is_multiple_of(2) {
+        0.0
+    } else {
+        30.0
+    } + 15.0 * (moving * (0.7 + index as f32 * 0.03)).sin())
     .to_radians();
     ObjectState {
         first_sample: sample,

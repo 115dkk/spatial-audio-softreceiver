@@ -1,5 +1,5 @@
 # cargo-fuzz targets for the decode adapters (a workspace of its own; needs
-# nightly). Run with `cargo +nightly fuzz run <pcm|ddp>` from crates/decode.
+# nightly). Run with `cargo +nightly fuzz run <pcm|ddp|mat_pcm>` from crates/decode.
 # `ddp` feeds arbitrary payloads to harletty-bridge's eac3 through our adapter:
 # the bytes a source application writes reach that parser unfiltered.
 [package]
@@ -28,6 +28,13 @@ bench = false
 [[bin]]
 name = "ddp"
 path = "fuzz_targets/ddp.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mat_pcm"
+path = "fuzz_targets/mat_pcm.rs"
 test = false
 doc = false
 bench = false

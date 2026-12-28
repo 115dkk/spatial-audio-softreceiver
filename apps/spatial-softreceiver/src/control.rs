@@ -571,6 +571,7 @@ impl<H: Host, L: Launcher, E: Emitter, S: SettingsStore> ControlThread<H, L, E, 
                         ssr_types::SceneSource::Upmix => "upmix",
                         ssr_types::SceneSource::TrueHd => "true_hd",
                         ssr_types::SceneSource::TrueHdObjects => "truehd_objects",
+                        ssr_types::SceneSource::MatPcm => "mat_pcm",
                     };
                     (source, layout.bed.len(), layout.lfe, layout.dynamic.len())
                 });

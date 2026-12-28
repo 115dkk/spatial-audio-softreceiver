@@ -628,7 +628,7 @@ pub(crate) fn oamd_update(
     Ok(())
 }
 
-fn oamd_bed_speaker(index: usize) -> Option<Speaker> {
+pub(crate) fn oamd_bed_speaker(index: usize) -> Option<Speaker> {
     // OAMD's side/back labels correspond to TrueHD's Ls/Lb bed channels.
     const BEDS: [Speaker; 17] = [
         Speaker::L,

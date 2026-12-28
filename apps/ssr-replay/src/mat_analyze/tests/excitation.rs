@@ -2,24 +2,7 @@
 use super::*;
 use decode::mat_objects::{evolution_at, payload_at};
 
-#[derive(Default)]
-struct Bits(Vec<bool>);
-impl Bits {
-    fn put(&mut self, v: usize, n: usize) {
-        assert!(v < 1 << n);
-        self.0.extend((0..n).rev().map(|i| v >> i & 1 != 0));
-    }
-    fn pad(&mut self) {
-        self.0.resize(self.0.len().next_multiple_of(8), false);
-    }
-    fn bytes(&self) -> Vec<u8> {
-        let mut b = vec![0; self.0.len().div_ceil(8)];
-        for (i, &bit) in self.0.iter().enumerate() {
-            b[i / 8] |= u8::from(bit) << (7 - i % 8);
-        }
-        b
-    }
-}
+use crate::mat_fixture::packet_at;
 const DELAY: usize = 960;
 const OFFSET: usize = 17;
 fn packet(
@@ -28,97 +11,7 @@ fn packet(
     cube: bool,
     beds: bool,
 ) -> (Vec<u8>, usize, usize) {
-    let mut body = Bits::default();
-    body.put(1, 1); // discard unknown
-    body.put(2, 2);
-    body.put(OFFSET, 5); // explicit sample offset
-    body.put(0, 3); // one block
-    body.put(0, 6);
-    body.put(1, 2);
-    body.put(1, 1); // block offset, ramp, no reserved
-    if beds {
-        for _ in 0..12 {
-            body.put(2, 5);
-        } // active, unity, default priority, no table
-    }
-    for state in states.iter().rev() {
-        let start = body.0.len();
-        body.put(0, 1);
-        if state.volume == 0.5 {
-            body.put(2, 2);
-            body.put(20, 6);
-        } else {
-            body.put(0, 2);
-        }
-        // Explicit priority makes the unity-gain object exactly 36 bits.
-        body.put(0, 1);
-        body.put(16, 5);
-        let [x, y, z] = state.position;
-        let norm = if cube {
-            x.abs().max(y.abs()).max(z.abs())
-        } else {
-            1.
-        };
-        body.put(((1. + x / norm) * 31.).round() as usize, 6);
-        body.put(((1. + z / norm) * 31.).round() as usize, 6);
-        body.put(usize::from(y >= 0.), 1);
-        body.put((y.abs() / norm * 15.).round() as usize, 4);
-        body.put(0, 1);
-        body.put(0, 3);
-        body.put(1, 1);
-        body.put(0, 2);
-        body.put(0, 1);
-        body.put(0, 1);
-        body.put(0, 1);
-        assert_eq!(
-            body.0.len() - start,
-            if state.volume == 0.5 { 42 } else { 36 }
-        );
-    }
-    body.pad();
-    let mut p = Bits::default();
-    p.put(0, 2);
-    if beds {
-        assert_eq!(states.len(), 20);
-        p.put(31, 5);
-        p.put(0, 7); // 32 objects
-        p.put(0, 1);
-        p.put(5, 4); // bed + dynamic
-        p.put(0, 3);
-        p.put(1, 1); // single standard bed, no distribution
-        p.put(0b0010111111, 10); // L/R C LFE sides rears top front/back
-        p.put(19, 5);
-    } else {
-        p.put(states.len() - 1, 5);
-        p.put(1, 1);
-        p.put(0, 1);
-    }
-    p.put(0, 1);
-    p.put(1, 4);
-    p.put(1, 4);
-    let size = body.0.len() / 8 - 1;
-    if size >= 16 {
-        p.put(size / 16 - 1, 4);
-        p.put(1, 1);
-    }
-    p.put(size % 16, 4);
-    p.put(0, 1);
-    p.0.extend(body.0);
-    p.pad();
-    let mut f = Bits(vec![true; bit]);
-    f.put(0, 2);
-    f.put(2, 3);
-    f.put(11, 5);
-    f.put(1, 5);
-    f.put(p.0.len() / 8, 8);
-    f.put(0, 1);
-    let bare = f.0.len();
-    f.0.extend(p.0);
-    f.put(0, 5);
-    f.put(1, 2);
-    f.put(0, 2);
-    f.put(123, 8);
-    (f.bytes(), bare, f.0.len() - bit)
+    packet_at(states, bit, cube, beds, OFFSET)
 }
 #[test]
 fn mixed_bed_and_dynamic_count_extension() {

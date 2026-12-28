@@ -159,6 +159,7 @@ ks_probe_panicked = "KS 시험이 예기치 않게 멈췄습니다."
 endpoint_not_active = "출력 엔드포인트를 켰지만 활성 상태가 아닙니다: {id}"
 output_not_unique = "같은 이름에 맞는 장치가 여럿입니다. 정확한 엔드포인트 식별자로 하나를 선택하십시오: {name}"
 scene_source_truehd = "TrueHD"
+scene_source_mat_pcm = "MAT PCM (위치 포함)"
 scene_source_truehd_objects = "TrueHD (위치 포함)"
 about = "SAL 개발 PC에서 사용하는 공간 소프트리시버 실시간 도구"
 record_about = "캡처 링(공간 소프트리시버 드라이버 또는 SAL)을 덤프 파일에 기록합니다(관리자 권한 필요)."
@@ -292,7 +293,12 @@ asio_driver_panicked = "ASIO 드라이버에서 내부 오류가 발생했습니
 
 # ssr-replay 도움말과 사람이 읽는 출력입니다. 보고서 JSON은 번역하지 않습니다.
 [replay]
-mat_about = "MAT 관찰 결과와 원래 공간 음향 신호를 비교합니다(디코더 아님)."
+mat_about = "MAT 관찰 결과와 디코드한 장면을 원래 공간 음향 신호와 비교합니다."
+mat_pcm_summary = "PCM 프레임: 시작 일치 / 구문 통과 / 첫 검사합 일치 / 디코드한 구간 / 동기 전 건너뛴 구간; 메타데이터 있음 / 없음; 구간당 디코드 시간 µs (중앙값 / 99백분위)"
+mat_pcm_checks = "검사 범위 | 둘째 / 마지막 검사합 일치 수"
+mat_pcm_tags = "태그:길이=수 (태그는 16진수) | 채널 형식 (16진수) | 갱신 위치:램프=수 (표본)"
+mat_pcm_objects = "시험 객체 | 단독 표본 수 | 부호 일치율 | RMS | 각도 오차 ° 중앙값/95백분위/최댓값 (절대 고도 45° 이하 | 초과)"
+mat_pcm_high = "고도 45° 초과: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"
 mat_truth_help = "mat-probe가 기록한 원래 신호 JSON."
 mat_json_help = "분석 후보를 JSON으로 저장합니다."
 mat_invalid_truth = "원래 신호 JSON이나 QPC 주파수가 유효하지 않거나 덤프와 맞지 않습니다."

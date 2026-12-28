@@ -1,4 +1,4 @@
-//! Offline trials only. No MAT offsets, sync assumptions or playback route here.
+//! Shared Evolution/OAMD reader for offline trials and MAT PCM playback.
 use crate::{
     timeline::EMPTY_UPDATE,
     truehd::{oamd_update, visit_oamd},

@@ -349,6 +349,15 @@ fn format_change_and_bitstream_decode_error_do_not_allocate() {
 
 #[test]
 fn truehd_mat_burst_placement_does_not_allocate_on_the_capture_path() {
+    assert_mat_capture(include_bytes!(
+        "../../decode/tests/fixtures/truehd/tones-5.1-48k.spdif"
+    ));
+}
+#[test]
+fn mat_pcm_capture_does_not_allocate() {
+    assert_mat_capture(&mat_fixture::wire());
+}
+fn assert_mat_capture(burst: &[u8]) {
     let format = SourceFormat::Bitstream(BitstreamFormat {
         codec: BitstreamCodec::Mat21,
         container_rate: 192_000,
@@ -356,11 +365,6 @@ fn truehd_mat_burst_placement_does_not_allocate_on_the_capture_path() {
         encoded_rate: 48_000,
         encoded_channels: 6,
     });
-    let burst = std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../decode/tests/fixtures/truehd/tones-5.1-48k.spdif"),
-    )
-    .unwrap();
     let mut chain = Chain::new(ChainConfig::default());
     let mut worker = chain.take_decode_worker().unwrap();
 
@@ -786,3 +790,6 @@ fn upmix_stages_do_not_allocate() {
         5 * MIX_FRAMES + MIX_RATE as usize / 500
     );
 }
+
+#[path = "../../decode/tests/support/mat_pcm.rs"]
+mod mat_fixture;

@@ -66,6 +66,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
         }),
         12,
     );
+    pcm_report(&mut out, &a.pcm);
     if a.truehd {
         out.lines.push(text::mat_truehd(lang).into());
         return out.finish();
@@ -157,7 +158,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 })
             })
         }),
-        16,
+        12,
     );
     let format = |f: samples::Format| format!("{}\t{:?}/{:?}", f.0, f.1, f.2);
     out.table(
@@ -184,13 +185,13 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 )
             })
         }),
-        32,
+        18,
     );
     object_report(&mut out, a, &names);
     out.table(
         text::mat_gaps_heading(lang),
         a.uncovered.iter().map(|&s| span(s)),
-        16,
+        12,
     );
     out.table(
         text::mat_constant(lang),
@@ -221,7 +222,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 format!("{i}\t{}\t{row}", fits[0].axis)
             })
         }),
-        42,
+        12,
     );
     out.table(
         text::mat_varying(lang),
@@ -234,7 +235,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 u8::from(r.possible_checksum)
             )
         }),
-        16,
+        12,
     );
     out.lines.push(text::mat_caution(lang).into());
     out.finish()
@@ -283,7 +284,7 @@ fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
                     u8::from(m.selected.contains(&key))
                 )
             }),
-            16,
+            12,
         );
     }
     for half in 0..2 {
@@ -340,7 +341,7 @@ fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
                     e.burst, e.half, e.index, e.probe, e.truth, e.read
                 )
             }),
-            30,
+            10,
         );
     }
     let tracks = |[a, b]: &[Mean; 2]| {
@@ -397,7 +398,7 @@ fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
                     p.masked
                 )
             }),
-            24,
+            10,
         );
     } else {
         out.table(
@@ -413,7 +414,71 @@ fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
                     )
                 })
             }),
-            24,
+            10,
+        );
+    }
+}
+
+fn pcm_report(out: &mut Report, s: &super::pcm::Stats) {
+    if s.starts == 0 {
+        return;
+    }
+    let lang = out.language;
+    out.lines.push(text::mat_pcm_summary(lang).into());
+    out.lines.push(format!(
+        "{} / {} / {} / {} / {}\t{} / {}\t{}",
+        s.starts,
+        s.parsed,
+        s.first_check,
+        s.decoded,
+        s.skipped,
+        s.metadata[0],
+        s.metadata[1],
+        opt(s.front_us.map(|[m, p]| format!("{m:.2} / {p:.2}")))
+    ));
+    out.table(
+        text::mat_pcm_checks(lang),
+        s.checks
+            .iter()
+            .map(|(key, [a, b])| format!("{key}\t{a} / {b}")),
+        8,
+    );
+    out.lines.push(text::mat_pcm_tags(lang).into());
+    let counts = |map: &std::collections::BTreeMap<String, usize>| {
+        map.iter()
+            .map(|(k, n)| format!("{k}={n}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    out.lines.push(format!(
+        "{}\t{}\t{}",
+        counts(&s.tags),
+        s.formats.iter().cloned().collect::<Vec<_>>().join(", "),
+        counts(&s.updates)
+    ));
+    out.table(
+        text::mat_pcm_objects(lang),
+        s.objects.iter().enumerate().map(|(i, o)| {
+            let [low, high] = o
+                .degrees
+                .map(|d| opt(d.map(|[m, p, x]| format!("{m:.2}/{p:.2}/{x:.2}"))));
+            format!(
+                "{i}:{}\t{}\t{}\t{}\t{low}\t{high}",
+                o.name.escape_debug(),
+                o.samples,
+                opt(o.sign_agreement.map(|x| format!("{x:.6}"))),
+                opt(o.rms.map(|x| format!("{x:.6}")))
+            )
+        }),
+        64,
+    );
+    if !s.examples.is_empty() {
+        out.table(
+            text::mat_pcm_high(lang),
+            s.examples
+                .iter()
+                .map(|(i, p, r)| format!("{i}\t{p:?}\t{r:?}")),
+            10,
         );
     }
 }

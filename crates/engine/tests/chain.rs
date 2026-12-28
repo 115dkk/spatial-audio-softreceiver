@@ -5359,3 +5359,51 @@ fn a_stop_in_the_same_read_as_the_last_burst_keeps_the_burst_whole() {
     assert!(threaded.blocks[first..=last].iter().all(audible));
     assert!(threaded.audible() >= BURSTS * 1536 / MIX_FRAMES);
 }
+
+#[path = "../../decode/tests/support/mat_pcm.rs"]
+mod mat_fixture;
+
+#[test]
+fn mat_switches_between_truehd_and_pcm_in_one_epoch() {
+    use ssr_types::SceneSource;
+    let pcm = mat_fixture::wire();
+    let mlp = &truehd_mat_periods()[0];
+    for early in [true, false] {
+        let (mut chain, mut rendered) = mat_chain(early);
+        for (i, (wire, source)) in [
+            (mlp, SceneSource::TrueHd),
+            (&pcm, SceneSource::MatPcm),
+            (mlp, SceneSource::TrueHd),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            chain.push_record(
+                mat_record(wire, i as u64 * 61440, (i as u64 + 1) * 200000),
+                &mut |e| rendered.event(e),
+            );
+            assert!(rendered.errors.is_empty(), "{:?}", rendered.errors);
+            assert_eq!(chain.layout(ENDPOINT_PRIMARY).unwrap().source, source);
+        }
+    }
+}
+#[test]
+fn mat_pcm_partial_survives_loss_of_rest() {
+    let (mut chain, mut rendered) = mat_chain(true);
+    let wire = mat_fixture::wire();
+    chain.push_record(mat_record(&wire[..30728], 0, 100000), &mut |e| {
+        rendered.event(e)
+    });
+    assert!(rendered.audible() > 0);
+    chain.push_record(
+        Record::StreamStop {
+            endpoint: ENDPOINT_PRIMARY,
+            epoch: 1,
+            repeat: false,
+            qpc: 100000,
+        },
+        &mut |e| rendered.event(e),
+    );
+    chain.finish(&mut |e| rendered.event(e));
+    assert!(rendered.errors.is_empty(), "{:?}", rendered.errors);
+}
