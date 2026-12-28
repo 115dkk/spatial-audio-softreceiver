@@ -513,6 +513,29 @@ fn translate_oamd(
     if channel != shape.beds {
         return Err(corrupt());
     }
+    visit_oamd(payload, |block_index, sample, ramp| {
+        let mut event = Event {
+            sample,
+            ramp,
+            reset: false,
+            objects: shape.objects,
+            updates: [EMPTY_UPDATE; MAX_OBJECTS],
+        };
+        for (channel, &slot) in shape.output[..shape.channels].iter().enumerate() {
+            let Some(output) = slot else {
+                continue;
+            };
+            oamd_update(payload, channel, block_index, &mut event.updates[output])?;
+        }
+        events.push(event);
+        Ok(())
+    })
+}
+
+pub(crate) fn visit_oamd(
+    payload: &ObjectAudioMetadataPayload,
+    mut visit: impl FnMut(usize, u64, u64) -> Result<(), DecodeError>,
+) -> Result<(), DecodeError> {
     let Some(element) = &payload.object_element else {
         return Ok(());
     };
@@ -546,69 +569,66 @@ fn translate_oamd(
             return Err(corrupt());
         }
         previous = Some(sample);
-        let mut event = Event {
-            sample,
-            ramp: u64::from(timing_block.ramp_duration),
-            reset: false,
-            objects: shape.objects,
-            updates: [EMPTY_UPDATE; MAX_OBJECTS],
-        };
-        for channel in 0..shape.channels {
-            let Some(output) = shape.output[channel] else {
-                continue;
-            };
-            let block = &element.object_data[channel][block_index];
-            let update = &mut event.updates[output];
-            let db = block.object_basic_info.object_gain;
-            update.gain = Some(if block.b_object_not_active || db == GAIN_MINUS_INFINITY {
-                0.0
-            } else {
-                10.0_f32.powf(f32::from(db) / 20.0)
-            });
-            if channel < shape.beds || block.b_object_not_active {
-                continue;
-            }
-            let render = &block.object_render_info;
-            let mut position = render.pos3d;
-            if let Some(extended) = &payload.extended_object_element
-                && extended.b_ext_prec_pos_block
-            {
-                let precision = extended
-                    .ext_prec_pos_block
-                    .get(channel)
-                    .and_then(|blocks| blocks.get(block_index))
-                    .ok_or_else(corrupt)?;
-                position[0] += precision.ext_prec_pos3d_x;
-                position[1] += precision.ext_prec_pos3d_y;
-                position[2] += precision.ext_prec_pos3d_z;
-            }
-            if !position
-                .into_iter()
-                .chain(render.object_size)
-                .all(f64::is_finite)
-            {
-                return Err(corrupt());
-            }
-            // Upstream has already resolved differential coordinates. Never add twice.
-            update.room = Some(Room {
-                x: position[0].clamp(0.0, 1.0) as f32,
-                y: position[1].clamp(0.0, 1.0) as f32,
-                z: position[2].clamp(-1.0, 1.0) as f32,
-            });
-            update.spread = Some(
-                render
-                    .object_size
-                    .into_iter()
-                    .fold(0.0_f64, f64::max)
-                    .clamp(0.0, 1.0) as f32,
-            );
-        }
-        events.push(event);
+        visit(block_index, sample, u64::from(timing_block.ramp_duration))?;
     }
     Ok(())
 }
 
-fn oamd_bed_speaker(index: usize) -> Option<Speaker> {
+pub(crate) fn oamd_update(
+    payload: &ObjectAudioMetadataPayload,
+    channel: usize,
+    block_index: usize,
+    update: &mut crate::timeline::Update,
+) -> Result<(), DecodeError> {
+    let element = payload.object_element.as_ref().ok_or_else(corrupt)?;
+    let block = &element.object_data[channel][block_index];
+    let db = block.object_basic_info.object_gain;
+    update.gain = Some(if block.b_object_not_active || db == GAIN_MINUS_INFINITY {
+        0.0
+    } else {
+        10.0_f32.powf(f32::from(db) / 20.0)
+    });
+    if channel < payload.program_assignment.num_bed_objects || block.b_object_not_active {
+        return Ok(());
+    }
+    let render = &block.object_render_info;
+    let mut position = render.pos3d;
+    if let Some(extended) = &payload.extended_object_element
+        && extended.b_ext_prec_pos_block
+    {
+        let precision = extended
+            .ext_prec_pos_block
+            .get(channel)
+            .and_then(|blocks| blocks.get(block_index))
+            .ok_or_else(corrupt)?;
+        position[0] += precision.ext_prec_pos3d_x;
+        position[1] += precision.ext_prec_pos3d_y;
+        position[2] += precision.ext_prec_pos3d_z;
+    }
+    if !position
+        .into_iter()
+        .chain(render.object_size)
+        .all(f64::is_finite)
+    {
+        return Err(corrupt());
+    }
+    // Upstream has already resolved differential coordinates. Never add twice.
+    update.room = Some(Room {
+        x: position[0].clamp(0.0, 1.0) as f32,
+        y: position[1].clamp(0.0, 1.0) as f32,
+        z: position[2].clamp(-1.0, 1.0) as f32,
+    });
+    update.spread = Some(
+        render
+            .object_size
+            .into_iter()
+            .fold(0.0_f64, f64::max)
+            .clamp(0.0, 1.0) as f32,
+    );
+    Ok(())
+}
+
+pub(crate) fn oamd_bed_speaker(index: usize) -> Option<Speaker> {
     // OAMD's side/back labels correspond to TrueHD's Ls/Lb bed channels.
     const BEDS: [Speaker; 17] = [
         Speaker::L,

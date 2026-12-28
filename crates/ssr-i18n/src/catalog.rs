@@ -2715,6 +2715,14 @@ pub mod live {
         }
     }
 
+    #[doc = "MAT PCM (위치 포함)"]
+    pub fn scene_source_mat_pcm(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "MAT PCM (위치 포함)",
+            Language::En => "MAT PCM objects",
+        }
+    }
+
     #[doc = "PCM"]
     pub fn scene_source_pcm(language: Language) -> &'static str {
         match language {
@@ -2964,41 +2972,108 @@ pub mod replay {
         }
     }
 
-    #[doc = "MAT 관찰 결과와 원래 공간 음향 신호를 비교합니다(디코더 아님)."]
+    #[doc = "MAT 관찰 결과와 디코드한 장면을 원래 공간 음향 신호와 비교합니다."]
     pub fn mat_about(language: Language) -> &'static str {
         match language {
-            Language::Ko => "MAT 관찰 결과와 원래 공간 음향 신호를 비교합니다(디코더 아님).",
+            Language::Ko => "MAT 관찰 결과와 디코드한 장면을 원래 공간 음향 신호와 비교합니다.",
             Language::En => {
-                "Compare MAT observations with spatial excitation truth (not a decoder)"
+                "Compare MAT observations and decoded scenes with spatial excitation truth"
             }
         }
     }
 
-    #[doc = "관찰 후보"]
-    pub fn mat_candidate(language: Language) -> &'static str {
+    #[doc = "형식 | 앞뒤 구분(0 앞, 1 뒤) | 각 절반의 헤더에서부터 비트 위치 | 객체 수 | 일치한 버스트 수/검색한 수 | 페이로드 ID와 크기(바이트) | 선택 여부(1/0)"]
+    pub fn mat_candidates(language: Language) -> &'static str {
         match language {
-            Language::Ko => "관찰 후보",
-            Language::En => "candidate only",
+            Language::Ko => {
+                "형식 | 앞뒤 구분(0 앞, 1 뒤) | 각 절반의 헤더에서부터 비트 위치 | 객체 수 | 일치한 버스트 수/검색한 수 | 페이로드 ID와 크기(바이트) | 선택 여부(1/0)"
+            }
+            Language::En => {
+                "Syntax | half (0/1) | bit from half header | objects | bursts matched/tested | payload IDs and byte sizes | selected (1/0)"
+            }
         }
     }
 
-    #[doc = "관찰 후보이며 MAT 규격이 아닙니다. 표본 폭, 바이트 순서, 위상이 달라도 같은 상관값이 나올 수 있습니다. 움직임이나 무음 구간이 없으면 필드를 식별할 수 없습니다. JSON의 경고와 근거를 확인하십시오."]
+    #[doc = "관찰 결과이며 MAT 규격이 아닙니다. 표본 폭이나 바이트 순서가 달라도 결과가 같을 수 있습니다. 신호는 위상만 다르므로 단독 재생 구간이 있어야 객체를 구별할 수 있습니다. 전체 표본 묶음과 경고는 JSON에서 확인하십시오."]
     pub fn mat_caution(language: Language) -> &'static str {
         match language {
             Language::Ko => {
-                "관찰 후보이며 MAT 규격이 아닙니다. 표본 폭, 바이트 순서, 위상이 달라도 같은 상관값이 나올 수 있습니다. 움직임이나 무음 구간이 없으면 필드를 식별할 수 없습니다. JSON의 경고와 근거를 확인하십시오."
+                "관찰 결과이며 MAT 규격이 아닙니다. 표본 폭이나 바이트 순서가 달라도 결과가 같을 수 있습니다. 신호는 위상만 다르므로 단독 재생 구간이 있어야 객체를 구별할 수 있습니다. 전체 표본 묶음과 경고는 JSON에서 확인하십시오."
             }
             Language::En => {
-                "These are observational candidates, not a MAT specification. Width, byte-order and phase aliases can tie. Missing motion or silence prevents field identification; inspect JSON warnings and evidence before drawing conclusions."
+                "Observation only, not a MAT specification. Widths and byte orders can tie. The signals differ only in phase; object identity depends on isolation. See JSON for all runs and warnings."
             }
         }
     }
 
-    #[doc = "일정"]
+    #[doc = "모든 프레임에서 값이 일정한 범위: 바이트 위치 | 길이 | 처음부터 최대 32바이트(16진수)"]
     pub fn mat_constant(language: Language) -> &'static str {
         match language {
-            Language::Ko => "일정",
-            Language::En => "constant",
+            Language::Ko => {
+                "모든 프레임에서 값이 일정한 범위: 바이트 위치 | 길이 | 처음부터 최대 32바이트(16진수)"
+            }
+            Language::En => {
+                "Constant across all frames: byte offset | length | first 32 bytes at most (hex)"
+            }
+        }
+    }
+
+    #[doc = "단위 구에서 방 정육면체로 변환"]
+    pub fn mat_cube(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "단위 구에서 방 정육면체로 변환",
+            Language::En => "unit sphere to room cube",
+        }
+    }
+
+    #[doc = "원래 신호의 표본 번호 = 각 절반의 시작 표본 번호 + 갱신 위치 − {delay}. 오차가 같은 지연 구간: [{lo}, {hi}]표본. 방 좌표의 RMS 오차(선형/정육면체): {errors}. 오차가 작은 변환: {mapping}."]
+    pub fn mat_delay(
+        language: Language,
+        delay: impl core::fmt::Display,
+        lo: impl core::fmt::Display,
+        hi: impl core::fmt::Display,
+        errors: impl core::fmt::Display,
+        mapping: impl core::fmt::Display,
+    ) -> String {
+        match language {
+            Language::Ko => format!(
+                "원래 신호의 표본 번호 = 각 절반의 시작 표본 번호 + 갱신 위치 − {delay}. 오차가 같은 지연 구간: [{lo}, {hi}]표본. 방 좌표의 RMS 오차(선형/정육면체): {errors}. 오차가 작은 변환: {mapping}."
+            ),
+            Language::En => format!(
+                "Truth sample = half start + update offset − {delay}; tied delay interval [{lo}, {hi}] samples. Room RMS error, linear/cube: {errors}; best: {mapping}."
+            ),
+        }
+    }
+
+    #[doc = "메타데이터: 객체 | 축 | 상관계수 절댓값이 0.8을 넘는 상위 후보 3개까지: 바이트.비트 형식 상관계수 기울기 절편(BE는 최상위 비트부터, LE는 최하위 비트부터 계산)"]
+    pub fn mat_fields_heading(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "메타데이터: 객체 | 축 | 상관계수 절댓값이 0.8을 넘는 상위 후보 3개까지: 바이트.비트 형식 상관계수 기울기 절편(BE는 최상위 비트부터, LE는 최하위 비트부터 계산)"
+            }
+            Language::En => {
+                "Metadata: object | axis | up to three fits with |r| > 0.8: byte.bit format r scale intercept (BE counts bits from MSB, LE from LSB)"
+            }
+        }
+    }
+
+    #[doc = "어느 표본 묶음에도 속하지 않는 범위: 바이트 위치 | 길이"]
+    pub fn mat_gaps_heading(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "어느 표본 묶음에도 속하지 않는 범위: 바이트 위치 | 길이",
+            Language::En => "Outside all sample runs: byte offset | length",
+        }
+    }
+
+    #[doc = "그룹(개수 내림차순): Pc | 페이로드 크기(바이트) | 시작/중간/끝 기록 일치 여부 | 개수 | 첫/마지막 버스트 번호(0부터 시작) | TrueHD 개수"]
+    pub fn mat_groups_heading(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "그룹(개수 내림차순): Pc | 페이로드 크기(바이트) | 시작/중간/끝 기록 일치 여부 | 개수 | 첫/마지막 버스트 번호(0부터 시작) | TrueHD 개수"
+            }
+            Language::En => {
+                "Groups, largest first: Pc | payload bytes | start/middle/end match | count | first/last burst (zero-based) | TrueHD count"
+            }
         }
     }
 
@@ -3018,56 +3093,355 @@ pub mod replay {
         }
     }
 
-    #[doc = "낮은 확신"]
-    pub fn mat_low(language: Language) -> &'static str {
+    #[doc = "볼륨 1/0.5: 묶음의 표본 절댓값 평균 ÷ 8192: {levels}, OAMD 게인 평균: {gains}. 볼륨에 따라 변한 값: {where_seen}."]
+    pub fn mat_level(
+        language: Language,
+        levels: impl core::fmt::Display,
+        gains: impl core::fmt::Display,
+        where_seen: impl core::fmt::Display,
+    ) -> String {
         match language {
-            Language::Ko => "낮은 확신",
-            Language::En => "low confidence",
+            Language::Ko => format!(
+                "볼륨 1/0.5: 묶음의 표본 절댓값 평균 ÷ 8192: {levels}, OAMD 게인 평균: {gains}. 볼륨에 따라 변한 값: {where_seen}."
+            ),
+            Language::En => format!(
+                "Volume 1/0.5: mean absolute chunk level ÷ 8192: {levels}; mean OAMD gain: {gains}. Volume change: {where_seen}."
+            ),
         }
     }
 
-    #[doc = "신뢰할 후보 없음 / 단독 재생 구간 없음"]
+    #[doc = "선형 변환"]
+    pub fn mat_linear(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "선형 변환",
+            Language::En => "linear",
+        }
+    }
+
+    #[doc = "LFE 단독 재생, 표본율 ¼의 16비트 BE: 최대 상관계수 {r}, 차단 주파수 {hz} Hz, 지연 {lag}표본(48 kHz 기준), 관찰 표본 {count}개."]
+    pub fn mat_low(
+        language: Language,
+        r: impl core::fmt::Display,
+        hz: impl core::fmt::Display,
+        lag: impl core::fmt::Display,
+        count: impl core::fmt::Display,
+    ) -> String {
+        match language {
+            Language::Ko => format!(
+                "LFE 단독 재생, 표본율 ¼의 16비트 BE: 최대 상관계수 {r}, 차단 주파수 {hz} Hz, 지연 {lag}표본(48 kHz 기준), 관찰 표본 {count}개."
+            ),
+            Language::En => format!(
+                "LFE solo, 16-bit BE at ¼ rate: best r = {r}, cutoff {hz} Hz, lag {lag} samples at 48 kHz, {count} observations."
+            ),
+        }
+    }
+
+    #[doc = "LFE: 표본율 ¼로 비교할 자료가 부족합니다."]
+    pub fn mat_low_unknown(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "LFE: 표본율 ¼로 비교할 자료가 부족합니다.",
+            Language::En => "LFE: not enough data for a quarter-rate comparison.",
+        }
+    }
+
+    #[doc = "OAMD 번호 | 가장 가까운 원래 객체 | 상관계수 절댓값(Windows x, y, z, 볼륨과 게인) | 최대 좌표 오차 | 갱신 횟수(확인 불가 시 −)"]
+    pub fn mat_matches(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "OAMD 번호 | 가장 가까운 원래 객체 | 상관계수 절댓값(Windows x, y, z, 볼륨과 게인) | 최대 좌표 오차 | 갱신 횟수(확인 불가 시 −)"
+            }
+            Language::En => {
+                "OAMD index | best probe object | absolute r (Windows x, y, z, volume vs gain) | maximum coordinate error | updates (− if unavailable)"
+            }
+        }
+    }
+
+    #[doc = "가장 근접한 후보: 객체 | 버스트 | 위치 | 표본 간격 | 형식/바이트 순서 | 처음부터 일치한 표본 수 | 검사한 표본 수 | 0이 아닌 표본 수 | 크기가 허용 범위 안인 표본 수 | 평균 게인 | 상대 표준 편차"]
+    pub fn mat_misses_heading(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "가장 근접한 후보: 객체 | 버스트 | 위치 | 표본 간격 | 형식/바이트 순서 | 처음부터 일치한 표본 수 | 검사한 표본 수 | 0이 아닌 표본 수 | 크기가 허용 범위 안인 표본 수 | 평균 게인 | 상대 표준 편차"
+            }
+            Language::En => {
+                "Closest misses: object | burst | offset | step | encoding/order | matching prefix | inspected | nonzero | within magnitude tolerance | mean gain | relative deviation"
+            }
+        }
+    }
+
+    #[doc = "일치하는 표본 묶음 없음"]
     pub fn mat_missing(language: Language) -> &'static str {
         match language {
-            Language::Ko => "신뢰할 후보 없음 / 단독 재생 구간 없음",
-            Language::En => "no reliable candidate / isolated interval missing",
+            Language::Ko => "일치하는 표본 묶음 없음",
+            Language::En => "no sample run found",
         }
     }
 
-    #[doc = "바이트 범위(끝 제외) | 무음 중 값 유지 여부"]
-    pub fn mat_ranges_heading(language: Language) -> &'static str {
+    #[doc = "나머지 {count}개 항목은 생략했습니다."]
+    pub fn mat_omitted(language: Language, count: impl core::fmt::Display) -> String {
         match language {
-            Language::Ko => "바이트 범위(끝 제외) | 무음 중 값 유지 여부",
-            Language::En => "Byte range (end exclusive) | silence stability",
+            Language::Ko => format!("나머지 {count}개 항목은 생략했습니다."),
+            Language::En => format!("{count} more entries omitted."),
         }
     }
 
-    #[doc = "소리 | 오프셋 | 표본 형식/바이트 순서 | 보폭 | 상관값 | 지연(표본) | 확신"]
+    #[doc = "기록 헤더: 무음 여부(1/0) | 내용 크기(바이트) | 프레임 수 | 반복 횟수 | 첫 바이트 위치 | 길이 | 16진수(..는 값이 변하는 바이트, 각 절반의 헤더는 최대 192바이트, 나머지는 최대 32바이트)"]
+    pub fn mat_patterns(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "기록 헤더: 무음 여부(1/0) | 내용 크기(바이트) | 프레임 수 | 반복 횟수 | 첫 바이트 위치 | 길이 | 16진수(..는 값이 변하는 바이트, 각 절반의 헤더는 최대 192바이트, 나머지는 최대 32바이트)"
+            }
+            Language::En => {
+                "Record headers: silence (1/0) | content bytes | frames | repetitions | first byte | length | hex (.. changes; up to 192 bytes per half header, 32 elsewhere)"
+            }
+        }
+    }
+
+    #[doc = "방향이 5° 넘게 어긋난 순간: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"]
+    pub fn mat_pcm_high(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "방향이 5° 넘게 어긋난 순간: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"
+            }
+            Language::En => {
+                "Directions off by more than 5°: object | truth (right, up, back) | raw room (x, y, z)"
+            }
+        }
+    }
+
+    #[doc = "시험 객체 | 단독 표본 수 | 부호 일치율 | RMS | 각도 오차 ° 중앙값/95백분위/최댓값 (절대 고도 45° 이하 | 초과)"]
+    pub fn mat_pcm_objects(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "시험 객체 | 단독 표본 수 | 부호 일치율 | RMS | 각도 오차 ° 중앙값/95백분위/최댓값 (절대 고도 45° 이하 | 초과)"
+            }
+            Language::En => {
+                "Probe object | solo samples | sign agreement | RMS | angular error ° median/p95/max (absolute elevation ≤45° | >45°)"
+            }
+        }
+    }
+
+    #[doc = "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수) | 앞 구간이 끝나는 위치 | 검사합이 맞는 구간까지의 거리(없으면 -) | 앞 구간 뒤에서 사용한 바이트 수 | 앞 구간 뒤 32바이트(16진수)"]
+    pub fn mat_pcm_refused(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수) | 앞 구간이 끝나는 위치 | 검사합이 맞는 구간까지의 거리(없으면 -) | 앞 구간 뒤에서 사용한 바이트 수 | 앞 구간 뒤 32바이트(16진수)"
+            }
+            Language::En => {
+                "Not decoded: burst | payload bytes | reason | first 32 bytes (hex) | first section ends at | distance to a section that checks (- none) | bytes used after the first section | 32 bytes from there (hex)"
+            }
+        }
+    }
+
+    #[doc = "PCM 프레임: 시작 일치 / 구문 통과 / 첫 검사합 일치 / 디코드한 구간 / 동기 전 건너뛴 구간; 메타데이터 있음 / 없음; 구간당 디코드 시간 µs (중앙값 / 99백분위)"]
+    pub fn mat_pcm_summary(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "PCM 프레임: 시작 일치 / 구문 통과 / 첫 검사합 일치 / 디코드한 구간 / 동기 전 건너뛴 구간; 메타데이터 있음 / 없음; 구간당 디코드 시간 µs (중앙값 / 99백분위)"
+            }
+            Language::En => {
+                "PCM frames: starts / parsed / first check OK / decoded sections / skipped before sync; sections with / without metadata; front µs per section (median / p99)"
+            }
+        }
+    }
+
+    #[doc = "태그:길이=수 (태그는 16진수) | 채널 형식 (16진수) | 갱신 위치:램프=수 (표본)"]
+    pub fn mat_pcm_tags(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "태그:길이=수 (태그는 16진수) | 채널 형식 (16진수) | 갱신 위치:램프=수 (표본)"
+            }
+            Language::En => {
+                "Tag:length=count (hex tag) | channel formats (hex) | update offset:ramp=count (samples)"
+            }
+        }
+    }
+
+    #[doc = "버스트/앞뒤 구분 | OAMD 번호 | 원래 객체 | 원래 위치(오른쪽, 위, 뒤) | 읽은 위치(방 좌표 x, y, z)"]
+    pub fn mat_positions(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "버스트/앞뒤 구분 | OAMD 번호 | 원래 객체 | 원래 위치(오른쪽, 위, 뒤) | 읽은 위치(방 좌표 x, y, z)"
+            }
+            Language::En => {
+                "Burst/half | OAMD index | probe object | truth (right, up, back) | read (room x, y, z)"
+            }
+        }
+    }
+
+    #[doc = "구간 {half}에서 처음 읽은 결과: 비트 위치 {bit}, 버전/키 ID {version}/{key}, 길이 {bits}비트, 보호 필드 {primary}/{secondary}바이트, 베드/동적 객체 {beds}/{dynamic}개."]
+    #[allow(clippy::too_many_arguments)]
+    pub fn mat_read_details(
+        language: Language,
+        half: impl core::fmt::Display,
+        bit: impl core::fmt::Display,
+        version: impl core::fmt::Display,
+        key: impl core::fmt::Display,
+        bits: impl core::fmt::Display,
+        primary: impl core::fmt::Display,
+        secondary: impl core::fmt::Display,
+        beds: impl core::fmt::Display,
+        dynamic: impl core::fmt::Display,
+    ) -> String {
+        match language {
+            Language::Ko => format!(
+                "구간 {half}에서 처음 읽은 결과: 비트 위치 {bit}, 버전/키 ID {version}/{key}, 길이 {bits}비트, 보호 필드 {primary}/{secondary}바이트, 베드/동적 객체 {beds}/{dynamic}개."
+            ),
+            Language::En => format!(
+                "First parse of half {half} at bit {bit}: version/key ID {version}/{key}, {bits} bits, protection {primary}/{secondary} bytes, bed/dynamic objects {beds}/{dynamic}."
+            ),
+        }
+    }
+
+    #[doc = "선택한 표본 묶음: 객체 | 버스트 | 위치 | 표본 간격 | 형식/바이트 순서 | 표본 수 | 위상 | 같은 위치에서 일치한 형식(선택한 형식 포함)"]
+    pub fn mat_runs_heading(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "선택한 표본 묶음: 객체 | 버스트 | 위치 | 표본 간격 | 형식/바이트 순서 | 표본 수 | 위상 | 같은 위치에서 일치한 형식(선택한 형식 포함)"
+            }
+            Language::En => {
+                "Selected chunks: object | burst | offset | step | encoding/order | samples | phase | tied formats at this offset (including the selected one)"
+            }
+        }
+    }
+
+    #[doc = "객체 | 대표 버스트 | 첫 바이트 위치 | 객체 0과의 위치 차이 | 형식/바이트 순서 | 표본 간격(바이트) | 가장 흔한 묶음 크기(표본 수)/간격(바이트) | 프레임당 표본 수 | 묶음/프레임 간 위상 연속 여부(1 연속, 0 불연속, - 확인 불가) | 지연/스트림에서 0번 버스트가 시작하는 위치(표본 수) | 버스트별 첫 위상"]
     pub fn mat_samples_heading(language: Language) -> &'static str {
         match language {
             Language::Ko => {
-                "소리 | 오프셋 | 표본 형식/바이트 순서 | 보폭 | 상관값 | 지연(표본) | 확신"
+                "객체 | 대표 버스트 | 첫 바이트 위치 | 객체 0과의 위치 차이 | 형식/바이트 순서 | 표본 간격(바이트) | 가장 흔한 묶음 크기(표본 수)/간격(바이트) | 프레임당 표본 수 | 묶음/프레임 간 위상 연속 여부(1 연속, 0 불연속, - 확인 불가) | 지연/스트림에서 0번 버스트가 시작하는 위치(표본 수) | 버스트별 첫 위상"
             }
             Language::En => {
-                "Sound | offset | encoding/order | stride | correlation | lag (samples) | confidence"
+                "Object | representative burst | first byte | difference from object 0 | encoding/order | step (bytes) | typical chunk (samples/spacing in bytes) | samples/frame | continuous chunks/frames (1 yes, 0 no, - unknown) | lag/start of burst 0 in the stream (samples) | first phases by burst"
             }
         }
     }
 
-    #[doc = "MAT 프레임: {frames}; 내용물 크기: {sizes}; 무음 프레임: {silence}"]
+    #[doc = "무음 중에만 값이 일정한 범위: 바이트 위치 | 길이"]
+    pub fn mat_silence(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "무음 중에만 값이 일정한 범위: 바이트 위치 | 길이",
+            Language::En => "Constant only in silence: byte offset | length",
+        }
+    }
+
+    #[doc = "무음 프레임에서 0이 아닌 바이트: 내용 크기(바이트) | 프레임 수 | 바이트 위치 | 길이 | 처음부터 최대 32바이트(16진수, 값이 변하면 -)"]
+    pub fn mat_silent_records(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "무음 프레임에서 0이 아닌 바이트: 내용 크기(바이트) | 프레임 수 | 바이트 위치 | 길이 | 처음부터 최대 32바이트(16진수, 값이 변하면 -)"
+            }
+            Language::En => {
+                "Bytes other than zero in silence: content bytes | frames | byte offset | length | first 32 bytes at most (hex, - when they change)"
+            }
+        }
+    }
+
+    #[doc = "스테레오 단독 재생 객체 | 0이 아닌 표본 바이트 수 / 검사한 바이트 수"]
+    pub fn mat_stereo(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "스테레오 단독 재생 객체 | 0이 아닌 표본 바이트 수 / 검사한 바이트 수",
+            Language::En => "Stereo solo | nonzero sample bytes / inspected bytes",
+        }
+    }
+
+    #[doc = "가장 큰 그룹의 MAT 프레임: {frames}개, 제외: {excluded}개, 내용 크기: {bytes}바이트, 무음 프레임: {silence}개"]
     pub fn mat_summary(
         language: Language,
         frames: impl core::fmt::Display,
-        sizes: impl core::fmt::Display,
+        excluded: impl core::fmt::Display,
+        bytes: impl core::fmt::Display,
         silence: impl core::fmt::Display,
     ) -> String {
         match language {
+            Language::Ko => format!(
+                "가장 큰 그룹의 MAT 프레임: {frames}개, 제외: {excluded}개, 내용 크기: {bytes}바이트, 무음 프레임: {silence}개"
+            ),
+            Language::En => format!(
+                "MAT frames: {frames} in the largest group; excluded: {excluded}; content bytes: {bytes}; silent frames: {silence}"
+            ),
+        }
+    }
+
+    #[doc = "모든 객체를 함께 재생한 프레임: 버스트 | 표본 간격(바이트) | 형식/바이트 순서 | 묶음 수 | 묶음에 든 표본 수"]
+    pub fn mat_together_formats(language: Language) -> &'static str {
+        match language {
             Language::Ko => {
-                format!("MAT 프레임: {frames}; 내용물 크기: {sizes}; 무음 프레임: {silence}")
+                "모든 객체를 함께 재생한 프레임: 버스트 | 표본 간격(바이트) | 형식/바이트 순서 | 묶음 수 | 묶음에 든 표본 수"
             }
             Language::En => {
-                format!("MAT frames: {frames}; content sizes: {sizes}; silent frames: {silence}")
+                "All objects at once: burst | step (bytes) | encoding/order | runs | samples in them"
             }
+        }
+    }
+
+    #[doc = "첫째 형식의 묶음(저장된 순서): 버스트 | 위치 | 표본 수 | 객체 | 버스트 안에서 첫 표본의 번호 | 번호의 기준(1 단독 재생 구간, 0 기록 시각)"]
+    pub fn mat_together_runs(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "첫째 형식의 묶음(저장된 순서): 버스트 | 위치 | 표본 수 | 객체 | 버스트 안에서 첫 표본의 번호 | 번호의 기준(1 단독 재생 구간, 0 기록 시각)"
+            }
+            Language::En => {
+                "Runs of the first format, as stored: burst | offset | samples | object | first sample of the burst it holds | counted from a solo (1) or from timestamps (0)"
+            }
+        }
+    }
+
+    #[doc = "OAMD: 채널 기록이 두 번 이어진 버스트 {recognized}개 중 {sampled}개를 검색했습니다. 각 절반에서 읽은 횟수의 합은 {decoded}회입니다."]
+    pub fn mat_trial(
+        language: Language,
+        recognized: impl core::fmt::Display,
+        sampled: impl core::fmt::Display,
+        decoded: impl core::fmt::Display,
+    ) -> String {
+        match language {
+            Language::Ko => format!(
+                "OAMD: 채널 기록이 두 번 이어진 버스트 {recognized}개 중 {sampled}개를 검색했습니다. 각 절반에서 읽은 횟수의 합은 {decoded}회입니다."
+            ),
+            Language::En => format!(
+                "OAMD: {recognized} bursts with two record sequences; {sampled} searched; {decoded} halves read."
+            ),
+        }
+    }
+
+    #[doc = "OAMD 불일치: 같은 위치에서 반복해서 읽은 좌표가 객체의 움직임과 다릅니다."]
+    pub fn mat_trial_mismatch(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "OAMD 불일치: 같은 위치에서 반복해서 읽은 좌표가 객체의 움직임과 다릅니다."
+            }
+            Language::En => "OAMD: no, repeated parses do not track the moving objects.",
+        }
+    }
+
+    #[doc = "OAMD 불일치: 검색한 위치에서 반복해서 읽을 수 있는 메타데이터가 없습니다."]
+    pub fn mat_trial_no(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "OAMD 불일치: 검색한 위치에서 반복해서 읽을 수 있는 메타데이터가 없습니다."
+            }
+            Language::En => "OAMD: no repeatable parse at the tested offsets.",
+        }
+    }
+
+    #[doc = "OAMD 확인 불가: 기록 경계, 표본 시점 또는 객체의 움직임을 충분히 확인하지 못했습니다."]
+    pub fn mat_trial_unknown(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "OAMD 확인 불가: 기록 경계, 표본 시점 또는 객체의 움직임을 충분히 확인하지 못했습니다."
+            }
+            Language::En => {
+                "OAMD: insufficient record boundaries, sample clock or motion to test the match."
+            }
+        }
+    }
+
+    #[doc = "OAMD 일치: 같은 위치에서 반복해서 읽은 좌표가 객체의 움직임과 일치합니다."]
+    pub fn mat_trial_yes(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "OAMD 일치: 같은 위치에서 반복해서 읽은 좌표가 객체의 움직임과 일치합니다."
+            }
+            Language::En => "OAMD: yes, repeated parses track the moving objects.",
         }
     }
 
@@ -3091,11 +3465,47 @@ pub mod replay {
         }
     }
 
-    #[doc = "변함"]
+    #[doc = "변화 원인을 확인하지 못한 범위: 바이트 위치 | 길이 | 엔트로피(비트/바이트) | 카운터 후보(바이트 순서:증분) | 프레임마다 다른 검사합 후보(1/0)"]
     pub fn mat_varying(language: Language) -> &'static str {
         match language {
-            Language::Ko => "변함",
-            Language::En => "varying",
+            Language::Ko => {
+                "변화 원인을 확인하지 못한 범위: 바이트 위치 | 길이 | 엔트로피(비트/바이트) | 카운터 후보(바이트 순서:증분) | 프레임마다 다른 검사합 후보(1/0)"
+            }
+            Language::En => {
+                "Unexplained changes: byte offset | length | entropy (bits/byte) | possible counter (order:delta) | unique per frame, possible checksum (1/0)"
+            }
+        }
+    }
+
+    #[doc = "표본 크기와 OAMD 게인"]
+    pub fn mat_volume_both(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "표본 크기와 OAMD 게인",
+            Language::En => "both",
+        }
+    }
+
+    #[doc = "OAMD 게인"]
+    pub fn mat_volume_gain(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "OAMD 게인",
+            Language::En => "OAMD gain",
+        }
+    }
+
+    #[doc = "표본 크기"]
+    pub fn mat_volume_pcm(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "표본 크기",
+            Language::En => "sample levels",
+        }
+    }
+
+    #[doc = "확인 불가"]
+    pub fn mat_volume_unknown(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "확인 불가",
+            Language::En => "inconclusive",
         }
     }
 

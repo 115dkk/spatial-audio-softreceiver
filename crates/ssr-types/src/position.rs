@@ -5,6 +5,24 @@
 
 use crate::Position;
 
+/// Windows MAT encoder inverse (ADR 0049). Inputs are raw OAMD room
+/// coordinates. Preserve the zero vector at the listener (diffuse).
+pub fn windows_room_to_direction(x: f32, y: f32, z: f32) -> Position {
+    if ![x, y, z].into_iter().all(f32::is_finite) {
+        return Position::default();
+    }
+    Position::new(2. * x - 1., 1. - 2. * y, 2. * z)
+}
+
+/// The encoder's own mapping (ADR 0049), for tests: a position in metres to a
+/// room one metre wide and high around the listener. What is outside moves in
+/// along its direction until it meets a wall, the ceiling or the floor.
+pub fn windows_position_to_room(p: Position) -> Position {
+    let Position { x, y, z } = p;
+    let m = x.abs().max(y.abs()).max(z.abs() / 2.).max(0.5);
+    Position::new((1. + x / m) / 2., (1. - y / m) / 2., z / (2. * m))
+}
+
 /// Converts a room-cube point to a direction vector, retaining the BS.2127
 /// distance as its length so [`direction_to_room`] can invert it. Inputs use
 /// x=right, y=front, z=up, each in `[-1, 1]`. Finite overshoot is clamped;

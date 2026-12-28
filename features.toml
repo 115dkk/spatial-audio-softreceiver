@@ -54,8 +54,27 @@ tests = [
   "ssr-replay::synthetic_le16_interleaved_layout_and_fields",
   "ssr-replay::synthetic_delay_over_half_mls_period_is_unwrapped",
   "ssr-replay::truehd_and_missing_intervals_are_not_layout_claims",
+  "ssr-replay::unknown_records_and_two_sizes_select_the_largest_group",
+  "ssr-replay::synthetic_permuted_left_justified_chunks_and_middle_record",
+  "ssr-replay::synthetic_container_orders_and_arbitrary_byte_steps",
+  "ssr-replay::fixed_amplitude_aliases_keep_permuted_relative_offsets",
+  "ssr-replay::phase_discontinuities_are_not_bridged_across_gaps",
+  "ssr-replay::random_bytes_yield_no_run",
+  "ssr-replay::bounded_report_keeps_both_ends_and_json_keeps_every_entry",
+  "ssr-replay::solos_are_found_in_frames_of_another_length",
+  "ssr-replay::one_frame_with_all_objects_shows_every_channel",
+  "ssr-replay::silence_shows_the_records_and_hides_what_changes",
+  "decode::objects_start_as_far_apart_as_the_period_allows",
+  "decode::arbitrary_object_trials_are_bounded",
+  "decode::random_offsets_never_panic",
+  "ssr-replay::mixed_bed_and_dynamic_count_extension",
+  "ssr-replay::bare_payload_survives_a_missing_envelope",
+  "ssr-replay::two_half_four_thousand_frame_budget",
+  "ssr-replay::trial_readers_reject_truncated_frames_and_payloads",
+  "ssr-replay::two_halves_find_unaligned_evolution_permutation_and_delay",
+  "ssr-replay::random_headers_do_not_confirm_object_metadata",
 ]
-note = "Linux synthetic analyzer tests only; no real MAT dump or Windows spatial capture validation. Candidates are not a decoder or a wire specification."
+note = "Replay groups all MAT bursts and searches isolated probe signals for chunked PCM, phase continuity, packed metadata and unexplained changes. It tests Evolution and bare OAMD against sample-clock truth, including gain, stereo and quarter-rate LFE hypotheses. A separate pass compares decoded MAT PCM scenes with probe truth in all groups (ADR 0049)."
 
 # ---- Policy (M0) ----
 
@@ -318,7 +337,29 @@ tests = [
   "decode::mat_without_mlp_is_rejected_on_the_decode_thread",
   "ssr-replay::inspect_decodes_ddp_bed_and_reports_unknown_mat_without_a_scene",
 ]
-note = "MLP inside MAT decodes through the TrueHD adapter; the uncompressed MAT PCM layout remains unknown and awaits clean-room black-box dumps. Burst payload markers are validated in codec byte order before extraction."
+note = "MLP inside MAT decodes through the TrueHD adapter; uncompressed MAT is covered by decode.mat_pcm. Burst payload markers are validated in codec byte order before extraction."
+
+[[feature]]
+id = "decode.mat_pcm"
+kind = "pipeline"
+milestone = "M1"
+status = "implemented"
+tests = [
+  "decode::mat_pcm_observed_header_and_section_heads",
+  "decode::mat_pcm_first_bursts_of_a_stream",
+  "decode::mat_pcm_truncations_mutations_and_contradictions",
+  "decode::mat_pcm_samples_beds_lfe_and_raw_rooms",
+  "decode::mat_pcm_ramps_and_epoch_changes",
+  "decode::lfe_interpolator_passband_and_images",
+  "decode::mat_pcm_walk_place_and_reset_do_not_allocate",
+  "engine::mat_switches_between_truehd_and_pcm_in_one_epoch",
+  "engine::mat_pcm_partial_survives_loss_of_rest",
+  "engine::mat_pcm_large_first_section_falls_back_to_whole",
+  "engine::mat_pcm_capture_does_not_allocate",
+  "ssr-replay::mat_pcm_inspect_and_render_match_with_early_decode_on_and_off",
+  "ssr-replay::mat_pcm_analysis_checks_both_sections_and_solo_signs",
+]
+note = "ADR 0049: uncompressed 48 kHz PCM and Evolution/OAMD in variable-length MAT. Seen on Windows 11 build 26200 ARM64 only: mat-probe.yml decodes a fresh recording there and compares it with what was played (all solo samples equal in sign, directions within 4 degrees). Playback through the engine is tested on synthetic frames."
 
 [[feature]]
 id = "decode.mat_reference_point"
@@ -336,7 +377,7 @@ tests = [
   "engine::truehd_mat_burst_placement_does_not_allocate_on_the_capture_path",
   "ssr-replay::mat_render_samples_are_identical_with_reference_decode_on_and_off",
 ]
-note = "TrueHD carried in MAT is handed to the decode thread as ordered first/rest jobs at the IEC 61937-9 R-MAT marker (ADR 0045). Both jobs carry the burst's Pa arrival time, so the latency drops by the 10 ms saved and no more. The default-on ChainConfig switch retains the whole-burst path for comparison. MAT PCM remains refused."
+note = "TrueHD carried in MAT is handed to the decode thread as ordered first/rest jobs at the IEC 61937-9 R-MAT marker (ADR 0045). Both jobs carry the burst's Pa arrival time, so the latency drops by the 10 ms saved and no more. The default-on ChainConfig switch retains the whole-burst path for comparison. PCM uses the same notification with a variable section boundary (ADR 0049)."
 
 [[feature]]
 id = "decode.ddp"

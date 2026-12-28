@@ -1,0 +1,417 @@
+//! Invented headers, using TS 103 420 §5.5 and the shipped Evolution reader.
+use super::*;
+use decode::mat_objects::{evolution_at, payload_at};
+
+use crate::mat_fixture::packet_at;
+const DELAY: usize = 960;
+const OFFSET: usize = 17;
+fn packet(
+    states: &[probe::ObjectState],
+    bit: usize,
+    cube: bool,
+    beds: bool,
+) -> (Vec<u8>, usize, usize) {
+    packet_at(states, bit, cube, beds, OFFSET)
+}
+#[test]
+fn mixed_bed_and_dynamic_count_extension() {
+    let states = [probe::ObjectState {
+        position: [1., 0., 0.],
+        volume: 1.,
+        ..Default::default()
+    }; 20];
+    let (b, _, _) = packet(&states, 51, true, true);
+    let m = evolution_at(&b, 51).unwrap();
+    assert_eq!((m.object_count, m.beds, m.dynamic), (32, 12, 20));
+    assert!(
+        m.updates[0].objects[..12]
+            .iter()
+            .all(|u| u.active && u.position.is_none())
+    );
+    assert!(
+        m.updates[0].objects[12..]
+            .iter()
+            .all(|u| u.position == Some([1., 0.5, 0.]))
+    );
+}
+#[test]
+fn trial_readers_reject_truncated_frames_and_payloads() {
+    let states = [probe::ObjectState {
+        position: [0.2, 0.3, -0.8],
+        volume: 0.5,
+        ..Default::default()
+    }; 3];
+    for bit in 0..8 {
+        let (b, bare, bits) = packet(&states, bit, false, false);
+        let m = evolution_at(&b, bit).expect("framed");
+        assert_eq!(
+            (m.key_id, m.protection_bytes, m.bits),
+            (Some(2), [1, 0], bits)
+        );
+        assert_eq!(m.dynamic, 3);
+        assert_eq!((m.updates[0].sample_offset, m.updates[0].ramp), (17, 512));
+        assert!((m.updates[0].objects[0].gain - 0.501).abs() < 0.002);
+        let p = payload_at(&b, bare).expect("bare");
+        let mut damaged = b.clone();
+        let last = bare + p.bits - 1;
+        damaged[last / 8] |= 1 << (7 - last % 8);
+        assert!(payload_at(&damaged, bare).is_none());
+        assert!(evolution_at(&damaged, bit).is_none());
+        for end in 0..b.len() {
+            assert!(evolution_at(&b[..end], bit).is_none());
+            if end * 8 < bare + p.bits {
+                assert!(payload_at(&b[..end], bare).is_none());
+            }
+        }
+    }
+}
+
+fn capture(n: usize, ticks: usize, bit: usize, cube: bool, noise: bool) -> (Vec<Frame>, Truth) {
+    let full = n == 34;
+    let statics = if full { 14 } else { 0 };
+    let (_, mut truth) = synthetic(&Layout::planar(), 0);
+    truth.requested_seconds = ticks as f64 / 50.;
+    truth.objects = (0..n)
+        .map(|i| ProbeObject {
+            kind: match (full, i) {
+                (true, 3) => "AudioObjectType_LowFrequency".into(),
+                (true, 12) => "AudioObjectType_StereoLeft".into(),
+                (true, 13) => "AudioObjectType_StereoRight".into(),
+                (_, i) if i < statics => format!(
+                    "AudioObjectType_{}",
+                    [
+                        "FrontLeft",
+                        "FrontRight",
+                        "FrontCenter",
+                        "LowFrequency",
+                        "SideLeft",
+                        "SideRight",
+                        "BackLeft",
+                        "BackRight",
+                        "TopFrontLeft",
+                        "TopFrontRight",
+                        "TopBackLeft",
+                        "TopBackRight"
+                    ][i]
+                ),
+                _ => format!("dynamic_{}", i - statics),
+            },
+            static_position: (i < statics).then_some([0., 0., -1.]),
+            audio_object_type: if i < statics { 2 } else { 1 },
+            seed: probe::seed(i, n),
+        })
+        .collect();
+    let signals: Vec<_> = truth.objects.iter().map(|o| sequence(o.seed).0).collect();
+    // Independent short Blackman FIR, not the analyzer's Hann reference.
+    // A non-multiple of four checks the decimation phase as well as the lag.
+    let low_solo: Vec<i16> = if full {
+        let start = probe::solo_start(3) as usize;
+        let taps: Vec<_> = (-192..=192)
+            .map(|j| {
+                let t = std::f64::consts::PI * f64::from(j);
+                let sinc = if j == 0 { 0.125 } else { (t / 8.).sin() / t };
+                sinc * (0.42 + 0.5 * (t / 192.).cos() + 0.08 * (t / 96.).cos())
+            })
+            .collect();
+        (0..24000)
+            .step_by(4)
+            .map(|k| {
+                let x = taps
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &h)| {
+                        let t = k + j as i32 - 192 - 37;
+                        if (0..24000).contains(&t) {
+                            h * signals[3][(start + t as usize) % probe::PERIOD]
+                        } else {
+                            0.
+                        }
+                    })
+                    .sum::<f64>();
+                (x * 32768.).round() as i16
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut random = 777u32;
+    let mut frames = Vec::new();
+    for tick in 0..ticks {
+        let mut content = Vec::new();
+        for half in 0..2 {
+            let t = tick * 960 + half * 480;
+            let states = truth
+                .objects
+                .iter()
+                .enumerate()
+                .map(|(i, o)| probe::state(i, n, t as u64, o))
+                .collect();
+            truth.events.push(ProbeEvent {
+                qpc: truth.start_qpc + t as u64 + 217,
+                objects: states,
+                frames: 480,
+                available_dynamic: (n - statics) as u32,
+            });
+            // An encoder that keeps the direction of objects at any distance.
+            let mut metadata =
+                truth.events[t.saturating_sub(DELAY) / 480].objects[statics..].to_vec();
+            for state in &mut metadata {
+                let [x, y, z] = state.position;
+                state.position = state.position.map(|v| v / x.hypot(y).hypot(z));
+            }
+            let (mut header, _, _) = packet(&metadata, bit + half * 8, cube, full);
+            header.resize(176 + half * 8 + 2 * (tick % 3), 0);
+            if noise {
+                for b in &mut header {
+                    random ^= random << 13;
+                    random ^= random >> 17;
+                    random ^= random << 5;
+                    *b = random as u8;
+                }
+            }
+            content.extend(header);
+            for (i, signal) in signals.iter().enumerate() {
+                if full && (i == 12 || i == 13) {
+                    continue;
+                }
+                let low = full && i == 3;
+                let mut head = if low {
+                    [0xc3, 0x83, 0x41, 0x40, 0xf2, 11, 47]
+                } else {
+                    [0xc3, 0x83, 0x41, 0x43, 0xc2, 8, 47]
+                };
+                if t as u64 >= probe::together_start(n) {
+                    head[6] += (tick % 2) as u8;
+                }
+                content.extend(head);
+                let vol = truth.events.last().unwrap().objects[i].volume;
+                for k in (0..480).step_by(if low { 4 } else { 1 }) {
+                    if low
+                        && (probe::solo_start(i)..probe::solo_start(i + 1))
+                            .contains(&((t + k) as u64))
+                    {
+                        content.extend(
+                            low_solo[(t + k - probe::solo_start(i) as usize) / 4].to_be_bytes(),
+                        );
+                        continue;
+                    }
+                    let sample = if probe::audible(i, n, (t + k) as u64) {
+                        signal[(t + k) % probe::PERIOD]
+                    } else {
+                        0.
+                    };
+                    content.extend(((sample * 32768. * f64::from(vol)) as i16).to_be_bytes());
+                }
+            }
+        }
+        content.extend([0xc3, 0xc5, 0xc2, 0xc5, 0xc0, 0xc5, 0xc4, 0, 0x21, 0x66]);
+        frames.push(Frame {
+            index: tick,
+            qpc: truth.start_qpc + (tick * 960) as u64,
+            signature: Signature {
+                pc: 22,
+                payload_bytes: content.len(),
+                start: false,
+                middle: false,
+                end: false,
+            },
+            truehd: false,
+            epoch: 1,
+            content,
+        });
+    }
+    (frames, truth)
+}
+#[test]
+fn two_halves_find_unaligned_evolution_permutation_and_delay() {
+    for (bit, cube) in [(48, false), (51, true)] {
+        let (frames, truth) = capture(3, 450, bit, cube, false);
+        let result = analyze(&frames, &truth);
+        let m = &result.metadata;
+        assert!(
+            m.confirmed,
+            "{:?} {:?} {:?}",
+            m.selected, m.delay, m.matches
+        );
+        assert_eq!(m.sampled.len(), 40);
+        assert_eq!(m.decoded.len(), 900);
+        assert_eq!(m.cube, cube);
+        assert_eq!(m.delay, Some((DELAY + OFFSET) as i64));
+        assert_eq!(m.selected.len(), 2);
+        for (half, key) in m.selected.iter().enumerate() {
+            assert_eq!(key.bit, bit + half * 8);
+            assert_eq!(key.syntax, objects::Syntax::Evolution);
+        }
+        for (i, row) in m.matches.iter().enumerate() {
+            assert_eq!(row.probe, Some(2 - i));
+            assert!(row.max_error.unwrap() < 0.035);
+            assert!(row.r[3].unwrap() > 0.99);
+        }
+        assert_eq!(m.examples.len(), 6);
+        assert!(
+            result
+                .records
+                .patterns
+                .iter()
+                .any(|p| !p.silent && p.count == 6 && p.masked.ends_with(".."))
+        );
+    }
+}
+#[test]
+fn bare_payload_survives_a_missing_envelope() {
+    let (mut frames, truth) = capture(3, 270, 51, false, false);
+    for f in &mut frames {
+        let layout = records::Layout::observe(&f.content).unwrap();
+        for (half, gap) in layout.gaps.iter().take(2).enumerate() {
+            // Erase just the frame header, including the payload id and size.
+            let end = 51 + half * 8 + 24;
+            for i in 0..end {
+                f.content[gap.offset + i / 8] &= !(1 << (7 - i % 8));
+            }
+        }
+    }
+    let refs: Vec<_> = frames.iter().collect();
+    let layouts: Vec<_> = frames
+        .iter()
+        .map(|f| records::Layout::observe(&f.content))
+        .collect();
+    let m = objects::search(
+        &refs,
+        &layouts,
+        &Clocks(BTreeMap::from([(1, 0)])),
+        &truth,
+        0,
+    );
+    assert!(m.confirmed);
+    assert_eq!(m.selected.len(), 2);
+    assert!(
+        m.selected
+            .iter()
+            .all(|key| key.syntax == objects::Syntax::Bare && key.bit == 75 + key.half * 8)
+    );
+}
+#[test]
+fn random_headers_do_not_confirm_object_metadata() {
+    let (frames, truth) = capture(3, 80, 27, false, true);
+    let refs: Vec<_> = frames.iter().collect();
+    let layouts: Vec<_> = frames
+        .iter()
+        .map(|f| records::Layout::observe(&f.content))
+        .collect();
+    let m = objects::search(&refs, &layouts, &Clocks::default(), &truth, 0);
+    assert_eq!(m.sampled.len(), 40);
+    assert!(!m.confirmed && m.selected.is_empty());
+    let result = Analysis {
+        frames: 80,
+        metadata: m,
+        ..Analysis::default()
+    };
+    assert!(
+        report::render(&result, Language::En)
+            .contains(ssr_i18n::replay::mat_trial_no(Language::En))
+    );
+}
+#[test]
+#[ignore = "80 s synthetic capture with two OAMD updates per burst; run in release"]
+fn two_half_four_thousand_frame_budget() {
+    let (frames, truth) = capture(34, 4000, 51, true, false);
+    let mut stream = Vec::with_capacity(4000 * 61440);
+    for f in frames {
+        bitstream::frame_burst(bitstream::DataType::Mat, &f.content, 61440, &mut stream);
+    }
+    let bytes = dump(&stream, &truth);
+    drop(stream);
+    let input = serde_json::to_vec(&truth).unwrap();
+    let start = std::time::Instant::now();
+    let parsed = serde_json::from_slice(&input).unwrap();
+    let a = analyze_dump(&bytes, &parsed).unwrap();
+    let text = report::render(&a, Language::En);
+    let json = serde_json::to_vec_pretty(&a).unwrap();
+    let elapsed = start.elapsed();
+    eprintln!(
+        "4000 bursts x 34 objects, {} cores: {elapsed:?}, {} lines, {} JSON bytes",
+        thread::available_parallelism().unwrap(),
+        text.lines().count(),
+        json.len()
+    );
+    assert_eq!(a.metadata.decoded.len(), 8000);
+    assert!(a.metadata.confirmed);
+    assert_eq!(a.metadata.delay, Some((DELAY + OFFSET) as i64));
+    assert_eq!(a.metadata.examples.len(), 30);
+    assert_eq!(a.records.stereo, [(12, 0, 1500000), (13, 0, 1500000)]);
+    assert_eq!(a.records.lfe.len(), 5);
+    let best = &a.records.lfe[0];
+    assert_eq!((best.cutoff, best.lag), (3000, 37));
+    assert!(best.r > 0.99);
+    assert_eq!(a.metadata.matches.len(), 32);
+    assert!(
+        a.metadata.matches[..12]
+            .iter()
+            .enumerate()
+            .all(|(i, m)| m.probe == Some(i))
+    );
+    assert!(
+        a.metadata.matches[12..]
+            .iter()
+            .enumerate()
+            .all(|(i, m)| m.probe == Some(33 - i))
+    );
+    assert!((a.records.levels[1].mean - 0.5).abs() < 0.01);
+    assert!(text.lines().count() <= 400 && elapsed.as_secs() < 180);
+}
+
+#[test]
+#[ignore = "80 s synthetic ADR 0049 capture; run in release"]
+fn mat_pcm_four_thousand_frame_budget() {
+    use crate::mat_fixture::{frame, section};
+    let (mut frames, truth) = capture(34, 4000, 51, true, false);
+    let signals: Vec<_> = truth.objects.iter().map(|o| sequence(o.seed).0).collect();
+    for f in &mut frames {
+        let part = |half: usize| {
+            let t = f.index * 960 + half * 480;
+            let states = &truth.events[t / 480].objects;
+            let dynamic: Vec<_> = states[14..]
+                .iter()
+                .rev()
+                .map(|state| {
+                    let [x, y, z] = state.position;
+                    let r = ssr_types::windows_position_to_room(ssr_types::Position::new(x, -z, y));
+                    probe::ObjectState {
+                        position: [2. * r.x - 1., r.z.clamp(-1., 1.), 2. * r.y - 1.],
+                        volume: 1.,
+                        ..*state
+                    }
+                })
+                .collect();
+            let meta = packet_at(&dynamic, 0, false, true, 0).0;
+            section(half as u8 + 1, Some(&meta), 32, Some(3), |c, k| {
+                let i = if c < 12 { c } else { c + 2 };
+                let sample = t + if c == 3 { k * 4 } else { k };
+                if !probe::audible(i, 34, sample as u64) {
+                    return 0;
+                }
+                (signals[i][sample % probe::PERIOD] * 32768. * f64::from(states[i].volume)) as i16
+            })
+        };
+        f.content = frame(&part(0), &part(1));
+        f.signature.payload_bytes = f.content.len();
+    }
+    let start = std::time::Instant::now();
+    let a = analyze(&frames, &truth);
+    let text = report::render(&a, Language::En);
+    let json = serde_json::to_vec_pretty(&a).unwrap();
+    let elapsed = start.elapsed();
+    eprintln!(
+        "4000 MAT PCM bursts, {elapsed:?}, {} lines, {} JSON bytes, front us {:?}",
+        text.lines().count(),
+        json.len(),
+        a.pcm.front_us
+    );
+    assert_eq!(a.pcm.decoded, 8000);
+    for (i, o) in a.pcm.objects.iter().enumerate() {
+        if ![3, 12, 13].contains(&i) {
+            assert_eq!(o.sign_agreement, Some(1.), "{}", o.name);
+        }
+    }
+    assert!(text.lines().count() <= 400 && elapsed.as_secs() < 180);
+}

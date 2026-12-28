@@ -119,7 +119,7 @@ impl SceneSummary {
                     let object_index = index as u8;
                     if matches!(
                         self.source,
-                        SceneSource::DdpJoc | SceneSource::TrueHdObjects
+                        SceneSource::DdpJoc | SceneSource::TrueHdObjects | SceneSource::MatPcm
                     ) {
                         match self.previous_room.insert(object_index, layout.room[index]) {
                             None if layout.room[index].is_some() => {

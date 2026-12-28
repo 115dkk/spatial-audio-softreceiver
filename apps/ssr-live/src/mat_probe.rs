@@ -41,7 +41,7 @@ pub fn run(endpoint: u16, seconds: f64, out: &Path, truth_path: &Path) -> Result
             objects.push(ProbeObject {
                 kind: format!("AudioObjectType_{}", p.kind),
                 audio_object_type: p.object_type,
-                seed: (objects.len() + 1) as u16,
+                seed: 0,
                 static_position: p.position,
             });
         }
@@ -50,7 +50,7 @@ pub fn run(endpoint: u16, seconds: f64, out: &Path, truth_path: &Path) -> Result
         objects.push(ProbeObject {
             kind: format!("dynamic_{i}"),
             audio_object_type: 1,
-            seed: (objects.len() + 1) as u16,
+            seed: 0,
             static_position: None,
         });
     }
@@ -59,6 +59,9 @@ pub fn run(endpoint: u16, seconds: f64, out: &Path, truth_path: &Path) -> Result
     let count = objects.len();
     if count == 0 || count > probe::MAX_OBJECTS {
         return Err(ssr_i18n::live::mat_invalid(language).into());
+    }
+    for (i, object) in objects.iter_mut().enumerate() {
+        object.seed = probe::seed(i, count);
     }
     let mut truth = Truth {
         version: 1,

@@ -108,11 +108,16 @@ pub(crate) struct Timeline {
     ramps: [Ramp; MAX_OBJECTS],
     clock: u64,
     codec: &'static str,
+    direction: fn(Room) -> Position,
 }
 
 impl Timeline {
     pub(crate) fn new(codec: &'static str) -> Self {
+        Self::with_direction(codec, Room::direction)
+    }
+    pub(crate) fn with_direction(codec: &'static str, direction: fn(Room) -> Position) -> Self {
         Self {
+            direction,
             events: Vec::with_capacity(MAX_EVENTS),
             metadata: [EMPTY_META; MAX_OBJECTS],
             ramps: [NO_RAMP; MAX_OBJECTS],
@@ -254,7 +259,7 @@ impl Timeline {
                 let (position, spread) = if !meta.known {
                     (Position::default(), 1.0)
                 } else if meta.is_room {
-                    (self.room_at(i, sample).direction(), meta.spread)
+                    ((self.direction)(self.room_at(i, sample)), meta.spread)
                 } else {
                     (meta.position, meta.spread)
                 };

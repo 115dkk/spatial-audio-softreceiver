@@ -102,9 +102,16 @@ try {
         foreach ($guid in @($Providers[$name], (Get-ProviderGuid $name)) | Where-Object { $_ }) {
             $names[$guid] = $name
             $result.providers += [ordered]@{ name = $name; guid = $guid }
-            if ($first) { & logman.exe start $session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 16 128 | Out-Null; $first = $false }
-            else { & logman.exe update $session -p $guid 0xffffffffffffffff 0xff -ets | Out-Null }
-            if ($LASTEXITCODE -ne 0) { throw "logman could not enable $name ($LASTEXITCODE)" }
+            # One of the recordings on a runner ended before it began, most likely
+            # because the session was refused, so ask a few times.
+            for ($try = 1; ; $try++) {
+                if ($first) { & logman.exe start $session -p $guid 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 16 128 | Out-Null }
+                else { & logman.exe update $session -p $guid 0xffffffffffffffff 0xff -ets | Out-Null }
+                if ($LASTEXITCODE -eq 0) { break }
+                if ($try -eq 5) { throw "logman could not enable $name ($('0x{0:X8}' -f $LASTEXITCODE))" }
+                Start-Sleep -Seconds 1
+            }
+            $first = $false
         }
     }
     [Console]::Error.WriteLine("spatial-trace: recording for $Seconds s; play a sound on the endpoint now")

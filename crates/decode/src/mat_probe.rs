@@ -21,6 +21,18 @@ impl Lfsr {
     }
 }
 
+/// The state that starts one of `count` objects. They all play the same cyclic
+/// sequence, so the starts are spread evenly over its period: with consecutive
+/// states several objects would be a single sample apart, and nobody could tell
+/// them from each other where they sound together.
+pub fn seed(index: usize, count: usize) -> u16 {
+    let mut l = Lfsr(1);
+    for _ in 0..index * PERIOD / count.max(1) {
+        l.sample();
+    }
+    l.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProbeObject {
     pub kind: String,
@@ -106,15 +118,27 @@ pub fn state(index: usize, count: usize, sample: u64, object: &ProbeObject) -> O
     let moving = sample.saturating_sub(together_start(count)) as f32 / RATE as f32;
     let azimuth = (index as f32 * 30.0 + moving * (13.0 + index as f32 * 3.0)).to_radians();
     // Elevation also varies during motion, so y is identifiable rather than constant.
-    let elevation = (if index.is_multiple_of(2) { 0.0 } else { 30.0 }
-        + 15.0 * (moving * (0.7 + index as f32 * 0.03)).sin())
+    let elevation = (if object.audio_object_type == 1 && index % 5 == 4 {
+        75.0
+    } else if index.is_multiple_of(2) {
+        0.0
+    } else {
+        30.0
+    } + 15.0 * (moving * (0.7 + index as f32 * 0.03)).sin())
     .to_radians();
+    // Games place sounds in metres, so the encoder must be seen with some far
+    // and some near ones, and with a far one overhead.
+    let distance = match index % 10 {
+        3 | 8 | 9 => 4.0,
+        2 | 7 => 0.25,
+        _ => 1.0,
+    };
     ObjectState {
         first_sample: sample,
         position: object.static_position.unwrap_or([
-            azimuth.sin() * elevation.cos(),
-            elevation.sin(),
-            -azimuth.cos() * elevation.cos(),
+            distance * azimuth.sin() * elevation.cos(),
+            distance * elevation.sin(),
+            -distance * azimuth.cos() * elevation.cos(),
         ]),
         volume: if sample >= together_start(count)
             && (sample / u64::from(RATE / 2) + index as u64).is_multiple_of(3)
@@ -142,6 +166,22 @@ mod tests {
         assert!(Lfsr::new(0).is_none());
     }
     #[test]
+    fn objects_start_as_far_apart_as_the_period_allows() {
+        for count in [1, 20, 34, MAX_OBJECTS] {
+            let mut starts = std::collections::HashMap::new();
+            let mut l = Lfsr(1);
+            for k in 0..PERIOD {
+                starts.insert(l.0, k);
+                l.sample();
+            }
+            let at: Vec<_> = (0..count).map(|i| starts[&seed(i, count)]).collect();
+            for (i, &k) in at.iter().enumerate() {
+                let next = at.get(i + 1).copied().unwrap_or(PERIOD);
+                assert!(next - k >= PERIOD / count, "{i} of {count}");
+            }
+        }
+    }
+    #[test]
     fn silence_solos_motion_and_volume_are_deterministic() {
         let object = ProbeObject {
             kind: "dynamic_0".into(),
@@ -155,6 +195,10 @@ mod tests {
         assert!(audible(1, 2, 72000));
         let a = state(0, 2, 0, &object);
         assert_eq!(a.position, [0.0, 0.0, -1.0]);
+        assert_eq!(
+            state(4, 5, 0, &object).position[1],
+            75f32.to_radians().sin()
+        );
         let b = state(0, 2, 144000, &object);
         assert_ne!(a.position, b.position);
         assert_eq!(b.volume, 0.5);

@@ -85,7 +85,7 @@ pub struct ChainConfig {
     pub endpoints: EndpointFilter,
     /// Time retained after an interval ends, in 48 kHz timeline frames.
     pub arrival_slack_frames: u64,
-    /// Decode MAT-carried TrueHD at R-MAT instead of waiting for the full burst.
+    /// Decode MAT early at R-MAT (MLP content or a complete first PCM section).
     pub mat_early_decode: bool,
 }
 
@@ -1184,7 +1184,9 @@ fn submit_deferred_burst(
             bitstream::DataType::Mat,
             "a non-TrueHD burst in a raw TrueHD epoch",
         ),
-        DeferredInput::TrueHdMat(_) => (bitstream::DataType::Mat, "a non-MAT burst in a MAT epoch"),
+        DeferredInput::MatPcm(_) | DeferredInput::TrueHdMat(_) => {
+            (bitstream::DataType::Mat, "a non-MAT burst in a MAT epoch")
+        }
     };
     let submitted = if burst.data_type == data_type {
         queue.submit_burst(
@@ -2913,11 +2915,11 @@ impl Chain {
                 &mut front.mat_first_submitted,
             );
             let mut reported_error = None;
-            let early_mat = mat_early_decode
-                && matches!(
-                    decoders.deferred(),
-                    Some(DeferredInput::TrueHdMat(MatPart::Whole))
-                );
+            let mat_epoch = matches!(
+                decoders.deferred(),
+                Some(DeferredInput::TrueHdMat(MatPart::Whole))
+            );
+            let early_mat = mat_epoch && mat_early_decode;
             let mut handle = |event: bitstream::DeframeEvent<'_>| {
                 // Both parts of an early MAT burst keep its Pa offset in
                 // `start`, so their scenes carry the burst's arrival time as a
@@ -2931,17 +2933,49 @@ impl Chain {
                         // A first part that does not validate is left to the
                         // completed burst, which then goes whole and reports
                         // the error once.
-                        let Ok(content) = decode::mat_frame::first_content(prefix.payload) else {
-                            return;
+                        let (input, content) = if decode::mat::starts_as_pcm(prefix.payload) {
+                            let Ok(range) = decode::mat::first_section(prefix.payload) else {
+                                return;
+                            };
+                            (
+                                DeferredInput::MatPcm(MatPart::First),
+                                // With the check behind it, so that a damaged
+                                // section is refused before it is heard.
+                                &prefix.payload[..range.end + 2],
+                            )
+                        } else {
+                            let Ok(content) = decode::mat_frame::first_content(prefix.payload)
+                            else {
+                                return;
+                            };
+                            (DeferredInput::TrueHdMat(MatPart::First), content)
                         };
-                        *mat_first_submitted = true;
                         (
-                            Some(DeferredInput::TrueHdMat(MatPart::First)),
+                            Some(input),
                             bitstream::Burst {
                                 payload: content,
                                 ..prefix
                             },
                         )
+                    }
+                    bitstream::DeframeEvent::Burst(complete)
+                        if mat_epoch && decode::mat::starts_as_pcm(complete.payload) =>
+                    {
+                        // A submitted prefix is part of this same immutable payload.
+                        // Even a malformed tail must not replay the first section.
+                        if std::mem::take(mat_first_submitted)
+                            && let Ok(range) = decode::mat::first_section(complete.payload)
+                        {
+                            (
+                                Some(DeferredInput::MatPcm(MatPart::Rest)),
+                                bitstream::Burst {
+                                    payload: &complete.payload[range.end..],
+                                    ..complete
+                                },
+                            )
+                        } else {
+                            (Some(DeferredInput::MatPcm(MatPart::Whole)), complete)
+                        }
                     }
                     bitstream::DeframeEvent::Burst(complete) => {
                         let rest = std::mem::replace(mat_first_submitted, false)
@@ -3032,6 +3066,10 @@ impl Chain {
                     }
                     error
                 };
+                if matches!(event, bitstream::DeframeEvent::Partial(_)) {
+                    *mat_first_submitted =
+                        !matches!(error, Some(ChainError::Decode(DecodeError::DecoderBehind)));
+                }
                 let Some(error) = error else {
                     return;
                 };

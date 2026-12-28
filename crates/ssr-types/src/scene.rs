@@ -6,7 +6,8 @@
 /// A rendering direction vector: x right, y front, z up.
 ///
 /// This is not a room-cube coordinate. Decoders with room coordinates use
-/// [`crate::room_to_direction`] (ITU-R BS.2127); nominal speaker directions use
+/// [`crate::room_to_direction`] (ITU-R BS.2127) or, for Windows MAT PCM,
+/// [`crate::windows_room_to_direction`] (ADR 0049); nominal speaker directions use
 /// [`Position::from_angles`]. The renderer ignores vector length, so `(0, 1, 0)`
 /// and `(0, 0.5, 0)` pan to the same place. Zero has no direction.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

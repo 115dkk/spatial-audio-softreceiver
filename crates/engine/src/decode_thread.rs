@@ -350,6 +350,7 @@ impl DecodeWorker {
                                 DeferredInput::Ddp => "E-AC-3",
                                 DeferredInput::TrueHdRaw => "TrueHD",
                                 DeferredInput::TrueHdMat(_) => "TrueHD in MAT 2.x",
+                                DeferredInput::MatPcm(_) => decode::mat::CODEC,
                             },
                             detail: "the decoder panicked on this access unit",
                         })

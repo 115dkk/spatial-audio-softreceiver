@@ -189,3 +189,24 @@ fn ddp_place_does_not_allocate() {
     });
     assert_eq!((scenes, frames), (2, 3 * 1536));
 }
+
+#[path = "support/mat_pcm.rs"]
+mod mat_fixture;
+
+#[test]
+fn mat_pcm_walk_place_and_reset_do_not_allocate() {
+    use decode::{MatPart, mat::*};
+    let bytes = mat_fixture::payload();
+    let mut front = MatPcmFront::new();
+    let mut decoded = MatPcmDecoded::default();
+    front.decode(MatPart::Whole, &bytes, &mut decoded).unwrap();
+    let mut back = MatPcmBack::new(DecodeConfig::default());
+    let mut frames = 0;
+    assert_no_alloc(|| {
+        assert!(parse(&bytes).is_ok());
+        back.place(&decoded, 0, 1, &mut |s| frames += s.frames)
+            .unwrap();
+        back.reset();
+    });
+    assert_eq!(frames, 960);
+}

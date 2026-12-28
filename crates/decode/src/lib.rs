@@ -6,6 +6,7 @@
 //! | --- | --- | --- |
 //! | [`pcm::PcmDecoder`] | interleaved PCM bytes | `rate / 100` frames (10 ms), or the complete frames so far on [`Decoders::emit_buffered`] |
 //! | [`ddp::DdpDecoder`] | E-AC-3 bursts | 1536 frames total, split at OAMD updates/ramps |
+//! | [`mat::MatPcmFront`] | uncompressed MAT | two 480-sample sections, split at buffer and OAMD boundaries |
 //! | [`truehd::TrueHdDecoder`] | raw TrueHD or MLP in MAT | decoder-reported frames, split at buffer and OAMD boundaries |
 //!
 //! [`Decoders`] holds all of them, created once with every buffer they will
@@ -24,6 +25,7 @@ pub mod ddp;
 pub mod direct;
 pub mod mat;
 pub mod mat_frame;
+pub mod mat_objects;
 pub mod mat_probe;
 pub mod pcm;
 mod scene;
@@ -38,7 +40,7 @@ pub use scene::SceneBuffers;
 /// Source-rate frames one delivery normally places at once for `format`.
 ///
 /// PCM is delivered in one 10 ms chunk. AC-3/E-AC-3/JOC normally carries one
-/// 1536-sample access unit per IEC 61937 burst. TrueHD and MAT normally carry
+/// 1536-sample access unit per IEC 61937 burst. TrueHD (including MLP in MAT) normally carries
 /// one 20 ms MAT period plus one 1/1200-second access unit retained from the
 /// previous delivery; `encoded_rate` is the decoded audio sample rate.
 ///
@@ -54,7 +56,14 @@ pub fn nominal_frames_per_delivery(format: &SourceFormat) -> usize {
             BitstreamCodec::Ac3 | BitstreamCodec::Eac3 | BitstreamCodec::Eac3Joc => 1536,
             BitstreamCodec::TrueHd | BitstreamCodec::Mat20 | BitstreamCodec::Mat21 => {
                 let rate = stream.encoded_rate as usize;
-                rate / 50 + rate / 1200
+                let mlp = rate / 50 + rate / 1200;
+                // MAT can switch syntax without a format change, even when
+                // the format does not announce an encoded rate.
+                if stream.codec == BitstreamCodec::TrueHd {
+                    mlp
+                } else {
+                    mlp.max(2 * mat::FRAMES)
+                }
             }
             BitstreamCodec::Dts | BitstreamCodec::DtsHd | BitstreamCodec::Other(_) => 0,
         },
@@ -123,6 +132,7 @@ pub enum DeferredCodec {
     Ddp,
     /// TrueHD/MLP, raw or carried inside MAT 2.x.
     TrueHd,
+    MatPcm,
 }
 
 /// Which part of an IEC 61937-9 MAT payload a decode job carries.
@@ -136,20 +146,22 @@ pub enum MatPart {
     Rest,
 }
 
-/// The selected deferred input syntax. MAT first/rest jobs carry marker-free
-/// content spans validated by the capture-side framing adapter; whole jobs
-/// retain the complete payload for the compatibility path.
+/// Early MLP jobs carry marker-free content. Early PCM jobs split at the
+/// second check, retaining the header and checks for validation. Whole jobs
+/// carry an entire payload in codec byte order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeferredInput {
     Ddp,
     TrueHdRaw,
     TrueHdMat(MatPart),
+    MatPcm(MatPart),
 }
 
 impl DeferredInput {
     pub fn codec(self) -> DeferredCodec {
         match self {
             Self::Ddp => DeferredCodec::Ddp,
+            Self::MatPcm(_) => DeferredCodec::MatPcm,
             Self::TrueHdRaw | Self::TrueHdMat(_) => DeferredCodec::TrueHd,
         }
     }
@@ -173,7 +185,7 @@ enum Active {
     Pcm,
     Ddp,
     TrueHdRaw,
-    TrueHdMat,
+    Mat,
 }
 
 /// Every adapter, preallocated; one is active at a time. For codecs that
@@ -183,6 +195,8 @@ pub struct Decoders {
     pcm: pcm::PcmDecoder,
     ddp: ddp::DdpBack,
     truehd: truehd::TrueHdBack,
+    mat_pcm: mat::MatPcmBack,
+    pcm_in_mat: bool,
     active: Active,
     epoch: u32,
 }
@@ -193,6 +207,8 @@ impl Decoders {
             pcm: pcm::PcmDecoder::new(config),
             ddp: ddp::DdpBack::new(config),
             truehd: truehd::TrueHdBack::new(config),
+            mat_pcm: mat::MatPcmBack::new(config),
+            pcm_in_mat: false,
             active: Active::None,
             epoch: 0,
         }
@@ -210,7 +226,7 @@ impl Decoders {
             }
             SourceFormat::Bitstream(b) => match b.codec {
                 C::TrueHd => (Active::TrueHdRaw, Route::Bitstream),
-                C::Mat20 | C::Mat21 => (Active::TrueHdMat, Route::Bitstream),
+                C::Mat20 | C::Mat21 => (Active::Mat, Route::Bitstream),
                 C::Eac3 | C::Eac3Joc => (Active::Ddp, Route::Bitstream),
                 other => {
                     self.active = Active::None;
@@ -251,7 +267,7 @@ impl Decoders {
             Active::Ddp => Err(DecodeError::WrongRoute(
                 "an E-AC-3 burst decodes on the decode thread",
             )),
-            Active::TrueHdRaw | Active::TrueHdMat => Err(DecodeError::WrongRoute(
+            Active::TrueHdRaw | Active::Mat => Err(DecodeError::WrongRoute(
                 "a TrueHD/MAT burst decodes on the decode thread",
             )),
             Active::None => Err(DecodeError::NoFormat),
@@ -261,21 +277,24 @@ impl Decoders {
 
     /// `Some` while the active adapter decodes on the decode thread. The chain
     /// then copies the burst into a job instead of calling [`Self::push_burst`].
+    /// For MAT this gives the default fixed-record route; the capture thread
+    /// overrides it per burst when [`mat::starts_as_pcm`] matches.
     pub fn deferred(&self) -> Option<DeferredInput> {
         match self.active {
             Active::Ddp => Some(DeferredInput::Ddp),
             Active::TrueHdRaw => Some(DeferredInput::TrueHdRaw),
-            Active::TrueHdMat => Some(DeferredInput::TrueHdMat(MatPart::Whole)),
+            Active::Mat => Some(DeferredInput::TrueHdMat(MatPart::Whole)),
             Active::None | Active::Pcm => None,
         }
     }
 
-    /// The active adapter's fixed layout table. MAT and no selection are empty.
+    /// The active adapter's fixed layout table. MAT follows the last placed delivery.
     pub fn layout(&self) -> &SceneLayoutTable {
         match self.active {
             Active::Pcm => self.pcm.layout(),
             Active::Ddp => self.ddp.layout(),
-            Active::TrueHdRaw | Active::TrueHdMat => self.truehd.layout(),
+            Active::Mat if self.pcm_in_mat => self.mat_pcm.layout(),
+            Active::TrueHdRaw | Active::Mat => self.truehd.layout(),
             Active::None => &SceneLayoutTable::EMPTY,
         }
     }
@@ -295,11 +314,21 @@ impl Decoders {
         epoch: u32,
         out: &mut dyn FnMut(&SceneBlock<'_>),
     ) -> Result<(), DecodeError> {
+        // Switch on collection, not submission: earlier jobs may still be in flight.
+        if self.active == Active::Mat
+            && self.pcm_in_mat != (decoded.codec == Some(DeferredCodec::MatPcm))
+        {
+            self.reset();
+            self.pcm_in_mat = decoded.codec == Some(DeferredCodec::MatPcm);
+        }
         match (self.active, decoded.codec) {
+            (Active::Mat, Some(DeferredCodec::MatPcm)) => {
+                self.mat_pcm.place(&decoded.mat_pcm, qpc, epoch, out)
+            }
             (Active::Ddp, Some(DeferredCodec::Ddp)) => {
                 self.ddp.place(&decoded.ddp, qpc, epoch, out)
             }
-            (Active::TrueHdRaw | Active::TrueHdMat, Some(DeferredCodec::TrueHd)) => {
+            (Active::TrueHdRaw | Active::Mat, Some(DeferredCodec::TrueHd)) => {
                 self.truehd.place(&decoded.truehd, qpc, epoch, out)
             }
             _ => Err(DecodeError::WrongRoute(
@@ -322,7 +351,7 @@ impl Decoders {
     pub fn flush(&mut self, out: &mut dyn FnMut(&SceneBlock<'_>)) -> Result<(), DecodeError> {
         match self.active {
             Active::Pcm => self.pcm.flush(out),
-            Active::Ddp | Active::TrueHdRaw | Active::TrueHdMat | Active::None => Ok(()),
+            Active::Ddp | Active::TrueHdRaw | Active::Mat | Active::None => Ok(()),
         }
     }
 
@@ -332,7 +361,12 @@ impl Decoders {
         match self.active {
             Active::Pcm => self.pcm.reset(),
             Active::Ddp => self.ddp.reset(),
-            Active::TrueHdRaw | Active::TrueHdMat => self.truehd.reset(),
+            Active::TrueHdRaw => self.truehd.reset(),
+            Active::Mat => {
+                self.truehd.reset();
+                self.mat_pcm.reset();
+                self.pcm_in_mat = false;
+            }
             Active::None => {}
         }
     }
@@ -346,6 +380,8 @@ pub struct FrontDecoders {
     truehd: truehd::TrueHdFront,
     mat_storage: Box<[u8; mat_frame::MAT_CONTENT_BYTES]>,
     mat_sync: MatSync,
+    mat_pcm: mat::MatPcmFront,
+    pcm_in_mat: bool,
 }
 
 #[derive(Debug, Default)]
@@ -389,12 +425,16 @@ impl FrontDecoders {
             truehd: truehd::TrueHdFront::new(),
             mat_storage: Box::new([0; mat_frame::MAT_CONTENT_BYTES]),
             mat_sync: MatSync::default(),
+            mat_pcm: mat::MatPcmFront::new(),
+            pcm_in_mat: false,
         }
     }
 
     /// Forgets the cross-frame state of every decode-thread half.
     pub fn reset(&mut self) {
         self.ddp.reset();
+        self.mat_pcm.reset();
+        self.pcm_in_mat = false;
         self.truehd.reset();
         self.mat_sync.reset();
     }
@@ -410,7 +450,18 @@ impl FrontDecoders {
         into: &mut Decoded,
     ) -> Result<(), DecodeError> {
         into.clear();
+        let pcm = matches!(input, DeferredInput::MatPcm(_));
+        if self.pcm_in_mat != pcm {
+            if pcm {
+                self.truehd.reset();
+                self.mat_sync.reset();
+            } else {
+                self.mat_pcm.reset();
+            }
+            self.pcm_in_mat = pcm;
+        }
         let result = match input {
+            DeferredInput::MatPcm(part) => self.mat_pcm.decode(part, payload, &mut into.mat_pcm),
             DeferredInput::Ddp => self.ddp.decode(payload, &mut into.ddp),
             DeferredInput::TrueHdRaw => self.truehd.decode(payload, &mut into.truehd),
             DeferredInput::TrueHdMat(MatPart::Whole) => {
@@ -424,7 +475,7 @@ impl FrontDecoders {
                     mat_frame::MatPayload::TrueHd(content) => {
                         self.truehd.decode(content, &mut into.truehd)
                     }
-                    mat_frame::MatPayload::Unknown(_) => Err(mat_pcm_unsupported()),
+                    mat_frame::MatPayload::Unknown(_) => Err(unknown_mat()),
                 }
             }
             DeferredInput::TrueHdMat(MatPart::First) => {
@@ -437,7 +488,7 @@ impl FrontDecoders {
                 if self.mat_sync.found {
                     self.truehd.decode(payload, &mut into.truehd)
                 } else {
-                    Err(mat_pcm_unsupported())
+                    Err(unknown_mat())
                 }
             }
         };
@@ -453,12 +504,13 @@ pub struct Decoded {
     codec: Option<DeferredCodec>,
     ddp: ddp::DdpDecoded,
     truehd: truehd::TrueHdDecoded,
+    mat_pcm: mat::MatPcmDecoded,
 }
 
-fn mat_pcm_unsupported() -> DecodeError {
+fn unknown_mat() -> DecodeError {
     DecodeError::Unsupported {
         codec: "MAT 2.x",
-        detail: "PCM inside MAT is not decoded yet",
+        detail: "no TrueHD major sync in fixed-record MAT",
     }
 }
 
@@ -468,6 +520,7 @@ impl Decoded {
             codec: None,
             ddp: ddp::DdpDecoded::new(),
             truehd: truehd::TrueHdDecoded::new(),
+            mat_pcm: mat::MatPcmDecoded::default(),
         }
     }
 
@@ -476,6 +529,7 @@ impl Decoded {
         self.codec = None;
         self.ddp.clear();
         self.truehd.clear();
+        self.mat_pcm.clear();
     }
 
     /// The codec that filled this delivery, `None` while it is empty.
@@ -487,6 +541,7 @@ impl Decoded {
     pub fn frames(&self) -> usize {
         match self.codec {
             Some(DeferredCodec::Ddp) => self.ddp.frames(),
+            Some(DeferredCodec::MatPcm) => self.mat_pcm.frames(),
             Some(DeferredCodec::TrueHd) => self.truehd.frames(),
             None => 0,
         }
@@ -497,6 +552,7 @@ impl Decoded {
     pub fn frames_at_mix_rate(&self) -> u64 {
         match self.codec {
             Some(DeferredCodec::Ddp) => self.ddp.frames_at_mix_rate(),
+            Some(DeferredCodec::MatPcm) => self.mat_pcm.frames() as u64,
             Some(DeferredCodec::TrueHd) => self.truehd.frames_at_mix_rate(),
             None => 0,
         }

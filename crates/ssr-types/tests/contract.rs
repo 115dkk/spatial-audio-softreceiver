@@ -226,8 +226,9 @@ fn layout_and_codec_names_keep_their_digits_and_punctuation() {
             SceneSource::DdpJoc,
             SceneSource::TrueHd,
             SceneSource::TrueHdObjects,
+            SceneSource::MatPcm,
         ],
-        json!(["ddp_joc", "true_hd", "truehd_objects"]),
+        json!(["ddp_joc", "true_hd", "truehd_objects", "mat_pcm"]),
     );
 }
 

@@ -300,6 +300,11 @@ mod endpoint_tests {
             (SceneSource::Upmix, "upmix", "업믹스"),
             (SceneSource::TrueHd, "TrueHD", "TrueHD"),
             (
+                SceneSource::MatPcm,
+                "MAT PCM objects",
+                "MAT PCM (위치 포함)",
+            ),
+            (
                 SceneSource::TrueHdObjects,
                 "TrueHD objects",
                 "TrueHD (위치 포함)",
@@ -1227,6 +1232,7 @@ fn scene_layout_line(
         SceneSource::Upmix => live::scene_source_upmix(language),
         SceneSource::TrueHd => live::scene_source_truehd(language),
         SceneSource::TrueHdObjects => live::scene_source_truehd_objects(language),
+        SceneSource::MatPcm => live::scene_source_mat_pcm(language),
     };
     live::scene_layout(
         language,

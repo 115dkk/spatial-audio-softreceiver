@@ -15,6 +15,7 @@ pub enum SceneSource {
     TrueHd,
     #[serde(rename = "truehd_objects")]
     TrueHdObjects,
+    MatPcm,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

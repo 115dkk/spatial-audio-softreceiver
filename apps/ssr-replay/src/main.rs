@@ -71,7 +71,7 @@ impl EndpointArg {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Compare MAT observations with spatial excitation truth (not a decoder).
+    /// Compare MAT observations and decoded scenes with spatial excitation truth.
     MatAnalyze {
         /// Diagnostic record dump.
         dump: PathBuf,
@@ -1044,6 +1044,9 @@ fn main() -> ExitCode {
 }
 
 #[cfg(test)]
+#[path = "../../../crates/decode/tests/support/mat_pcm.rs"]
+mod mat_fixture;
+#[cfg(test)]
 mod tests {
     use ssr_abi::{
         ENDPOINT_PRIMARY, ENDPOINT_SECOND, RecordWriter, dump_header_bytes, wave_format_bytes,
@@ -1059,6 +1062,16 @@ mod tests {
 
     #[test]
     fn mat_render_samples_are_identical_with_reference_decode_on_and_off() {
+        compare_render(
+            include_bytes!("../../../crates/decode/tests/fixtures/truehd/tones-5.1-48k.spdif"),
+            false,
+        );
+    }
+    #[test]
+    fn mat_pcm_inspect_and_render_match_with_early_decode_on_and_off() {
+        compare_render(&mat_fixture::wire().repeat(3), true);
+    }
+    fn compare_render(mat: &[u8], pcm: bool) {
         use ssr_types::{BitstreamCodec, BitstreamFormat};
 
         let unique = std::time::SystemTime::now()
@@ -1101,8 +1114,6 @@ directions = [
         )
         .unwrap();
 
-        let mat =
-            include_bytes!("../../../crates/decode/tests/fixtures/truehd/tones-5.1-48k.spdif");
         let format = SourceFormat::Bitstream(BitstreamFormat {
             codec: BitstreamCodec::Mat21,
             container_rate: 192_000,
@@ -1125,6 +1136,12 @@ directions = [
         let mut dump = dump_header_bytes(10_000_000);
         dump.extend_from_slice(&records[..length]);
 
+        if pcm {
+            let summary = serde_json::to_value(inspect(&dump).unwrap()).unwrap();
+            let scene = &summary["endpoints"]["0"]["scene"]["1"];
+            assert_eq!(scene["source"], "mat_pcm");
+            assert_eq!(scene["lfe"], true);
+        }
         let early = temp.join("early.wav");
         let whole = temp.join("whole.wav");
         let early_report = render_dump_logged_with_mat_early(

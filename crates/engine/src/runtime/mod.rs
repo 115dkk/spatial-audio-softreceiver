@@ -1236,6 +1236,7 @@ impl LayoutShared {
             ssr_types::SceneSource::Upmix => 4,
             ssr_types::SceneSource::TrueHd => 5,
             ssr_types::SceneSource::TrueHdObjects => 6,
+            ssr_types::SceneSource::MatPcm => 7,
         };
         buffer.source.store(source, Ordering::Relaxed);
         buffer.lfe_objects.store(
@@ -1273,6 +1274,7 @@ impl LayoutShared {
                 4 => ssr_types::SceneSource::Upmix,
                 5 => ssr_types::SceneSource::TrueHd,
                 6 => ssr_types::SceneSource::TrueHdObjects,
+                7 => ssr_types::SceneSource::MatPcm,
                 _ => ssr_types::SceneSource::None,
             };
             let shape = buffer.lfe_objects.load(Ordering::Relaxed);
