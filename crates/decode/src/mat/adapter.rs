@@ -1,4 +1,4 @@
-use super::{CODEC, FRAMES, START, Section, checked_first, corrupt, second_section};
+use super::{CODEC, FRAMES, Section, checked_first, corrupt, second_section};
 use crate::{
     DecodeConfig, DecodeError, MatPart, SceneBuffers,
     mat_objects::{ObjectMetadata, evolution_at},
@@ -217,9 +217,9 @@ impl MatPcmFront {
         into: &mut MatPcmDecoded,
     ) -> Result<(), DecodeError> {
         if part != MatPart::Rest {
-            let first = checked_first(bytes)?;
+            let (first, rest) = checked_first(bytes)?;
             self.section(first, into)?;
-            bytes = &bytes[START + first.len()..];
+            bytes = rest;
         }
         if part != MatPart::First {
             self.section(second_section(bytes)?, into)?;

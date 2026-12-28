@@ -190,10 +190,13 @@ pub fn section(
     s
 }
 pub fn frame(a: &[u8], b: &[u8]) -> Vec<u8> {
+    frame_after(&HEADER, a, b)
+}
+pub fn frame_after(header: &[u8], a: &[u8], b: &[u8]) -> Vec<u8> {
     let words = |s: &[u8]| (s.len() as u16 / 2).to_be_bytes();
     let second = [&words(b), b].concat();
-    let mut out = HEADER.to_vec();
-    out.extend(check(&[&HEADER[2..], &words(a)].concat()));
+    let mut out = header.to_vec();
+    out.extend(check(&[&header[2..], &words(a)].concat()));
     out.extend(words(a));
     out.extend(a);
     out.extend(check(a));

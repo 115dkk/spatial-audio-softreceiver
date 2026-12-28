@@ -346,6 +346,7 @@ milestone = "M1"
 status = "implemented"
 tests = [
   "decode::mat_pcm_observed_header_and_section_heads",
+  "decode::mat_pcm_first_bursts_of_a_stream",
   "decode::mat_pcm_truncations_mutations_and_contradictions",
   "decode::mat_pcm_samples_beds_lfe_and_raw_rooms",
   "decode::mat_pcm_ramps_and_epoch_changes",

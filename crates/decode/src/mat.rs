@@ -7,8 +7,8 @@ use std::ops::Range;
 
 pub const CODEC: &str = "MAT 2.x PCM";
 pub const FRAMES: usize = 480;
-const CHECK: usize = 22;
-const START: usize = CHECK + 4;
+/// Where the header's records begin, behind the sync and their length.
+const RECORDS: usize = 4;
 
 fn corrupt(detail: &'static str) -> DecodeError {
     DecodeError::Corrupt {
@@ -17,8 +17,11 @@ fn corrupt(detail: &'static str) -> DecodeError {
     }
 }
 
+/// The sync, and the record that says what the frame carries: 2 for PCM, 1
+/// for MLP. The two bytes between them are the header's length, which differs
+/// in the first bursts of a stream.
 pub fn starts_as_pcm(bytes: &[u8]) -> bool {
-    bytes.starts_with(&[7, 0x9e, 0, 9])
+    bytes.starts_with(&[7, 0x9e]) && bytes.get(RECORDS..8) == Some(&[0x84, 1, 1, 2])
 }
 
 const CRC_TABLE: [u16; 256] = {
@@ -44,45 +47,55 @@ fn crc(start: u16, bytes: &[u8]) -> u16 {
 fn word(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
+/// Where the first check is, if the length behind it has arrived too.
+fn first_check(bytes: &[u8]) -> Option<usize> {
+    let at = RECORDS + usize::from(word(bytes.get(2..RECORDS)?)) * 2;
+    (bytes.len() >= at + 4).then_some(at)
+}
 pub fn first_check_ok(bytes: &[u8]) -> bool {
-    bytes.len() >= START
-        && crc(crc(0, &bytes[2..CHECK]), &bytes[CHECK + 2..START]) == word(&bytes[CHECK..])
+    first_check(bytes)
+        .is_some_and(|at| crc(crc(0, &bytes[2..at]), &bytes[at + 2..at + 4]) == word(&bytes[at..]))
 }
 
 /// The first section of a frame, or of a prefix that already holds it and the
 /// check behind it. Reads the header only: the capture thread asks this about
 /// an early prefix and need not touch any channel samples.
 pub fn first_section(bytes: &[u8]) -> Result<Range<usize>, DecodeError> {
+    let at = first_check(bytes).ok_or(corrupt("the header is not complete"))?;
     if !starts_as_pcm(bytes) || !first_check_ok(bytes) {
         return Err(corrupt("invalid header or first check"));
     }
-    walk(&bytes[4..CHECK], |_| {})?;
-    let end = START + usize::from(word(&bytes[CHECK + 2..])) * 2;
-    if end <= START || end + 2 > bytes.len() {
+    walk(&bytes[RECORDS..at], |_| {})?;
+    let start = at + 4;
+    let end = start + usize::from(word(&bytes[at + 2..])) * 2;
+    if end == start || end + 2 > bytes.len() {
         return Err(corrupt("invalid first section length"));
     }
-    Ok(START..end)
+    Ok(start..end)
 }
 
-/// The first section, once the check behind it holds. The three checks do not
+/// The first section, once the check behind it holds, and the rest of the
+/// bytes from that check on. The three checks do not
 /// cover the same things (ADR 0049): the first is over the header and the first
 /// length, the second over the first section alone, and the last over the
 /// second length and section.
-fn checked_first(bytes: &[u8]) -> Result<&[u8], DecodeError> {
+fn checked_first(bytes: &[u8]) -> Result<(&[u8], &[u8]), DecodeError> {
     let range = first_section(bytes)?;
-    if crc(0, &bytes[range.clone()]) != word(&bytes[range.end..]) {
+    let rest = &bytes[range.end..];
+    if crc(0, &bytes[range.clone()]) != word(rest) {
         return Err(corrupt("first section check mismatch"));
     }
-    Ok(&bytes[range])
+    Ok((&bytes[range], rest))
 }
 
-/// `rest` begins with the check behind the first section and ends with the
-/// last one.
+/// `rest` begins with the check behind the first section. The first bursts of
+/// a stream are longer than their content, so bytes can follow the last check.
 fn second_section(rest: &[u8]) -> Result<&[u8], DecodeError> {
-    if rest.len() <= 6 || 6 + usize::from(word(&rest[2..])) * 2 != rest.len() {
+    let words = rest.get(2..4).map_or(0, |b| usize::from(word(b)));
+    let end = 4 + words * 2;
+    if words == 0 || end + 2 > rest.len() {
         return Err(corrupt("invalid second section length"));
     }
-    let end = rest.len() - 2;
     if crc(0, &rest[2..end]) != word(&rest[end..]) {
         return Err(corrupt("second section check mismatch"));
     }
@@ -187,7 +200,7 @@ impl<'a> Section<'a> {
 
 /// Check the complete structure without decoding metadata or allocating.
 pub fn parse(bytes: &[u8]) -> Result<[Section<'_>; 2], DecodeError> {
-    let first = checked_first(bytes)?;
-    let second = second_section(&bytes[START + first.len()..])?;
+    let (first, rest) = checked_first(bytes)?;
+    let second = second_section(rest)?;
     Ok([Section::parse(first)?, Section::parse(second)?])
 }

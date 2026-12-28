@@ -58,6 +58,49 @@ fn mat_pcm_observed_header_and_section_heads() {
         assert!(first_check_ok(&bytes));
     }
 }
+/// The first four bursts of our recording, up to the first section: the header
+/// is a word shorter in two of them, and the payload longer than its content.
+#[test]
+fn mat_pcm_first_bursts_of_a_stream() {
+    const START: [[u8; 10]; 4] = [
+        [0x11, 2, 0x4f, 0x00, 7, 3, 0x28, 0x97, 0xf3, 0x85],
+        [0x11, 2, 0x4f, 0x80, 7, 3, 0x28, 0x97, 0xf3, 0x85],
+        [4, 0x81, 4, 0x78, 0, 7, 3, 0x28, 0x97, 0xf3],
+        [4, 0x81, 4, 0x78, 0, 7, 3, 0x28, 0x97, 0xf3],
+    ];
+    let checks: [(u16, u16); 4] = [
+        (0x1217, 0x3b4b),
+        (0xa200, 0x3b4e),
+        (0xd921, 0x3b4e),
+        (0x597e, 0x3b54),
+    ];
+    for (i, (tail, (check, words))) in START.iter().zip(checks).enumerate() {
+        let mut header = vec![7, 0x9e, 0, 8, 0x84, 1, 1, 2, 0x85, 0x80];
+        if i >= 2 {
+            header[3] = 9;
+            header.push(0x11);
+        }
+        header.extend(tail);
+        if i >= 2 {
+            header.push(0x85);
+        }
+        let mut seen = header.clone();
+        seen.extend(check.to_be_bytes());
+        seen.extend(words.to_be_bytes());
+        assert!(starts_as_pcm(&seen) && first_check_ok(&seen), "burst {i}");
+
+        let part = |h| section(h, Some(&SILENT_METADATA), 32, Some(3), |_, _| 0);
+        let mut bytes = frame_after(&header, &part(1), &part(2));
+        let exact = bytes.len();
+        bytes.resize(61_424, 0);
+        assert_eq!(first_section(&bytes).unwrap().start, header.len() + 4);
+        assert!(parse(&bytes[..exact]).is_ok() && parse(&bytes).is_ok());
+        let mut decoded = MatPcmDecoded::default();
+        let mut front = MatPcmFront::new();
+        front.decode(MatPart::Whole, &bytes, &mut decoded).unwrap();
+        assert_eq!(decoded.frames(), 960);
+    }
+}
 #[test]
 fn mat_pcm_truncations_mutations_and_contradictions() {
     let mut data = payload();
