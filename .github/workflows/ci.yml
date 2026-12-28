@@ -1183,6 +1183,16 @@ jobs:
         if: hashFiles('.github/scripts/velopack_zip_guard.py') != ''
         run: python3 .github/scripts/velopack_zip_guard.py check
 
+      # deny.toml excuses RUSTSEC-2026-0724 (zbus) because only GPUI's Linux
+      # side needs the old zbus and nothing built for it is released.
+      - name: No Windows program links zbus
+        run: |
+          for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            cargo tree --locked --workspace --all-features --target "$target" -e normal,build --prefix none > "$RUNNER_TEMP/$target.txt"
+            test -s "$RUNNER_TEMP/$target.txt"
+            if grep '^zbus ' "$RUNNER_TEMP/$target.txt"; then exit 1; fi
+          done
+
       - name: cargo deny check
         run: cargo deny --all-features check
 
