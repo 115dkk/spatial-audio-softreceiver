@@ -255,7 +255,7 @@ pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks, delay: Optio
                     let above = b[2].abs() > std::f32::consts::FRAC_1_SQRT_2;
                     track.errors[usize::from(above)].push(error);
                     // Allow for the 6/6/4-bit position quantization.
-                    if above && error > 5. && stats.examples.len() + high.len() < 10 {
+                    if error > 5. && stats.examples.len() + high.len() < 10 {
                         high.push((i, slot, state.position));
                     }
                 }

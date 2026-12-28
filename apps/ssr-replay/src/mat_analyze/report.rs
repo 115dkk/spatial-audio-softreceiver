@@ -341,7 +341,7 @@ fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
                     e.burst, e.half, e.index, e.probe, e.truth, e.read
                 )
             }),
-            10,
+            40,
         );
     }
     let tracks = |[a, b]: &[Mean; 2]| {

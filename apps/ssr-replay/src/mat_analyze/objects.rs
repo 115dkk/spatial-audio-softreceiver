@@ -227,11 +227,13 @@ pub(super) fn search(
 const LIMIT: i64 = 4800;
 const N: usize = 2 * LIMIT as usize + 1;
 fn room([x, y, z]: [f32; 3], cube: bool) -> [f32; 3] {
+    // Of the direction: the probe also moves objects at other distances.
     let scale = if cube {
-        x.abs().max(y.abs()).max(z.abs()).max(f32::EPSILON)
+        x.abs().max(y.abs()).max(z.abs())
     } else {
-        1.
-    };
+        x.hypot(y).hypot(z)
+    }
+    .max(f32::EPSILON);
     [(1. + x / scale) * 0.5, (1. + z / scale) * 0.5, y / scale]
 }
 #[derive(Clone, Copy)]
@@ -532,8 +534,9 @@ fn compare(result: &mut Search, truth: &Truth) {
             frames.push(d);
         }
     }
-    for &d in spread(&frames, 5) {
-        for &m in spread(&moving, 6) {
+    // Every object: they differ in distance and elevation.
+    for &d in spread(&frames, 2) {
+        for &m in &moving {
             let Some(i) = m.probe else { continue };
             for update in &d.metadata.updates {
                 if let Some(read) = update.objects[m.index].position

@@ -298,7 +298,7 @@ mat_pcm_summary = "PCM frames: starts / parsed / first check OK / decoded sectio
 mat_pcm_refused = "Not decoded: burst | payload bytes | reason | first 32 bytes (hex) | first section ends at | distance to a section that checks (- none) | bytes used after the first section | 32 bytes from there (hex)"
 mat_pcm_tags = "Tag:length=count (hex tag) | channel formats (hex) | update offset:ramp=count (samples)"
 mat_pcm_objects = "Probe object | solo samples | sign agreement | RMS | angular error ° median/p95/max (absolute elevation ≤45° | >45°)"
-mat_pcm_high = "Above 45°: object | truth (right, up, back) | raw room (x, y, z)"
+mat_pcm_high = "Directions off by more than 5°: object | truth (right, up, back) | raw room (x, y, z)"
 mat_truth_help = "Signal truth JSON recorded by mat-probe"
 mat_json_help = "Write analysis candidates as JSON"
 mat_invalid_truth = "Invalid or incompatible signal truth JSON or QPC frequency."

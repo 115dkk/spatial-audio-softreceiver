@@ -14,17 +14,15 @@ pub fn windows_room_to_direction(x: f32, y: f32, z: f32) -> Position {
     Position::new(2. * x - 1., 1. - 2. * y, 2. * z)
 }
 
-/// Forward mapping observed through 45° elevation (ADR 0049), for tests.
-/// The encoder's formula is undefined on the vertical axis; return the
-/// room centre for zero and a vertical unit direction at the poles.
+/// Forward mapping of a direction one metre away, observed through 90° of
+/// elevation (ADR 0049), for tests. Points outside the room move in along
+/// their direction until they meet a wall; those within half a metre of the
+/// listener's axis stay where they are. Zero is the listener.
 pub fn windows_direction_to_room(p: Position) -> Position {
     let Some([x, y, z]) = p.direction() else {
         return Position::new(0.5, 0.5, 0.);
     };
-    let m = x.abs().max(y.abs());
-    if m == 0. {
-        return Position::new(0.5, 0.5, z / 2.);
-    }
+    let m = x.abs().max(y.abs()).max(0.5);
     Position::new((1. + x / m) / 2., (1. - y / m) / 2., z / (2. * m))
 }
 

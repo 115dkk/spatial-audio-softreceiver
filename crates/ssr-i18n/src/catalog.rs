@@ -3196,13 +3196,15 @@ pub mod replay {
         }
     }
 
-    #[doc = "고도 45° 초과: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"]
+    #[doc = "방향이 5° 넘게 어긋난 순간: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"]
     pub fn mat_pcm_high(language: Language) -> &'static str {
         match language {
             Language::Ko => {
-                "고도 45° 초과: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"
+                "방향이 5° 넘게 어긋난 순간: 객체 | 원래 위치 (오른쪽, 위, 뒤) | 방 좌표 원본 (x, y, z)"
             }
-            Language::En => "Above 45°: object | truth (right, up, back) | raw room (x, y, z)",
+            Language::En => {
+                "Directions off by more than 5°: object | truth (right, up, back) | raw room (x, y, z)"
+            }
         }
     }
 

@@ -126,12 +126,19 @@ pub fn state(index: usize, count: usize, sample: u64, object: &ProbeObject) -> O
         30.0
     } + 15.0 * (moving * (0.7 + index as f32 * 0.03)).sin())
     .to_radians();
+    // Games place sounds in metres, so the encoder must be seen with some far
+    // and some near ones, and with a far one overhead.
+    let distance = match index % 10 {
+        3 | 8 | 9 => 4.0,
+        2 | 7 => 0.25,
+        _ => 1.0,
+    };
     ObjectState {
         first_sample: sample,
         position: object.static_position.unwrap_or([
-            azimuth.sin() * elevation.cos(),
-            elevation.sin(),
-            -azimuth.cos() * elevation.cos(),
+            distance * azimuth.sin() * elevation.cos(),
+            distance * elevation.sin(),
+            -distance * azimuth.cos() * elevation.cos(),
         ]),
         volume: if sample >= together_start(count)
             && (sample / u64::from(RATE / 2) + index as u64).is_multiple_of(3)

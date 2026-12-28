@@ -152,8 +152,14 @@ fn capture(n: usize, ticks: usize, bit: usize, cube: bool, noise: bool) -> (Vec<
                 frames: 480,
                 available_dynamic: (n - statics) as u32,
             });
-            let metadata = &truth.events[t.saturating_sub(DELAY) / 480].objects[statics..];
-            let (mut header, _, _) = packet(metadata, bit + half * 8, cube, full);
+            // An encoder that keeps the direction of objects at any distance.
+            let mut metadata =
+                truth.events[t.saturating_sub(DELAY) / 480].objects[statics..].to_vec();
+            for state in &mut metadata {
+                let [x, y, z] = state.position;
+                state.position = state.position.map(|v| v / x.hypot(y).hypot(z));
+            }
+            let (mut header, _, _) = packet(&metadata, bit + half * 8, cube, full);
             header.resize(176 + half * 8 + 2 * (tick % 3), 0);
             if noise {
                 for b in &mut header {
@@ -241,7 +247,7 @@ fn two_halves_find_unaligned_evolution_permutation_and_delay() {
             assert!(row.max_error.unwrap() < 0.035);
             assert!(row.r[3].unwrap() > 0.99);
         }
-        assert_eq!(m.examples.len(), 15);
+        assert_eq!(m.examples.len(), 6);
         assert!(
             result
                 .records
