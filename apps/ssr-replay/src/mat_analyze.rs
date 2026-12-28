@@ -94,6 +94,13 @@ struct Constant {
     hex_prefix: String,
 }
 #[derive(Debug, Serialize)]
+struct SilentRecords {
+    content_bytes: usize,
+    frames: usize,
+    /// `hex_prefix` only where all of them agree.
+    records: Vec<(Span, Option<String>)>,
+}
+#[derive(Debug, Serialize)]
 struct Residual {
     #[serde(flatten)]
     span: Span,
@@ -117,6 +124,10 @@ struct Analysis {
     truehd: bool,
     silence_frames: usize,
     objects: Vec<ObjectResult>,
+    /// Every channel at once, where all objects sound together.
+    together: Vec<samples::Together>,
+    /// The bytes that are not zero where nothing sounds.
+    silent_records: Vec<SilentRecords>,
     uncovered: Vec<Span>,
     constants: Vec<Constant>,
     silence_only: Vec<Span>,
@@ -192,6 +203,47 @@ fn changes(frames: &[&Frame]) -> Vec<bool> {
         }
     }
     varying
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for b in &bytes[..bytes.len().min(32)] {
+        write!(&mut text, "{b:02x}").unwrap();
+    }
+    text
+}
+
+/// With no sound in them, what is not zero is the format's own.
+fn silent_records<'a>(silent: impl Iterator<Item = &'a Frame>) -> Vec<SilentRecords> {
+    let mut lengths: BTreeMap<usize, Vec<&Frame>> = BTreeMap::new();
+    for f in silent {
+        lengths.entry(f.content.len()).or_default().push(f);
+    }
+    lengths
+        .into_iter()
+        .map(|(len, frames)| {
+            let varying = changes(&frames);
+            let first = &frames[0].content;
+            // Zeros inside a record do not split it, a run of four does.
+            let used = |p: usize| frames.iter().any(|f| f.content[p] != 0);
+            let filled = |p: usize| {
+                used(p) || (p.saturating_sub(3)..p).any(used) && (p + 1..len.min(p + 4)).any(used)
+            };
+            let records = ranges(len, filled)
+                .into_iter()
+                .map(|s| {
+                    let same = !varying[s.offset..s.end()].contains(&true);
+                    (s, same.then(|| hex(&first[s.offset..s.end()])))
+                })
+                .collect();
+            SilentRecords {
+                content_bytes: len,
+                frames: frames.len(),
+                records,
+            }
+        })
+        .collect()
 }
 
 fn counter(frames: &[&Frame], span: Span) -> Option<Counter> {
@@ -293,29 +345,30 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
     }
     result.warnings.push("hypotheses_only");
     let len = result.content_bytes;
-    result.objects = samples::objects(&frames, truth);
+    // The length changes with what a frame says about its objects, so the solos
+    // can all be in other groups than the largest.
+    let pcm: Vec<_> = all
+        .iter()
+        .filter(|f| !f.truehd && f.signature.pc == group.signature.pc)
+        .collect();
+    result.objects = samples::objects(&pcm, truth);
     let lag = result
         .objects
         .iter()
         .find_map(|o| o.best()?.lag_samples)
         .unwrap_or(0);
-    let silent: Vec<_> = frames
-        .iter()
-        .copied()
-        .filter(|f| (4800..38400).contains(&(sample_time(truth, f.qpc) - lag)))
-        .collect();
-    result.silence_frames = silent.len();
+    result.together = samples::together(&pcm, truth, lag, &result.objects);
+    let is_silent = |f: &&Frame| (4800..38400).contains(&(sample_time(truth, f.qpc) - lag));
+    result.silent_records = silent_records(pcm.iter().copied().filter(|f| is_silent(f)));
+    let silent: Vec<_> = frames.iter().copied().filter(|f| is_silent(f)).collect();
+    result.silence_frames = result.silent_records.iter().map(|s| s.frames).sum();
     let varying = changes(&frames);
     if frames.len() >= 2 {
         for span in ranges(len, |p| !varying[p])
             .into_iter()
             .filter(|r| r.length >= 4)
         {
-            use std::fmt::Write;
-            let mut hex_prefix = String::new();
-            for b in &frames[0].content[span.offset..span.end().min(span.offset + 32)] {
-                write!(&mut hex_prefix, "{b:02x}").unwrap();
-            }
+            let hex_prefix = hex(&frames[0].content[span.offset..span.end()]);
             result.constants.push(Constant { span, hex_prefix });
         }
     }
@@ -328,9 +381,19 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
     let mut used = vec![false; len];
     for o in &result.objects {
         for obs in &o.observations {
+            // Positions in a frame of another length say nothing about this one.
+            let seen = pcm[pcm.partition_point(|f| f.index < obs.burst)];
+            if seen.content.len() != len {
+                continue;
+            }
             for run in obs.runs.iter().chain(&obs.bridged_fragments) {
                 run.mark(&mut used);
             }
+        }
+    }
+    for t in result.together.iter().filter(|t| t.content_bytes == len) {
+        for run in &t.runs {
+            run.run.mark(&mut used);
         }
     }
     result.uncovered = ranges(len, |p| !used[p]);
@@ -528,7 +591,7 @@ mod tests {
             .map(|i| ProbeObject {
                 kind: format!("dynamic_{i}"),
                 audio_object_type: 1,
-                seed: 1 + i as u16,
+                seed: probe::seed(i, count),
                 static_position: None,
             })
             .collect();
@@ -657,6 +720,7 @@ mod tests {
                 assert_eq!(s.chunks_continuous, Some(true));
             }
             assert_eq!(s.lag_samples, Some(0));
+            assert_eq!(object.burst_zero, Some(0));
             assert!(
                 object.fields.iter().any(|f| f.axis == "x"
                     && f.offset == 48 + i * 10
@@ -823,6 +887,74 @@ mod tests {
         assert_eq!(a.content_bytes, b.len());
         assert_eq!(a.constants[0].span.length, b.len());
     }
+    /// The first real recording: frames grow by a few bytes once all objects
+    /// sound, so no solo is in the largest group.
+    #[test]
+    fn solos_are_found_in_frames_of_another_length() {
+        let layout = Layout {
+            slots: vec![2, 0, 1],
+            ..Layout::planar()
+        };
+        let (mut frames, truth) = synthetic(&layout, 400);
+        let together = probe::together_start(3) as usize / SAMPLES;
+        for f in &mut frames[together..] {
+            f.content.splice(BASE..BASE, [0x11; 12]);
+            f.signature.payload_bytes = f.content.len();
+        }
+        let a = analyze(&frames, &truth);
+        assert_eq!(a.frames, 400 - together);
+        for (i, object) in a.objects.iter().enumerate() {
+            let best = object.best().expect("the solo is in the other group");
+            assert!(best.burst < together);
+            assert_eq!(best.samples, SAMPLES);
+            assert_eq!(
+                object.offset_from_object_zero,
+                Some(layout.offset(i, 0) as i64 - layout.offset(0, 0) as i64)
+            );
+        }
+        assert_eq!(a.silence_frames, 35);
+    }
+    #[test]
+    fn one_frame_with_all_objects_shows_every_channel() {
+        let layout = Layout {
+            slots: vec![3, 0, 2, 1],
+            ..Layout::planar()
+        };
+        let (frames, truth) = synthetic(&layout, 400);
+        let a = analyze(&frames, &truth);
+        assert_eq!(a.together.len(), 2);
+        for t in &a.together {
+            assert!(t.exact);
+            assert_eq!(t.formats[0].0, (3, Encoding::I24, Order::Be));
+            assert_eq!(t.runs.len(), 4 * SAMPLES / 40);
+            for (at, heard) in t.runs.iter().enumerate() {
+                let object = layout.slots.iter().position(|&s| s == at % 4).unwrap();
+                assert_eq!(heard.object, object);
+                // The last samples of the chunk before can continue this
+                // object's sequence backwards by chance.
+                let before = (layout.offset(object, at / 4 * 40) - heard.run.offset) / 3;
+                assert!(before < 12 && heard.run.samples >= 40 + before);
+                assert_eq!(heard.sample, (at / 4 * 40) as i64 - before as i64);
+            }
+        }
+    }
+    #[test]
+    fn silence_shows_the_records_and_hides_what_changes() {
+        let (frames, truth) = synthetic(&Layout::planar(), 300);
+        let a = analyze(&frames, &truth);
+        let [silent] = &a.silent_records[..] else {
+            panic!("one length: {:?}", a.silent_records);
+        };
+        let at = |offset| silent.records.iter().find(|r| r.0.offset == offset);
+        // A chunk header of the invented layout, whose second byte counts.
+        let (header, hex) = at(BASE + Layout::planar().period()).expect("a header");
+        assert_eq!((header.length, hex), (HEADER, &None));
+        // Both objects' positions and volumes, which hold still in silence. The
+        // three zeros between them do not end the record.
+        let (still, hex) = at(52).expect("the fields");
+        assert_eq!(still.length, 13);
+        assert_eq!(hex.as_deref(), Some("f0d864000000ea108813b4e264"));
+    }
     #[test]
     fn synthetic_container_orders_and_arbitrary_byte_steps() {
         use Encoding::*;
@@ -909,7 +1041,7 @@ mod tests {
         for lang in [Language::En, Language::Ko] {
             let report = report::render(&a, lang);
             assert!(report.lines().count() <= 400);
-            assert!(report.contains(&ssr_i18n::replay::mat_omitted(lang, a.constants.len() - 36)));
+            assert!(report.contains(&ssr_i18n::replay::mat_omitted(lang, a.constants.len() - 20)));
             assert!(report.contains(&format!("\n{}\t", a.constants.last().unwrap().span.offset)));
         }
         let json = serde_json::to_value(&a).unwrap();

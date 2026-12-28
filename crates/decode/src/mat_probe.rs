@@ -21,6 +21,18 @@ impl Lfsr {
     }
 }
 
+/// The state that starts one of `count` objects. They all play the same cyclic
+/// sequence, so the starts are spread evenly over its period: with consecutive
+/// states several objects would be a single sample apart, and nobody could tell
+/// them from each other where they sound together.
+pub fn seed(index: usize, count: usize) -> u16 {
+    let mut l = Lfsr(1);
+    for _ in 0..index * PERIOD / count.max(1) {
+        l.sample();
+    }
+    l.0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProbeObject {
     pub kind: String,
@@ -140,6 +152,22 @@ mod tests {
         }
         assert_eq!(l.0, 1);
         assert!(Lfsr::new(0).is_none());
+    }
+    #[test]
+    fn objects_start_as_far_apart_as_the_period_allows() {
+        for count in [1, 20, 34, MAX_OBJECTS] {
+            let mut starts = std::collections::HashMap::new();
+            let mut l = Lfsr(1);
+            for k in 0..PERIOD {
+                starts.insert(l.0, k);
+                l.sample();
+            }
+            let at: Vec<_> = (0..count).map(|i| starts[&seed(i, count)]).collect();
+            for (i, &k) in at.iter().enumerate() {
+                let next = at.get(i + 1).copied().unwrap_or(PERIOD);
+                assert!(next - k >= PERIOD / count, "{i} of {count}");
+            }
+        }
     }
     #[test]
     fn silence_solos_motion_and_volume_are_deterministic() {

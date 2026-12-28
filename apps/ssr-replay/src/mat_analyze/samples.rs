@@ -8,6 +8,9 @@ const STATE: usize = 15;
 const MIN_RUN: usize = STATE + 9;
 const MAX_STEP: usize = 256;
 const LAG_LIMIT: i64 = probe::RATE as i64 / 2;
+/// Samples of a channel that pass while one MAT burst is sent: 61440 bytes of a
+/// carrier of 192 kHz, eight channels and 16 bits, heard at 48 kHz.
+const PER_BURST: i64 = 960;
 
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -221,6 +224,9 @@ pub(super) struct ObjectResult {
     pub representative: Option<usize>,
     pub offset_from_object_zero: Option<i64>,
     pub frames_continuous: Option<bool>,
+    /// Where burst 0 would start in the stream's own count of samples. Exact,
+    /// unlike the lag, which carries the jitter of the timestamps.
+    pub burst_zero: Option<i64>,
     pub near_miss: Option<NearMiss>,
     pub fields: Vec<super::fields::FieldCandidate>,
 }
@@ -342,7 +348,7 @@ fn unwrap_phase(phase: usize, start: i64) -> i64 {
     start + (phase as i64 - start).rem_euclid(probe::PERIOD as i64)
 }
 
-type Format = (usize, Encoding, Order);
+pub(super) type Format = (usize, Encoding, Order);
 fn tracks(runs: &[Run], time: i64, start: i64) -> BTreeMap<Format, Vec<Run>> {
     let mut tracks = BTreeMap::new();
     for &r in runs {
@@ -538,6 +544,7 @@ fn search(frames: &[&Frame], truth: &Truth, index: usize, lag: i64) -> ObjectRes
         representative: None,
         offset_from_object_zero: None,
         frames_continuous: None,
+        burst_zero: None,
         near_miss: None,
         fields: Vec::new(),
     };
@@ -633,6 +640,14 @@ fn select(
         .filter(|(_, o)| o.samples > 0)
         .max_by_key(|(_, o)| o.samples)
         .map(|(i, _)| i);
+    result.burst_zero = result.best().and_then(|o| {
+        let first = o
+            .chunks
+            .iter()
+            .map(|r| unwrap_phase(r.phase, start))
+            .min()?;
+        Some(first - PER_BURST * o.burst as i64)
+    });
     result.frames_continuous = result
         .observations
         .iter()
@@ -677,4 +692,130 @@ pub(super) fn objects(frames: &[&Frame], truth: &Truth) -> Vec<ObjectResult> {
             .map(|(base, o)| o.chunks[0].offset as i64 - base);
     }
     objects
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Heard {
+    pub run: Run,
+    /// The object whose signal this is, and which of its samples in this burst
+    /// the run starts with.
+    pub object: usize,
+    pub sample: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub(super) struct Together {
+    pub burst: usize,
+    pub content_bytes: usize,
+    /// Whether `sample` counts from a solo's phase. From the timestamps it can
+    /// be off by their jitter.
+    pub exact: bool,
+    /// (step, encoding, order), its runs and all samples in them, best first.
+    pub formats: Vec<(Format, usize, usize)>,
+    /// The runs of the best format in the order they are stored.
+    pub runs: Vec<Heard>,
+}
+
+/// All objects play the same cyclic sequence, each from a point of its own, so
+/// one frame in which all of them sound shows every channel at once, and the
+/// phase of a run tells whose it is.
+pub(super) fn together(
+    frames: &[&Frame],
+    truth: &Truth,
+    lag: i64,
+    objects: &[ObjectResult],
+) -> Vec<Together> {
+    let epoch = |burst| frames[frames.partition_point(|f| f.index < burst)].epoch;
+    let clock = objects
+        .iter()
+        .find_map(|o| Some((o.burst_zero?, epoch(o.best()?.burst))));
+    let begin = probe::together_start(truth.objects.len()) as i64 + lag;
+    let (signal, phases) = sequence(truth.objects[0].seed);
+    let starts: Vec<_> = truth
+        .objects
+        .iter()
+        .map(|o| {
+            let (own, _) = sequence(o.seed);
+            let state = (0..STATE).fold(0, |s, k| s | usize::from(own[k] > 0.0) << k);
+            phases[state] as i64
+        })
+        .collect();
+    // In the middle of a half second the volumes hold.
+    let wanted = [begin + LAG_LIMIT / 2, begin + 3 * LAG_LIMIT / 2];
+    parallel(wanted.len(), |i| {
+        let frame = *frames
+            .iter()
+            .min_by_key(|f| (sample_time(truth, f.qpc) - wanted[i]).abs())?;
+        let time = sample_time(truth, frame.qpc);
+        if (time - wanted[i]).abs() > LAG_LIMIT / 2 {
+            return None;
+        }
+        let (runs, _) = scan(frame, &signal, &phases);
+        let mut formats: BTreeMap<Format, (usize, usize)> = BTreeMap::new();
+        for r in &runs {
+            let f = formats.entry((r.step, r.encoding, r.order)).or_default();
+            f.0 += 1;
+            f.1 += r.samples;
+        }
+        let mut formats: Vec<_> = formats.into_iter().map(|(f, (n, s))| (f, n, s)).collect();
+        // Every second sample of a channel is a run too, half as long. The top
+        // bytes of a wider sample are one just as long: prefer what leaves no
+        // byte between two samples, as `choose` does.
+        formats.sort_by_key(|&(f, n, s)| (std::cmp::Reverse(s), f.0 != f.1.width(), n, f));
+        let best = formats.first().map(|f| f.0);
+        let clock = clock.filter(|&(_, epoch)| epoch == frame.epoch);
+        let now = clock.map_or(time - lag, |(zero, _)| {
+            zero + PER_BURST * frame.index as i64
+        });
+        let period = probe::PERIOD as i64;
+        let mut runs: Vec<_> = runs
+            .into_iter()
+            .filter(|r| Some((r.step, r.encoding, r.order)) == best)
+            .collect();
+        // Where two chunks touch, the end of one and the start of the next pass
+        // for a short run of the same sequence once in 512 times. Such a run has
+        // no sample that a longer one does not have.
+        runs.sort_by_key(|r| (std::cmp::Reverse(r.samples), r.offset));
+        let mut taken = vec![false; frame.content.len()];
+        runs.retain(|r| {
+            let mut own = false;
+            for k in 0..r.samples {
+                own |= !std::mem::replace(&mut taken[r.offset + k * r.step], true);
+            }
+            own
+        });
+        let mut runs: Vec<_> = runs
+            .into_iter()
+            .map(|run| {
+                // Count from the middle: the samples before a chunk can continue
+                // its sequence backwards by chance.
+                let half = run.samples as i64 / 2;
+                let (middle, object) = starts
+                    .iter()
+                    .enumerate()
+                    .map(|(k, start)| {
+                        let sample = run.phase as i64 + half - start - now;
+                        (sample.rem_euclid(period), k)
+                    })
+                    .min()
+                    .expect("validated truth has objects");
+                Heard {
+                    run,
+                    object,
+                    sample: middle - half,
+                }
+            })
+            .collect();
+        runs.sort_by_key(|h| h.run.offset);
+        Some(Together {
+            burst: frame.index,
+            content_bytes: frame.content.len(),
+            exact: clock.is_some(),
+            formats,
+            runs,
+        })
+    })
+    .into_iter()
+    .flatten()
+    .collect()
 }

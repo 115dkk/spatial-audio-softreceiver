@@ -1,4 +1,4 @@
-use super::{Analysis, Span};
+use super::{Analysis, Span, samples};
 use ssr_i18n::replay as text;
 use ssr_types::app::Language;
 
@@ -12,8 +12,8 @@ fn span(s: Span) -> String {
     format!("{}\t{}", s.offset, s.length)
 }
 
-// At most 380 data lines + nine headings, nine omission notices, summary and
-// caution. Keep both ends of long lists: a trailing record matters as much as
+// At most 368 data lines, a heading and an omission notice for each table,
+// summary and caution. Keep both ends of long lists: a trailing record matters as much as
 // a leading one, and a large group of static objects can precede the movers.
 struct Report {
     lines: Vec<String>,
@@ -93,7 +93,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 .collect::<Vec<_>>()
                 .join(",");
             format!(
-                "{name}\t{}\t{}\t{}\t{:?}/{:?}\t{}\t{}/{}\t{}\t{}/{}\t{}\t{phases}",
+                "{name}\t{}\t{}\t{}\t{:?}/{:?}\t{}\t{}/{}\t{}\t{}/{}\t{}/{}\t{phases}",
                 best.burst,
                 first.offset,
                 opt(o.offset_from_object_zero),
@@ -105,10 +105,11 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 best.samples,
                 flag(best.chunks_continuous),
                 flag(o.frames_continuous),
-                opt(best.lag_samples)
+                opt(best.lag_samples),
+                opt(o.burst_zero)
             )
         }),
-        60,
+        40,
     );
     let misses = a.objects.iter().zip(&names).filter_map(|(o, name)| {
         let m = o.near_miss.as_ref()?;
@@ -130,7 +131,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
         ))
     });
     if a.objects.iter().any(|o| o.near_miss.is_some()) {
-        out.table(text::mat_misses_heading(lang), misses, 40);
+        out.table(text::mat_misses_heading(lang), misses, 20);
     }
     out.table(
         text::mat_runs_heading(lang),
@@ -156,24 +157,62 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 })
             })
         }),
+        24,
+    );
+    let format = |f: samples::Format| format!("{}\t{:?}/{:?}", f.0, f.1, f.2);
+    out.table(
+        text::mat_together_formats(lang),
+        a.together.iter().flat_map(|t| {
+            t.formats
+                .iter()
+                .take(4)
+                .map(|&(f, runs, all)| format!("{}\t{}\t{runs}\t{all}", t.burst, format(f)))
+        }),
+        8,
+    );
+    out.table(
+        text::mat_together_runs(lang),
+        a.together.iter().flat_map(|t| {
+            t.runs.iter().map(|h| {
+                format!(
+                    "{}\t{}\t{}\t{}\t{}\t{}",
+                    t.burst,
+                    h.run.offset,
+                    h.run.samples,
+                    h.object,
+                    h.sample,
+                    u8::from(t.exact)
+                )
+            })
+        }),
+        80,
+    );
+    out.table(
+        text::mat_silent_records(lang),
+        a.silent_records.iter().flat_map(|s| {
+            s.records.iter().map(|(at, hex)| {
+                let hex = hex.as_deref().unwrap_or("-");
+                format!("{}\t{}\t{}\t{hex}", s.content_bytes, s.frames, span(*at))
+            })
+        }),
         48,
     );
     out.table(
         text::mat_gaps_heading(lang),
         a.uncovered.iter().map(|&s| span(s)),
-        36,
+        16,
     );
     out.table(
         text::mat_constant(lang),
         a.constants
             .iter()
             .map(|c| format!("{}\t{}", span(c.span), c.hex_prefix)),
-        36,
+        20,
     );
     out.table(
         text::mat_silence(lang),
         a.silence_only.iter().map(|&s| span(s)),
-        24,
+        10,
     );
     out.table(
         text::mat_fields_heading(lang),
@@ -192,7 +231,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 format!("{i}\t{}\t{row}", fits[0].axis)
             })
         }),
-        88,
+        74,
     );
     out.table(
         text::mat_varying(lang),
@@ -205,7 +244,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 u8::from(r.possible_checksum)
             )
         }),
-        32,
+        16,
     );
     out.lines.push(text::mat_caution(lang).into());
     out.finish()

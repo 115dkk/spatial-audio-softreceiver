@@ -61,6 +61,10 @@ tests = [
   "ssr-replay::phase_discontinuities_are_not_bridged_across_gaps",
   "ssr-replay::random_bytes_yield_no_run",
   "ssr-replay::bounded_report_keeps_both_ends_and_json_keeps_every_entry",
+  "ssr-replay::solos_are_found_in_frames_of_another_length",
+  "ssr-replay::one_frame_with_all_objects_shows_every_channel",
+  "ssr-replay::silence_shows_the_records_and_hides_what_changes",
+  "decode::objects_start_as_far_apart_as_the_period_allows",
 ]
 note = "Replay groups all MAT bursts and searches isolated probe signals for chunked PCM, phase continuity, packed metadata and unexplained changes. Synthetic layouts and a TrueHD fixture exercise the analyzer; a real encoder's PCM layout remains unverified. Observations are not a decoder or a wire specification."
 

@@ -3086,14 +3086,14 @@ pub mod replay {
         }
     }
 
-    #[doc = "객체 | 대표 버스트 | 첫 바이트 위치 | 객체 0과의 위치 차이 | 형식/바이트 순서 | 표본 간격(바이트) | 가장 흔한 묶음 크기(표본 수)/간격(바이트) | 프레임당 표본 수 | 묶음/프레임 간 위상 연속 여부(1 연속, 0 불연속, - 확인 불가) | 지연(표본 수) | 버스트별 첫 위상"]
+    #[doc = "객체 | 대표 버스트 | 첫 바이트 위치 | 객체 0과의 위치 차이 | 형식/바이트 순서 | 표본 간격(바이트) | 가장 흔한 묶음 크기(표본 수)/간격(바이트) | 프레임당 표본 수 | 묶음/프레임 간 위상 연속 여부(1 연속, 0 불연속, - 확인 불가) | 지연/스트림에서 0번 버스트가 시작하는 위치(표본 수) | 버스트별 첫 위상"]
     pub fn mat_samples_heading(language: Language) -> &'static str {
         match language {
             Language::Ko => {
-                "객체 | 대표 버스트 | 첫 바이트 위치 | 객체 0과의 위치 차이 | 형식/바이트 순서 | 표본 간격(바이트) | 가장 흔한 묶음 크기(표본 수)/간격(바이트) | 프레임당 표본 수 | 묶음/프레임 간 위상 연속 여부(1 연속, 0 불연속, - 확인 불가) | 지연(표본 수) | 버스트별 첫 위상"
+                "객체 | 대표 버스트 | 첫 바이트 위치 | 객체 0과의 위치 차이 | 형식/바이트 순서 | 표본 간격(바이트) | 가장 흔한 묶음 크기(표본 수)/간격(바이트) | 프레임당 표본 수 | 묶음/프레임 간 위상 연속 여부(1 연속, 0 불연속, - 확인 불가) | 지연/스트림에서 0번 버스트가 시작하는 위치(표본 수) | 버스트별 첫 위상"
             }
             Language::En => {
-                "Object | representative burst | first byte | difference from object 0 | encoding/order | step (bytes) | typical chunk (samples/spacing in bytes) | samples/frame | continuous chunks/frames (1 yes, 0 no, - unknown) | lag (samples) | first phases by burst"
+                "Object | representative burst | first byte | difference from object 0 | encoding/order | step (bytes) | typical chunk (samples/spacing in bytes) | samples/frame | continuous chunks/frames (1 yes, 0 no, - unknown) | lag/start of burst 0 in the stream (samples) | first phases by burst"
             }
         }
     }
@@ -3103,6 +3103,18 @@ pub mod replay {
         match language {
             Language::Ko => "무음 중에만 값이 일정한 범위: 바이트 위치 | 길이",
             Language::En => "Constant only in silence: byte offset | length",
+        }
+    }
+
+    #[doc = "무음 프레임에서 0이 아닌 바이트: 내용 크기(바이트) | 프레임 수 | 바이트 위치 | 길이 | 처음부터 최대 32바이트(16진수, 값이 변하면 -)"]
+    pub fn mat_silent_records(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "무음 프레임에서 0이 아닌 바이트: 내용 크기(바이트) | 프레임 수 | 바이트 위치 | 길이 | 처음부터 최대 32바이트(16진수, 값이 변하면 -)"
+            }
+            Language::En => {
+                "Bytes other than zero in silence: content bytes | frames | byte offset | length | first 32 bytes at most (hex, - when they change)"
+            }
         }
     }
 
@@ -3121,6 +3133,30 @@ pub mod replay {
             Language::En => format!(
                 "MAT frames: {frames} in the largest group; excluded: {excluded}; content bytes: {bytes}; silent frames: {silence}"
             ),
+        }
+    }
+
+    #[doc = "모든 객체를 함께 재생한 프레임: 버스트 | 표본 간격(바이트) | 형식/바이트 순서 | 묶음 수 | 묶음에 든 표본 수"]
+    pub fn mat_together_formats(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "모든 객체를 함께 재생한 프레임: 버스트 | 표본 간격(바이트) | 형식/바이트 순서 | 묶음 수 | 묶음에 든 표본 수"
+            }
+            Language::En => {
+                "All objects at once: burst | step (bytes) | encoding/order | runs | samples in them"
+            }
+        }
+    }
+
+    #[doc = "첫째 형식의 묶음(저장된 순서): 버스트 | 위치 | 표본 수 | 객체 | 버스트 안에서 첫 표본의 번호 | 번호의 기준(1 단독 재생 구간, 0 기록 시각)"]
+    pub fn mat_together_runs(language: Language) -> &'static str {
+        match language {
+            Language::Ko => {
+                "첫째 형식의 묶음(저장된 순서): 버스트 | 위치 | 표본 수 | 객체 | 버스트 안에서 첫 표본의 번호 | 번호의 기준(1 단독 재생 구간, 0 기록 시각)"
+            }
+            Language::En => {
+                "Runs of the first format, as stored: burst | offset | samples | object | first sample of the burst it holds | counted from a solo (1) or from timestamps (0)"
+            }
         }
     }
 
