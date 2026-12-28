@@ -438,9 +438,9 @@ fn pcm_report(out: &mut Report, s: &super::pcm::Stats) {
     ));
     out.table(
         text::mat_pcm_refused(lang),
-        s.refused
-            .iter()
-            .map(|(burst, bytes, why, hex)| format!("{burst}\t{bytes}\t{why}\t{hex}")),
+        s.refused.iter().map(|(burst, bytes, why, hex, rest)| {
+            format!("{burst}\t{bytes}\t{why}\t{hex}\t{rest}")
+        }),
         8,
     );
     out.lines.push(text::mat_pcm_tags(lang).into());

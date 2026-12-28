@@ -59,7 +59,8 @@ fn mat_pcm_observed_header_and_section_heads() {
     }
 }
 /// The first four bursts of our recording, up to the first section: the header
-/// is a word shorter in two of them, and the payload longer than its content.
+/// is a word shorter in two of them. The payload of three is 61,424 bytes, so
+/// bytes behind the last check must not make a frame unreadable.
 #[test]
 fn mat_pcm_first_bursts_of_a_stream() {
     const START: [[u8; 10]; 4] = [

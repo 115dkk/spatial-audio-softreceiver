@@ -16,8 +16,9 @@ pub(super) struct Stats {
     pub starts: usize,
     pub parsed: usize,
     pub first_check: usize,
-    /// Burst, payload bytes, why, and the start of what was not decoded.
-    pub refused: Vec<(usize, usize, String, String)>,
+    /// Burst, payload bytes, why, the start of what was not decoded, and where
+    /// its second section might be.
+    pub refused: Vec<(usize, usize, String, String, String)>,
     pub tags: BTreeMap<String, usize>,
     pub formats: BTreeSet<String>,
     pub metadata: [usize; 2],
@@ -96,7 +97,31 @@ impl Stats {
     }
 }
 
-pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks) -> Stats {
+/// Where a frame that does not parse goes on after its sound first section: a
+/// length whose words and check hold, looked for at every even distance.
+fn second_section(b: &[u8]) -> String {
+    let Ok(first) = mat::first_section(b) else {
+        return "-".into();
+    };
+    let rest = &b[first.end..];
+    let gap = (2..rest.len().saturating_sub(4)).step_by(2).find(|&at| {
+        let words = usize::from(u16::from_be_bytes([rest[at], rest[at + 1]]));
+        let end = at + 2 + words * 2;
+        // A section is half of a burst; anything short is chance.
+        words > 1000 && end + 2 <= rest.len() && mat::check(&rest[at..end]) == rest[end..end + 2]
+    });
+    let used = rest.iter().rposition(|&v| v != 0).map_or(0, |i| i + 1);
+    format!(
+        "{}\t{}\t{used}\t{}",
+        first.end,
+        gap.map_or("-".into(), |g| g.to_string()),
+        super::hex(rest)
+    )
+}
+
+/// `delay` is what the search found between metadata and sound: Windows does
+/// not hand both to the encoder in the same period every time.
+pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks, delay: Option<i64>) -> Stats {
     let mut stats = Stats::default();
     if !all.iter().any(|f| mat::starts_as_pcm(&f.content)) {
         return stats;
@@ -120,7 +145,10 @@ pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks) -> Stats {
             back.reset();
         }
         epoch = Some(f.epoch);
-        let refused = |e: decode::DecodeError| (f.index, b.len(), e.to_string(), super::hex(b));
+        let refused = |e: decode::DecodeError| {
+            let rest = second_section(b);
+            (f.index, b.len(), e.to_string(), super::hex(b), rest)
+        };
         let parsed = mat::parse(b);
         stats.parsed += usize::from(parsed.is_ok());
         if let Err(e) = parsed {
@@ -206,8 +234,7 @@ pub(super) fn measure(all: &[Frame], truth: &Truth, clock: &Clocks) -> Stats {
                     {
                         continue;
                     }
-                    // ADR 0049: the audio trails metadata by 64 samples.
-                    let Some(state) = state_at(truth, i, t + 64) else {
+                    let Some(state) = state_at(truth, i, t - delay.unwrap_or(0)) else {
                         continue;
                     };
                     let [x, y, z] = state.position;

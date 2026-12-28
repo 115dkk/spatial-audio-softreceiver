@@ -44,6 +44,10 @@ fn crc(start: u16, bytes: &[u8]) -> u16 {
         (v << 8) ^ CRC_TABLE[usize::from((v >> 8) as u8 ^ b)]
     })
 }
+/// The check a frame carries for `bytes`, for tools that look for sections.
+pub fn check(bytes: &[u8]) -> [u8; 2] {
+    crc(0, bytes).to_be_bytes()
+}
 fn word(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
@@ -88,8 +92,9 @@ fn checked_first(bytes: &[u8]) -> Result<(&[u8], &[u8]), DecodeError> {
     Ok((&bytes[range], rest))
 }
 
-/// `rest` begins with the check behind the first section. The first bursts of
-/// a stream are longer than their content, so bytes can follow the last check.
+/// `rest` begins with the check behind the first section. Bytes may follow the
+/// last check: the first bursts of a stream have the largest payload whatever
+/// they carry.
 fn second_section(rest: &[u8]) -> Result<&[u8], DecodeError> {
     let words = rest.get(2..4).map_or(0, |b| usize::from(word(b)));
     let end = 4 + words * 2;

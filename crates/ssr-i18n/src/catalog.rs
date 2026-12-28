@@ -3218,13 +3218,15 @@ pub mod replay {
         }
     }
 
-    #[doc = "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수)"]
+    #[doc = "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수) | 앞 구간이 끝나는 위치 | 검사합이 맞는 구간까지의 거리(없으면 -) | 앞 구간 뒤에서 사용한 바이트 수 | 앞 구간 뒤 32바이트(16진수)"]
     pub fn mat_pcm_refused(language: Language) -> &'static str {
         match language {
             Language::Ko => {
-                "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수)"
+                "디코드하지 않음: 버스트 | 페이로드 크기(바이트) | 이유 | 처음 32바이트(16진수) | 앞 구간이 끝나는 위치 | 검사합이 맞는 구간까지의 거리(없으면 -) | 앞 구간 뒤에서 사용한 바이트 수 | 앞 구간 뒤 32바이트(16진수)"
             }
-            Language::En => "Not decoded: burst | payload bytes | reason | first 32 bytes (hex)",
+            Language::En => {
+                "Not decoded: burst | payload bytes | reason | first 32 bytes (hex) | first section ends at | distance to a section that checks (- none) | bytes used after the first section | 32 bytes from there (hex)"
+            }
         }
     }
 

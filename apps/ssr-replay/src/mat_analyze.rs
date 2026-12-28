@@ -411,7 +411,7 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
             .collect();
         if !candidates.is_empty() {
             let runs = samples::objects(&candidates, truth);
-            result.pcm = pcm::measure(all, truth, &Clocks::new(&candidates, &runs));
+            result.pcm = pcm::measure(all, truth, &Clocks::new(&candidates, &runs), None);
         }
         return result;
     }
@@ -431,12 +431,12 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
         .unwrap_or(0);
     result.together = samples::together(&pcm, truth, lag, &result.objects);
     let clocks = Clocks::new(&pcm, &result.objects);
-    result.pcm = pcm::measure(all, truth, &clocks);
     let layouts: Vec<_> = pcm
         .iter()
         .map(|f| records::Layout::observe(&f.content))
         .collect();
     result.metadata = objects::search(&pcm, &layouts, &clocks, truth, lag);
+    result.pcm = pcm::measure(all, truth, &clocks, result.metadata.delay);
     result.records = records::measure(&pcm, &layouts, &clocks, truth, &result.objects, lag);
     let is_silent = |f: &&Frame| (4800..38400).contains(&clocks.estimate(f, truth, lag));
     result.silent_records = silent_records(pcm.iter().copied().filter(|f| is_silent(f)));
