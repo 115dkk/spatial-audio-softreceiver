@@ -75,11 +75,14 @@ jobs:
             Where-Object Name -Match 'audio|spatial|mmdev|Windows\.Media\.Devices' | ForEach-Object FullName)
           $text = @(python tools/ci/trace_events.py --match 'encoder|spatialformat|spatialaudioformat|asar' @files 2>$null)
           if ($LASTEXITCODE -ne 0) { throw "trace_events.py exited $LASTEXITCODE" }
-          # Files without a metadata block or a matching event say nothing here.
-          $kept = @(); $file = $null
+          # Files without a matching event say nothing here. The metadata does
+          # not say which of a file's providers an event is from, so a file
+          # that has one is shown with all its audio providers.
+          $kept = @(); $file = @()
           foreach ($line in $text) {
-            if ($line -match '^[A-Z]:\\') { $file = $line }
-            elseif ($line -notmatch '^Provider ') { if ($file) { $kept += $file; $file = $null }; $kept += "  $line" }
+            if ($line -match '^[A-Z]:\\') { $file = @($line) }
+            elseif ($line -match '^Provider .*Audio') { $file += "  $line" }
+            elseif ($line -notmatch '^Provider ') { $kept += $file; $file = @(); $kept += "  $line" }
           }
           $kept | ForEach-Object { Write-Host $_ }
           $found = @($kept | Where-Object { $_ -match 'EncoderNotUsable' })
