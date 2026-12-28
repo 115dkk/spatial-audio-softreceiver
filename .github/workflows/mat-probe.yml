@@ -83,7 +83,8 @@ jobs:
           }
           $kept | ForEach-Object { Write-Host $_ }
           $found = @($kept | Where-Object { $_ -match 'EncoderNotUsable' })
-          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`nEncoderNotUsable: $(if ($found) { "declared, ``$($found[0].Trim())``" } else { 'not declared' })`n"
+          $said = if ($found) { $found[0].Trim() } else { 'not declared' }
+          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`nEncoderNotUsable: ``$said```n"
 
   build:
     name: driver build (Release, x64)
