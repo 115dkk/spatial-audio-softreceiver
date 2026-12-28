@@ -6,8 +6,8 @@
 //! gradient, the tip's ink 7:1 on its strip, and each text of the console
 //! 4.5:1 on the tinted paper; the tests below hold all of it.
 
-use gpui_kit::{Background, BoxShadow, Hsla, Rgba, linear_color_stop, linear_gradient, px, rgb};
-use screen_kit::Scheme;
+use gpui_kit::{Background, BoxShadow, Hsla, Rgba, linear_color_stop, linear_gradient, rgb};
+use screen_kit::{Scheme, px};
 use skin_console::{Palette, Tint};
 
 /// Violet, raspberry, ember.

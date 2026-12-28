@@ -8,9 +8,9 @@ use gpui_kit::base::{Button, transition};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     App, ClickEvent, Div, ElementId, FontWeight, IntoElement, SharedString, Window,
-    accesskit::Toggled, div, linear_color_stop, linear_gradient, px,
+    accesskit::Toggled, div, linear_color_stop, linear_gradient,
 };
-use screen_kit::print;
+use screen_kit::{print, px};
 
 use super::choice::{Press, focus_of, focus_ring, near};
 use super::led::blink;

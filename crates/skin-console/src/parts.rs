@@ -4,8 +4,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, Hsla, Role, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, Div, Hsla, Role, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::{Tone, Word};
 
 use crate::controls::Type;
@@ -53,7 +53,7 @@ impl<'d> Draw<'d> {
 
     pub(crate) fn hint(&self, words: impl Into<SharedString>) -> Div {
         div()
-            .max_w(MEASURE)
+            .max_w(px(MEASURE))
             .caption()
             .text_color(self.p.text_2)
             .child(print(words))
@@ -64,7 +64,7 @@ impl<'d> Draw<'d> {
     }
 
     pub(crate) fn para(&self, words: impl Into<SharedString>) -> Div {
-        div().max_w(MEASURE).child(print(words))
+        div().max_w(px(MEASURE)).child(print(words))
     }
 
     pub(crate) fn muted(&self, words: impl Into<SharedString>) -> Div {
@@ -121,7 +121,7 @@ impl<'d> Draw<'d> {
             .flex_none()
             .px(px(6.))
             .rounded(px(4.))
-            .border_1()
+            .border(px(1.))
             .border_color(self.p.line_strong)
             .text_size(px(12.))
             .line_height(px(18.))
@@ -208,7 +208,7 @@ impl Panel<'_> {
             .items_center()
             .min_w_0()
             .gap(px(8.))
-            .text_size(HEAD)
+            .text_size(px(HEAD))
             .line_height(px(24.))
             .strong()
             .children(self.lane.map(|lane| lane_mark(p, lane, px(14.))))
@@ -241,8 +241,8 @@ impl Panel<'_> {
             .pt(px(14.))
             .pb(px(16.))
             .gap(px(12.))
-            .rounded(PANEL)
-            .border_1()
+            .rounded(px(PANEL))
+            .border(px(1.))
             .border_color(p.line)
             .bg(p.surface)
             .shadow(p.shadow.clone())
@@ -287,7 +287,7 @@ impl<'d> Draw<'d> {
     pub(crate) fn form(&'d self) -> Rows<'d> {
         Rows {
             d: self,
-            lead: f32::from(CONTROL),
+            lead: CONTROL,
             pad: 14.,
             label: 190.,
             stacked: !self.room.has_label_column(),
@@ -343,7 +343,7 @@ impl Rows<'_> {
             .flex()
             .pt(px(if first { 0. } else { self.pad }))
             .pb(px(self.pad))
-            .when(!first, |this| this.border_t_1().border_color(p.line));
+            .when(!first, |this| this.border_t(px(1.)).border_color(p.line));
         let row = if self.stacked {
             row.flex_col()
                 .gap(px(6.))
@@ -427,7 +427,7 @@ impl Draw<'_> {
         let p = &self.p;
         let count = grid.rows.len();
         let cols = grid.cols;
-        let radius = INNER - px(1.);
+        let radius = px(INNER) - px(1.);
         let head = TableHeader::new("head").child(
             TableRow::new("titles", 1)
                 .flex()
@@ -449,7 +449,7 @@ impl Draw<'_> {
             grid.rows.into_iter().enumerate().map(|(at, line)| {
                 TableRow::new(("row", at), at + 2)
                     .flex()
-                    .border_t_1()
+                    .border_t(px(1.))
                     .border_color(p.line)
                     .when(line.marked, |this| {
                         this.bg(p.raised)
@@ -468,8 +468,8 @@ impl Draw<'_> {
             .accessibility_label(grid.label)
             .row_count(count + 1)
             .column_count(cols.len())
-            .rounded(INNER)
-            .border_1()
+            .rounded(px(INNER))
+            .border(px(1.))
             .border_color(p.line)
             .child(head)
             .child(TableBody::new("body").children(rows))

@@ -12,9 +12,9 @@ use gpui_kit::base::{ElementExt as _, Popup, Select as Root, TestSupportExt as _
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Anchor, App, Bounds, Context, FocusHandle, FontWeight, IntoElement, KeyDownEvent, MouseButton,
-    Pixels, RenderOnce, Role, ScrollHandle, SharedString, Window, div, px,
+    Pixels, RenderOnce, Role, ScrollHandle, SharedString, Window, div,
 };
-use screen_kit::print;
+use screen_kit::{design, print, px, viewport};
 
 use crate::controls::Wait;
 use crate::glyph::{Glyph, glyph};
@@ -284,7 +284,7 @@ impl RenderOnce for Select {
             .pl(px(12.))
             .pr(px(10.))
             .rounded(px(CONTROL))
-            .border_1()
+            .border(px(1.))
             .border_color(if open { c.ink } else { c.edge })
             .bg(c.surface)
             .text_color(if shown.is_some() { c.ink } else { c.muted })
@@ -325,7 +325,7 @@ impl RenderOnce for Select {
             .child(glyph(Glyph::Down, 14., if open { c.ink } else { c.muted }));
 
         // To the side with room, and no taller than it.
-        let window_height = f32::from(window.viewport_size().height);
+        let window_height = viewport(window).height;
         let wanted = items
             .iter()
             .map(|item| {
@@ -338,8 +338,8 @@ impl RenderOnce for Select {
             .sum::<f32>()
             + 2. * LIP
             + 2.;
-        let below = window_height - f32::from(button.bottom()) - GAP - 8.;
-        let above = f32::from(button.top()) - GAP - 8.;
+        let below = window_height - design(button.bottom()) - GAP - 8.;
+        let above = design(button.top()) - GAP - 8.;
         let up = below < wanted.min(TALLEST) && above > below;
         let tallest = TALLEST.min(if up { above } else { below }).max(ROW * 2.);
 
@@ -426,7 +426,7 @@ impl RenderOnce for Select {
                 .max_h(px(tallest))
                 .p(px(LIP))
                 .rounded(px(CONTROL + LIP - 1.))
-                .border_1()
+                .border(px(1.))
                 .border_color(c.line_strong)
                 .bg(c.surface)
                 .shadow(c.lifted())

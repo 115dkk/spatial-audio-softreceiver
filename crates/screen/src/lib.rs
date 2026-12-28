@@ -5,7 +5,7 @@
 
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyView, App, Context, Entity, FocusHandle, Render, StyleRefinement, Window, div};
-use screen_kit::{Frame, Screen};
+use screen_kit::{Frame, Screen, follow_text_size};
 use ssr_types::app::Skin;
 
 /// The root view over `screen`. Close its window and open another at will:
@@ -67,6 +67,7 @@ pub struct Shown {
 
 impl Render for Shown {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        follow_text_size(&self.screen, window, cx);
         let frame = Frame::beside(&self.screen, window, cx);
         // The page keeps its drawing until the screen or the page itself has
         // something new, while the sounds move over it. GPUI leaves a kept

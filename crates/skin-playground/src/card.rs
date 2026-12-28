@@ -5,8 +5,8 @@
 use gpui_kit::TestSupportExt as _;
 use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, Entity, FontWeight, Role, SharedString, div, px, relative};
-use screen_kit::{Frame, Link, print};
+use gpui_kit::{AnyElement, Div, Entity, FontWeight, Role, SharedString, div, relative};
+use screen_kit::{Frame, Link, print, px};
 use ssr_i18n::screen::Own;
 
 use crate::hype::{Hype, Mood};
@@ -48,7 +48,7 @@ pub(crate) fn workspace(
         .flex_col()
         .items_stretch()
         .rounded(px(12.))
-        .border_1()
+        .border(px(1.))
         .border_color(p.line)
         .bg(p.surface)
         .shadow(p.shadow.clone())

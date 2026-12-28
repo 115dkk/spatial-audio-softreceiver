@@ -1754,6 +1754,10 @@ tests = [
   "screen::numbers_wait_for_the_page",
   "screen::a_kept_page_never_shows_what_is_past",
   "screen::the_last_sound_goes_with_the_engine",
+  "screen::twice_the_text_in_twice_the_window_is_the_same_page",
+  "screen::a_text_size_chosen_while_the_window_is_open_draws_all_of_it_again",
+  "screen::no_control_leaves_the_window_at_the_largest_text",
+  "skin-pedal::the_nameplate_covers_neither_the_keys_nor_the_lamps",
   "screen-kit::a_very_long_text_is_laid_out_once_not_once_per_letter",
   "screen-kit::a_line_is_never_cut_inside_a_letter",
   "screen-kit::letters_that_ask_for_it_stand_closer",
@@ -1779,7 +1783,7 @@ tests = [
   "skin-playground::a_toast_is_said_once",
   "ssr-gallery::every_fixture_in_both_languages_and_every_main_tab",
 ]
-note = "ADR 0048: the screens are Rust on GPUI 0.3 through GPUI Kit 1.0, without WebView2, JavaScript or Node. screen-model holds what needs no toolkit (the controller, formats, entrances, health, map geometry), screen-kit the parts every skin shares (the Screen entity, text that ends its lines between Korean words, SVG rasters, the parts that keep the meters' 30 Hz over a page drawn five times a second, the built-in fonts, the headless stage), screen-fixtures one snapshot per screen state. The skins' tests press every control on the stage; apps/ssr-gallery draws every scene with a software Vulkan driver on Linux and checks handles, sideways overflow, missing glyphs and Hangul on English screens. Partial until the app is used on a real PC: the runners show its window only through the smoke test."
+note = "ADR 0048: the screens are Rust on GPUI 0.3 through GPUI Kit 1.0, without WebView2, JavaScript or Node. screen-model holds what needs no toolkit (the controller, formats, entrances, health, map geometry), screen-kit the parts every skin shares (the Screen entity, text that ends its lines between Korean words, SVG rasters, the parts that keep the meters' 30 Hz over a page drawn five times a second, the built-in fonts, Windows' text size over every length of the skins, the headless stage), screen-fixtures one snapshot per screen state. The skins' tests press every control on the stage; apps/ssr-gallery draws every scene with a software Vulkan driver on Linux and checks handles, sideways overflow, missing glyphs and Hangul on English screens. Partial until the app is used on a real PC: the runners show its window only through the smoke test."
 
 [[feature]]
 id = "app.i18n_catalog"

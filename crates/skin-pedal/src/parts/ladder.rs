@@ -6,9 +6,9 @@
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Bounds, Corners, Div, Pixels, Window, canvas, div, fill, linear_color_stop, linear_gradient,
-    point, px, size,
+    point, size,
 };
-use screen_kit::moving;
+use screen_kit::{moving, px};
 use screen_model::map::strength;
 use screen_model::power::loudest;
 
@@ -59,16 +59,14 @@ impl Column {
             linear_color_stop(top, 0.),
             linear_color_stop(foot, 1.),
         );
-        window.paint_quad(fill(self.place(index), fall).corner_radii(ROUND));
+        window.paint_quad(fill(self.place(index), fall).corner_radii(round()));
     }
 }
 
-const ROUND: Corners<Pixels> = Corners {
-    top_left: px(1.5),
-    top_right: px(1.5),
-    bottom_right: px(1.5),
-    bottom_left: px(1.5),
-};
+/// A lens's corners.
+fn round() -> Corners<Pixels> {
+    Corners::all(px(1.5))
+}
 
 /// The bar graph of the input `lane`, lit from its foot by the loudest sound
 /// in it; dark while it is not `live`.
@@ -109,10 +107,10 @@ pub(crate) fn ladder(scope: &Scope, lane: u16, live: bool) -> Div {
             inset: false,
         };
         rails.under(window, |window| {
-            window.paint_drop_shadows(whole, ROUND, &[halo]);
+            window.paint_drop_shadows(whole, round(), &[halo]);
             for index in 0..on {
                 column.paint(index, lit, window);
-                rails.cast(column.place(index), ROUND, window);
+                rails.cast(column.place(index), round(), window);
             }
         });
     });

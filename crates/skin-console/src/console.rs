@@ -9,9 +9,9 @@ use gpui_kit::base::{ScrollBounce, Scrollbar};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, FocusHandle, FontWeight, KeystrokeEvent, Pixels, Render,
-    ScrollHandle, SharedString, Subscription, Task, Window, div, point, px,
+    ScrollHandle, SharedString, Subscription, Task, Window, div, point,
 };
-use screen_kit::{Frame, Screen, fonts};
+use screen_kit::{Frame, Screen, fonts, px, viewport};
 use screen_model::health::{HistorySelection, PARTS, Traces};
 use screen_model::{Moment, Tab, profile};
 use ssr_types::app::{AsioSettings, Intent, Phase};
@@ -495,7 +495,7 @@ impl Console {
 
 /// The sidebar is put away.
 fn is_narrow(window: &Window) -> bool {
-    f32::from(window.viewport_size().width) < shell::NARROW
+    viewport(window).width < shell::NARROW
 }
 
 /// Milliseconds since the app first moved anything. Never goes back.
@@ -526,11 +526,11 @@ impl Render for Console {
             self.state.history_hovered = false;
         }
 
-        let view = window.viewport_size();
+        let view = viewport(window);
         let narrow = is_narrow(window);
         let margin = if narrow { 16. } else { 24. };
         let side = if narrow { 0. } else { shell::SIDE };
-        let wide = (f32::from(view.width) - side - margin * 2.).min(WIDEST);
+        let wide = (view.width - side - margin * 2.).min(WIDEST);
         // A panel's padding and border.
         let room = Room { width: wide - 34. };
         let trim = self.trim.clone();
@@ -635,7 +635,7 @@ impl Render for Console {
             .flex()
             .font_family(fonts::PRETENDARD)
             .font_weight(FontWeight::MEDIUM)
-            .text_size(BODY)
+            .text_size(px(BODY))
             .line_height(px(21.))
             .text_color(p.text)
             .bg(p.bg)
@@ -646,7 +646,7 @@ impl Render for Console {
                     .flex_none()
                     .w(px(shell::SIDE))
                     .h_full()
-                    .border_r_1()
+                    .border_r(px(1.))
                     .border_color(p.line)
                     .child(side)
             }))

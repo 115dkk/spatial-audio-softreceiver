@@ -6,8 +6,8 @@ use std::f32::consts::TAU;
 use std::time::Duration;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Hsla, PathBuilder, Pixels, Point, Window, canvas, div, point, px};
-use screen_kit::{Art, art};
+use gpui_kit::{AnyElement, Hsla, PathBuilder, Pixels, Point, Window, canvas, div, point};
+use screen_kit::{Art, art, design, px};
 use screen_model::{Tab, Tone};
 
 use crate::theme::{Palette, css};
@@ -173,7 +173,7 @@ pub(crate) fn spinner(color: Hsla, size: Pixels) -> AnyElement {
                         let now = cx.background_executor().now();
                         phase(now.duration_since(started(cx)), TURN)
                     };
-                    let radius = f32::from(size) / 2. - 1.;
+                    let radius = design(size) / 2. - 1.;
                     let arc: Vec<_> = (0..=24)
                         .map(|step| {
                             let angle = TAU * (turned + step as f32 / 24. * 0.72);

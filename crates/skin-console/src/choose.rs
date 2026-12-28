@@ -9,9 +9,9 @@ use gpui_kit::base::{Popup, Select, StyledExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Entity, FocusHandle, IntoElement, MouseButton, Role, ScrollHandle,
-    SharedString, Window, div, px,
+    SharedString, Window, div,
 };
-use screen_kit::print;
+use screen_kit::{print, px};
 use ssr_types::app::Intent;
 
 use crate::console::OWN_KEYS;
@@ -189,11 +189,11 @@ impl RenderOnce for Drop {
             .items_center()
             .justify_between()
             .gap(px(8.))
-            .h(CONTROL)
+            .h(px(CONTROL))
             .pl(px(12.))
             .pr(px(8.))
-            .rounded(SOFT)
-            .border_1()
+            .rounded(px(SOFT))
+            .border(px(1.))
             .border_color(if open { p.ink } else { p.control })
             .bg(p.surface)
             .when(faint, |this| this.opacity(0.5))
@@ -276,7 +276,7 @@ impl RenderOnce for Drop {
                     }
                 }
             })
-            .rounded(SOFT)
+            .rounded(px(SOFT))
             .cursor_pointer()
             .map(|this| {
                 if fills {
@@ -436,8 +436,8 @@ fn menu_list(
         .max_h(px(320.))
         .overflow_y_scroll()
         .p(px(4.))
-        .rounded(INNER)
-        .border_1()
+        .rounded(px(INNER))
+        .border(px(1.))
         .border_color(p.line_strong)
         .bg(p.surface)
         .shadow(p.lift.clone())

@@ -10,6 +10,7 @@
 //!   for the shading GPUI does not paint itself.
 //! * [`moving()`]: a part of the page that keeps the meters' pace, over a page
 //!   that is drawn less often.
+//! * [`px`]: every length, at the text size chosen in Windows.
 //! * [`fonts`]: the two typefaces, built in.
 //! * `stage` (feature `stage`): a headless window for tests and the gallery.
 //!
@@ -21,6 +22,7 @@ mod art;
 mod backend;
 pub mod fonts;
 mod live;
+mod measure;
 mod print;
 mod screen;
 #[cfg(feature = "stage")]
@@ -30,6 +32,7 @@ pub use art::{Art, art};
 pub use backend::{Backend, FileKind, Link};
 pub use gpui_kit::accesskit::Live as Announce;
 pub use live::{Live, moving};
+pub use measure::{LEAST, design, follow_text_size, px, viewport};
 pub use print::{Lip, Print, print};
 pub use screen::{Frame, Scheme, Screen};
 pub use screen_model as model;

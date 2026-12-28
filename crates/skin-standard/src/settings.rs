@@ -3,8 +3,8 @@
 //! page is on one line down the right side.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, FontWeight, IntoElement, SharedString, Window, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Div, FontWeight, IntoElement, SharedString, Window, div};
+use screen_kit::{print, px};
 use screen_model::entrance::{
     ENTRANCE_KINDS, app_mode, capture_of, entrance_blocked, entrance_gets, entrance_name,
     entrance_needs, entrance_of,
@@ -77,7 +77,7 @@ impl Ui {
                 };
                 group
                     .py(px(20.))
-                    .when(at > 0, |it| it.border_t_1().border_color(self.c.line))
+                    .when(at > 0, |it| it.border_t(px(1.)).border_color(self.c.line))
             }))
     }
 

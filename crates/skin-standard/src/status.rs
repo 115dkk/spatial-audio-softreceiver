@@ -4,8 +4,8 @@
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, FontWeight, IntoElement, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{Div, FontWeight, IntoElement, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::Tone;
 use screen_model::entrance::app_mode;
 use screen_model::power::power_state;

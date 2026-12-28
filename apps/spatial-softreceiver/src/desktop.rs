@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use auto_launch::{AutoLaunch, AutoLaunchBuilder};
-use gpui_kit::{DisplayId, WindowBounds, px, size};
+use gpui_kit::{DisplayId, Pixels, Size, WindowBounds, px, size};
 #[cfg(windows)]
 use ssr_guard::windows::LOCK_FILE as GUARD_LOCK;
 use ssr_types::app::Snapshot;
@@ -111,13 +111,32 @@ impl Placement {
     pub(crate) fn reopen(
         self,
         present: impl FnOnce(DisplayId) -> bool,
-        centered: impl FnOnce(gpui_kit::Size<gpui_kit::Pixels>) -> WindowBounds,
+        centered: impl FnOnce() -> WindowBounds,
     ) -> (Option<DisplayId>, WindowBounds) {
         match self.0 {
             Some((id, bounds)) if present(id) => (Some(id), bounds),
-            _ => (None, centered(size(px(960.), px(640.)))),
+            _ => (None, centered()),
         }
     }
+}
+
+/// How large a window opens and how small it may get, at the text size of
+/// Windows. A display with `room` for less gets a window that fits it, and
+/// the screen a text that fits the window (`screen_kit::follow_text_size`).
+pub(crate) fn window_sizes(
+    text_scale: f32,
+    room: Option<Size<Pixels>>,
+) -> (Size<Pixels>, Size<Pixels>) {
+    let sized = |width: f32, height: f32| {
+        let asked = size(px(width * text_scale), px(height * text_scale));
+        // The rest is the title bar's and the frame's.
+        room.map_or(asked, |room| {
+            asked
+                .min(&room.map(|side| side * 0.9))
+                .max(&size(px(width), px(height)))
+        })
+    };
+    (sized(960., 640.), sized(720., 480.))
 }
 
 /// Only snapshots queued after the reply belong behind the screen's notification.
@@ -277,10 +296,7 @@ mod tests {
     fn placement_keeps_restore_rectangle_and_maximized_state() {
         let mut placement = Placement::default();
         let rect = Bounds::new(point(px(-800.), px(42.)), size(px(860.), px(500.)));
-        let center = |s| {
-            assert_eq!(s, size(px(960.), px(640.)));
-            WindowBounds::default()
-        };
+        let center = WindowBounds::default;
         assert_eq!(
             placement.reopen(|_| true, center),
             (None, WindowBounds::default())
@@ -290,7 +306,7 @@ mod tests {
             placement.remember(Some(second), bounds, true);
             placement.remember(Some(DisplayId::new(1)), WindowBounds::Windowed(rect), false);
             assert_eq!(
-                placement.reopen(|id| id == second, |_| unreachable!()),
+                placement.reopen(|id| id == second, || unreachable!()),
                 (Some(second), bounds)
             );
             assert_eq!(
@@ -298,6 +314,21 @@ mod tests {
                 (None, WindowBounds::default())
             );
         }
+    }
+
+    #[test]
+    fn a_larger_text_opens_a_larger_window_as_far_as_the_display_goes() {
+        let of = |width, height| size(px(width), px(height));
+        let usual = (of(960., 640.), of(720., 480.));
+        assert_eq!(window_sizes(1., Some(of(1920., 1040.))), usual);
+        assert_eq!(window_sizes(1.5, None), (of(1440., 960.), of(1080., 720.)));
+        // The largest text on a full HD display.
+        assert_eq!(
+            window_sizes(2.25, Some(of(1920., 1040.))),
+            (of(1728., 936.), of(1620., 936.))
+        );
+        // Never less than at the usual size.
+        assert_eq!(window_sizes(1.5, Some(of(800., 500.))), usual);
     }
 
     fn check_reply_order(one_drain: bool) {

@@ -8,9 +8,9 @@ use gpui_kit::base::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, ElementId, FontWeight, IntoElement, SharedString, Window,
-    div, linear_color_stop, linear_gradient, px,
+    div, linear_color_stop, linear_gradient,
 };
-use screen_kit::print;
+use screen_kit::{print, px};
 
 use super::choice::{Press, focus_of, focus_ring, near};
 use super::led::{Glow, LedSize, blink, led};

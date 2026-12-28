@@ -2,8 +2,8 @@
 //! the inputs, the sound positions beside the output, and every other meter.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Window, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, App, Window, div};
+use screen_kit::{print, px};
 use screen_model::entrance::{app_mode, lane_name};
 use screen_model::format::{
     chain_error_total, count, describe_clock, describe_output_format, describe_output_mode,
@@ -292,7 +292,7 @@ fn meters(
                 .justify_between()
                 .gap(px(16.))
                 .py(px(7.))
-                .border_t_1()
+                .border_t(px(1.))
                 .border_color(p.line)
                 .child(div().min_w_0().child(print(label)))
                 .child(

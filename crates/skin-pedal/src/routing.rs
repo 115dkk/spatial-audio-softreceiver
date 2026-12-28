@@ -4,8 +4,8 @@
 //! with a mark under the factory's input.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, Role, SharedString, Stateful, div, px};
-use screen_kit::print;
+use gpui_kit::{Div, Role, SharedString, Stateful, div};
+use screen_kit::{print, px};
 use screen_model::entrance::app_mode;
 use ssr_types::app::{AppRule, Entrance, Intent};
 
@@ -166,7 +166,7 @@ fn row(scope: &Scope, row: Row, shut: bool) -> Div {
         .flex()
         .items_center()
         .h(scope.px(42.))
-        .border_t_1()
+        .border_t(px(1.))
         .border_color(scope.palette.rule_2)
         .child(
             div()
@@ -297,7 +297,7 @@ pub(crate) fn routing(scope: &Scope) -> Stateful<Div> {
     let head = div()
         .flex()
         .pb(scope.px(5.))
-        .border_b_1()
+        .border_b(px(1.))
         .border_color(scope.palette.rule)
         .child(div().flex_1())
         .children(ENTRANCES.map(|entrance| {
@@ -337,7 +337,7 @@ pub(crate) fn routing(scope: &Scope) -> Stateful<Div> {
             it.child(part(scope, s.routing_others))
                 .children(others.into_iter().map(|it| row(scope, it, shut)))
         })
-        .border_b_1()
+        .border_b(px(1.))
         .border_color(scope.palette.rule_2);
     plate.child(matrix).child(legend(scope, back, clear, any))
 }

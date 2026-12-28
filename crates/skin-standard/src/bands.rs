@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{Div, FontWeight, IntoElement, Role, SharedString, div, point, px};
-use screen_kit::{Announce, print};
+use gpui_kit::{Div, FontWeight, IntoElement, Role, SharedString, div, point};
+use screen_kit::{Announce, design, print, px};
 use screen_model::Band;
 use screen_model::banner::{self, BannerAction};
 
@@ -51,13 +51,13 @@ impl Ui {
             .when_some(bands, |it, bands| {
                 it.pt(px(GAP))
                     .pb(px(UNDER))
-                    .border_b_1()
+                    .border_b(px(1.))
                     .border_color(line)
                     .child(bands.flex_none().w(px(self.width)))
             })
             // Ahead of the page's own, which then takes the new offset.
             .on_prepaint(move |bounds, window, _| {
-                let now = f32::from(bounds.size.height) + rest;
+                let now = design(bounds.size.height) + rest;
                 let more = now - lead.replace(now);
                 let offset = page.offset();
                 if more != 0. && offset.y < px(0.) {
@@ -132,7 +132,7 @@ impl Ui {
             .pr(px(8.))
             .min_h(px(48.))
             .rounded(px(CONTROL))
-            .border_1()
+            .border(px(1.))
             .border_color(tone.opacity(0.35))
             .bg(c.soft(it.tone))
             .child(

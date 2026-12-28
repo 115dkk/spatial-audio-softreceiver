@@ -4,8 +4,8 @@
 use std::iter;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, IntoElement, Role, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, Div, IntoElement, Role, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::entrance::app_mode;
 use screen_model::status::endpoint_name;
 use ssr_i18n::supervisor;
@@ -129,7 +129,7 @@ impl Ui {
             .gap(px(16.))
             .min_h(px(tall))
             .py(px(6.))
-            .border_t_1()
+            .border_t(px(1.))
             .border_color(self.c.line)
             .child(div().flex_1().min_w_0().child(first))
             .child(div().flex_none().w(px(middle)).child(second))

@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use gpui_kit::base::{Button, ButtonStyles, Switch};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, ClipboardItem, Div, FontFeatures, FontWeight, SharedString, div, px};
-use screen_kit::{FileKind, print};
+use gpui_kit::{AnyElement, ClipboardItem, Div, FontFeatures, FontWeight, SharedString, div};
+use screen_kit::{FileKind, print, px};
 use screen_model::profile::FileDialog;
 use ssr_types::app::Intent;
 use std::path::PathBuf;
@@ -29,11 +29,11 @@ pub(crate) trait Type: Styled + Sized {
     }
 
     fn body(self) -> Self {
-        self.text_size(BODY).line_height(px(21.))
+        self.text_size(px(BODY)).line_height(px(21.))
     }
 
     fn caption(self) -> Self {
-        self.text_size(CAPTION).line_height(px(19.))
+        self.text_size(px(CAPTION)).line_height(px(19.))
     }
 
     fn strong(self) -> Self {
@@ -272,12 +272,12 @@ impl Press<'_> {
             .text_center()
             .body()
             .text_color(ink)
-            .rounded(SOFT)
+            .rounded(px(SOFT))
             .cursor_pointer()
             .focus_visible(|style| style.shadow(p.ring()));
         let button = match self.look {
             Look::Ink => button
-                .min_h(CONTROL)
+                .min_h(px(CONTROL))
                 .min_w(px(self.min_width))
                 .px(px(16.))
                 .py(px(5.))
@@ -286,11 +286,11 @@ impl Press<'_> {
                 .hover(|style| style.bg(p.primary_hover))
                 .active(|style| style.opacity(0.85)),
             Look::Line => button
-                .min_h(CONTROL)
+                .min_h(px(CONTROL))
                 .min_w(px(self.min_width))
                 .px(px(14.))
                 .py(px(5.))
-                .border_1()
+                .border(px(1.))
                 .border_color(p.control)
                 .bg(p.surface)
                 .hover(|style| style.bg(p.raised))
@@ -395,7 +395,7 @@ impl Draw<'_> {
             .flex()
             .items_center()
             .gap(px(10.))
-            .min_h(CONTROL)
+            .min_h(px(CONTROL))
             .max_w_full()
             .rounded(px(6.))
             .group(key)
@@ -418,7 +418,7 @@ impl Draw<'_> {
                     .w(px(36.))
                     .h(px(20.))
                     .rounded_full()
-                    .border_2()
+                    .border(px(2.))
                     .border_color(if on { p.ink } else { p.control })
                     .bg(if on { p.ink } else { p.surface })
                     .when(faint, |this| this.opacity(0.5))
@@ -477,7 +477,7 @@ impl Draw<'_> {
             .flex_none()
             .h(px(28.))
             .gap(px(6.))
-            .rounded(SOFT)
+            .rounded(px(SOFT))
             .caption()
             .text_color(ink)
             .cursor_pointer()
@@ -487,7 +487,7 @@ impl Draw<'_> {
             .map(|this| {
                 if worded {
                     this.px(px(10.))
-                        .border_1()
+                        .border(px(1.))
                         .border_color(p.line_strong)
                         .bg(p.surface)
                 } else {

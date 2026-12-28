@@ -7,8 +7,9 @@ use gpui_kit::prelude::*;
 use gpui_kit::{
     App, Bounds, Context, Div, ElementId, HitboxBehavior, IntoElement, KeyDownEvent, KeyUpEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role, ScrollEvent,
-    SharedString, WeakEntity, Window, canvas, div, point, px,
+    SharedString, WeakEntity, Window, canvas, div, point,
 };
+use screen_kit::px;
 
 use super::choice::{Rove, Stop, focus_of, focus_ring, near};
 use super::led::spill;

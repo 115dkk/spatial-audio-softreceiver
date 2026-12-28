@@ -1,5 +1,5 @@
-use gpui_kit::{AnyElement, App, Pixels, Window, px};
-use screen_kit::{Frame, Scheme};
+use gpui_kit::{AnyElement, App, Pixels, Window};
+use screen_kit::{Frame, Scheme, px};
 
 use crate::theme::Palette;
 

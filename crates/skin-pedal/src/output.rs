@@ -2,8 +2,8 @@
 //! what plays where.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Div, SharedString, div, px};
-use screen_kit::print;
+use gpui_kit::{AnyElement, Div, SharedString, div};
+use screen_kit::{print, px};
 use screen_model::entrance::app_mode;
 use screen_model::format::{describe_output_format, describe_output_mode, describe_rate};
 use ssr_types::app::{Language, Phase, ProfileKind};
