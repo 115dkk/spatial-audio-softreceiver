@@ -149,6 +149,8 @@ fn aligned(
     truth: &Truth,
     frames: &[&Frame],
     objects: &[ObjectResult],
+    clocks: &super::Clocks,
+    half: usize,
 ) -> BTreeMap<Vec<usize>, Vec<Axis>> {
     let mut groups = BTreeMap::new();
     for (index, object) in objects.iter().enumerate() {
@@ -157,19 +159,29 @@ fn aligned(
         let mut indices = Vec::new();
         let mut targets = [const { Vec::new() }; 4];
         for (i, frame) in frames.iter().enumerate() {
-            let qpc = i128::from(frame.qpc) - delay;
-            let Some(j) = truth
-                .events
-                .partition_point(|e| i128::from(e.qpc) <= qpc)
-                .checked_sub(1)
-            else {
-                continue;
+            let state = if let Some(sample) = clocks.sample(frame, half) {
+                let Some(state) = super::state_at(truth, index, sample) else {
+                    continue;
+                };
+                state
+            } else {
+                let qpc = i128::from(frame.qpc) - delay;
+                let Some(j) = truth
+                    .events
+                    .partition_point(|e| i128::from(e.qpc) <= qpc)
+                    .checked_sub(1)
+                else {
+                    continue;
+                };
+                let event = &truth.events[j];
+                let state = event.objects[index];
+                if !state.active
+                    || qpc - i128::from(event.qpc) > i128::from(truth.qpc_frequency) / 20
+                {
+                    continue;
+                }
+                state
             };
-            let event = &truth.events[j];
-            let state = event.objects[index];
-            if !state.active || qpc - i128::from(event.qpc) > i128::from(truth.qpc_frequency) / 20 {
-                continue;
-            }
             indices.push(i);
             for (target, v) in targets
                 .iter_mut()
@@ -262,47 +274,57 @@ pub(super) fn find(
     objects: &mut [ObjectResult],
     used: &[bool],
     varying: &[bool],
+    clocks: &super::Clocks,
+    split: usize,
 ) {
     let formats = formats();
     let n = objects.len() * 4;
     let mut winners = vec![Best::new(); n];
-    for (indices, axes) in aligned(truth, frames, objects) {
-        if axes.is_empty() {
+    for (half, range) in [0..split, split..used.len()].into_iter().enumerate() {
+        if range.is_empty() {
             continue;
         }
-        let offsets: Vec<_> = (0..used.len())
-            .filter(|&p| !used[p] && varying[p..(p + 4).min(used.len())].contains(&true))
-            .collect();
-        let count = offsets.len().min(16);
-        let blocks = parallel(count, |block| {
-            let mut best = vec![Best::new(); n];
-            let mut words = vec![0; indices.len()];
-            let mut x = vec![0.0; indices.len()];
-            let mut sums = Vec::new();
-            for &p in &offsets[block * offsets.len() / count..(block + 1) * offsets.len() / count] {
-                let len = used[p..].iter().take(4).take_while(|&&u| !u).count();
-                for (w, &i) in words.iter_mut().zip(&indices) {
-                    let mut bytes = [0; 4];
-                    bytes[..len].copy_from_slice(&frames[i].content[p..p + len]);
-                    *w = u32::from_le_bytes(bytes);
-                }
-                for &field in &formats {
-                    let size = field.bytes();
-                    if size > len || !varying[p..p + size].contains(&true) {
-                        continue;
-                    }
-                    for (v, &w) in x.iter_mut().zip(&words) {
-                        *v = field.read(w);
-                    }
-                    regress(&mut x, &mut sums, &axes, p, field, &mut best);
-                }
+        for (indices, axes) in aligned(truth, frames, objects, clocks, half) {
+            if axes.is_empty() {
+                continue;
             }
-            best
-        });
-        for block in blocks {
-            for (best, candidates) in winners.iter_mut().zip(block) {
-                for f in candidates {
-                    retain(best, f);
+            let offsets: Vec<_> = range
+                .clone()
+                .filter(|&p| !used[p] && varying[p..(p + 4).min(used.len())].contains(&true))
+                .collect();
+            let count = offsets.len().min(16);
+            let blocks = parallel(count, |block| {
+                let mut best = vec![Best::new(); n];
+                let mut words = vec![0; indices.len()];
+                let mut x = vec![0.0; indices.len()];
+                let mut sums = Vec::new();
+                for &p in
+                    &offsets[block * offsets.len() / count..(block + 1) * offsets.len() / count]
+                {
+                    let len = used[p..].iter().take(4).take_while(|&&u| !u).count();
+                    for (w, &i) in words.iter_mut().zip(&indices) {
+                        let mut bytes = [0; 4];
+                        bytes[..len].copy_from_slice(&frames[i].content[p..p + len]);
+                        *w = u32::from_le_bytes(bytes);
+                    }
+                    for &field in &formats {
+                        let size = field.bytes();
+                        if size > len || !varying[p..p + size].contains(&true) {
+                            continue;
+                        }
+                        for (v, &w) in x.iter_mut().zip(&words) {
+                            *v = field.read(w);
+                        }
+                        regress(&mut x, &mut sums, &axes, p, field, &mut best);
+                    }
+                }
+                best
+            });
+            for block in blocks {
+                for (best, candidates) in winners.iter_mut().zip(block) {
+                    for f in candidates {
+                        retain(best, f);
+                    }
                 }
             }
         }

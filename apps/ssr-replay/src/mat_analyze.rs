@@ -1,5 +1,7 @@
 //! Observational hypotheses only. No inferred layout is installed in a decoder.
 mod fields;
+mod objects;
+mod records;
 mod report;
 mod samples;
 
@@ -132,7 +134,52 @@ struct Analysis {
     constants: Vec<Constant>,
     silence_only: Vec<Span>,
     residual: Vec<Residual>,
+    metadata: objects::Search,
+    records: records::Measurements,
     warnings: Vec<&'static str>,
+}
+
+// A recorder gap invalidates the phase anchor. Vote within each segment so
+// that a partial run cannot displace the full-length solo observations.
+#[derive(Default)]
+struct Clocks(BTreeMap<u32, i64>);
+impl Clocks {
+    fn new(frames: &[&Frame], objects: &[ObjectResult]) -> Self {
+        let mut votes = BTreeMap::new();
+        for o in objects {
+            if let (Some(z), Some(b)) = (o.burst_zero, o.best()) {
+                let epoch = frames[frames.partition_point(|f| f.index < b.burst)].epoch;
+                *votes
+                    .entry(epoch)
+                    .or_insert_with(BTreeMap::new)
+                    .entry(z)
+                    .or_insert(0usize) += 1;
+            }
+        }
+        Self(
+            votes
+                .into_iter()
+                .filter_map(|(k, v)| Some((k, v.into_iter().max_by_key(|&(_, n)| n)?.0)))
+                .collect(),
+        )
+    }
+    fn sample(&self, f: &Frame, half: usize) -> Option<i64> {
+        Some(self.0.get(&f.epoch)? + 960 * f.index as i64 + 480 * half as i64)
+    }
+    fn estimate(&self, f: &Frame, truth: &Truth, lag: i64) -> i64 {
+        self.sample(f, 0)
+            .unwrap_or_else(|| sample_time(truth, f.qpc) - lag)
+    }
+}
+fn state_at(truth: &Truth, index: usize, sample: i64) -> Option<probe::ObjectState> {
+    let sample = u64::try_from(sample).ok()?;
+    let j = truth
+        .events
+        .partition_point(|e| e.objects[index].first_sample <= sample)
+        .checked_sub(1)?;
+    let e = &truth.events[j];
+    let s = e.objects[index];
+    (s.active && sample - s.first_sample < u64::from(e.frames)).then_some(s)
 }
 
 fn sample_time(truth: &Truth, qpc: u64) -> i64 {
@@ -358,7 +405,14 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
         .find_map(|o| o.best()?.lag_samples)
         .unwrap_or(0);
     result.together = samples::together(&pcm, truth, lag, &result.objects);
-    let is_silent = |f: &&Frame| (4800..38400).contains(&(sample_time(truth, f.qpc) - lag));
+    let clocks = Clocks::new(&pcm, &result.objects);
+    let layouts: Vec<_> = pcm
+        .iter()
+        .map(|f| records::Layout::observe(&f.content))
+        .collect();
+    result.metadata = objects::search(&pcm, &layouts, &clocks, truth, lag);
+    result.records = records::measure(&pcm, &layouts, &clocks, truth, &result.objects, lag);
+    let is_silent = |f: &&Frame| (4800..38400).contains(&clocks.estimate(f, truth, lag));
     result.silent_records = silent_records(pcm.iter().copied().filter(|f| is_silent(f)));
     let silent: Vec<_> = frames.iter().copied().filter(|f| is_silent(f)).collect();
     result.silence_frames = result.silent_records.iter().map(|s| s.frames).sum();
@@ -397,7 +451,28 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
         }
     }
     result.uncovered = ranges(len, |p| !used[p]);
-    fields::find(&frames, truth, &mut result.objects, &used, &varying);
+    // Do not regress a ramping channel or the short LFE as metadata just
+    // because neither yielded a constant-magnitude run.
+    let mut split = len;
+    for (f, layout) in pcm.iter().zip(&layouts) {
+        if f.signature == group.signature
+            && let Some(layout) = layout
+        {
+            split = split.min(layout.middle());
+            for span in &layout.samples {
+                used[span.offset..span.end()].fill(true);
+            }
+        }
+    }
+    fields::find(
+        &frames,
+        truth,
+        &mut result.objects,
+        &used,
+        &varying,
+        &clocks,
+        split,
+    );
     for o in &result.objects {
         for field in &o.fields {
             used[field.offset..field.offset + field.bytes].fill(true);
@@ -537,6 +612,8 @@ mod tests {
     use probe::{DeviceInfo, ProbeEvent, ProbeObject};
     use samples::{Encoding, Order, sequence};
     use ssr_types::app::Language;
+
+    mod excitation;
 
     // Invented containers only. None describes or derives from real MAT.
     const BASE: usize = 320;

@@ -65,8 +65,12 @@ tests = [
   "ssr-replay::one_frame_with_all_objects_shows_every_channel",
   "ssr-replay::silence_shows_the_records_and_hides_what_changes",
   "decode::objects_start_as_far_apart_as_the_period_allows",
+  "decode::arbitrary_object_trials_are_bounded",
+  "ssr-replay::trial_readers_reject_truncated_frames_and_payloads",
+  "ssr-replay::two_halves_find_unaligned_evolution_permutation_and_delay",
+  "ssr-replay::random_headers_do_not_confirm_object_metadata",
 ]
-note = "Replay groups all MAT bursts and searches isolated probe signals for chunked PCM, phase continuity, packed metadata and unexplained changes. Synthetic layouts and a TrueHD fixture exercise the analyzer; a real encoder's PCM layout remains unverified. Observations are not a decoder or a wire specification."
+note = "Replay groups all MAT bursts and searches isolated probe signals for chunked PCM, phase continuity, packed metadata and unexplained changes. It tests Evolution and bare OAMD against sample-clock truth, including gain, stereo and quarter-rate LFE hypotheses. Synthetic layouts and a TrueHD fixture exercise the analyzer; a real encoder's PCM layout remains unverified. Observations are not a decoder or a wire specification."
 
 # ---- Policy (M0) ----
 

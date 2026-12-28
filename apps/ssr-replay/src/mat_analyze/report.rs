@@ -1,4 +1,4 @@
-use super::{Analysis, Span, samples};
+use super::{Analysis, Span, records::Mean, samples};
 use ssr_i18n::replay as text;
 use ssr_types::app::Language;
 
@@ -12,7 +12,7 @@ fn span(s: Span) -> String {
     format!("{}\t{}", s.offset, s.length)
 }
 
-// At most 368 data lines, a heading and an omission notice for each table,
+// Budget at most 350 data lines, a heading and an omission notice per table,
 // summary and caution. Keep both ends of long lists: a trailing record matters as much as
 // a leading one, and a large group of static objects can precede the movers.
 struct Report {
@@ -131,7 +131,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
         ))
     });
     if a.objects.iter().any(|o| o.near_miss.is_some()) {
-        out.table(text::mat_misses_heading(lang), misses, 20);
+        out.table(text::mat_misses_heading(lang), misses, 10);
     }
     out.table(
         text::mat_runs_heading(lang),
@@ -157,7 +157,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 })
             })
         }),
-        24,
+        16,
     );
     let format = |f: samples::Format| format!("{}\t{:?}/{:?}", f.0, f.1, f.2);
     out.table(
@@ -165,7 +165,6 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
         a.together.iter().flat_map(|t| {
             t.formats
                 .iter()
-                .take(4)
                 .map(|&(f, runs, all)| format!("{}\t{}\t{runs}\t{all}", t.burst, format(f)))
         }),
         8,
@@ -185,18 +184,9 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 )
             })
         }),
-        80,
+        32,
     );
-    out.table(
-        text::mat_silent_records(lang),
-        a.silent_records.iter().flat_map(|s| {
-            s.records.iter().map(|(at, hex)| {
-                let hex = hex.as_deref().unwrap_or("-");
-                format!("{}\t{}\t{}\t{hex}", s.content_bytes, s.frames, span(*at))
-            })
-        }),
-        48,
-    );
+    object_report(&mut out, a, &names);
     out.table(
         text::mat_gaps_heading(lang),
         a.uncovered.iter().map(|&s| span(s)),
@@ -231,7 +221,7 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
                 format!("{i}\t{}\t{row}", fits[0].axis)
             })
         }),
-        74,
+        42,
     );
     out.table(
         text::mat_varying(lang),
@@ -248,4 +238,165 @@ pub(super) fn render(a: &Analysis, lang: Language) -> String {
     );
     out.lines.push(text::mat_caution(lang).into());
     out.finish()
+}
+
+fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
+    let lang = out.language;
+    let m = &a.metadata;
+    let rec = &a.records;
+    out.lines.push(text::mat_trial(
+        lang,
+        rec.recognized,
+        m.sampled.len(),
+        m.decoded.len(),
+    ));
+    let verdict = if m.confirmed {
+        text::mat_trial_yes(lang)
+    } else if m.sampled.len() < 3 {
+        text::mat_trial_unknown(lang)
+    } else if m.selected.is_empty() {
+        text::mat_trial_no(lang)
+    } else if m
+        .matches
+        .iter()
+        .any(|v| v.r[0].is_some() && v.r[2].is_some())
+    {
+        text::mat_trial_mismatch(lang)
+    } else {
+        text::mat_trial_unknown(lang)
+    };
+    out.lines.push(verdict.into());
+    if !m.groups.is_empty() {
+        out.table(
+            text::mat_candidates(lang),
+            m.groups.iter().map(|g| {
+                let key = g.key;
+                format!(
+                    "{:?}\t{}\t{}\t{}\t{}/{}\t{:?}\t{}",
+                    key.syntax,
+                    key.half,
+                    key.bit,
+                    key.count,
+                    g.bursts.len(),
+                    m.sampled.len(),
+                    g.payloads,
+                    u8::from(m.selected.contains(&key))
+                )
+            }),
+            16,
+        );
+    }
+    if let (Some(d), Some([lo, hi]), Some([linear, cube])) = (m.delay, m.delay_range, m.rmse) {
+        let mapping = if m.cube {
+            text::mat_cube(lang)
+        } else {
+            text::mat_linear(lang)
+        };
+        out.lines.push(text::mat_delay(
+            lang,
+            d,
+            lo,
+            hi,
+            format!("{linear:.6}/{cube:.6}"),
+            mapping,
+        ));
+        let number = |n: Option<f64>| opt(n.map(|v| format!("{v:.5}")));
+        out.table(
+            text::mat_matches(lang),
+            m.matches.iter().map(|row| {
+                format!(
+                    "{}\t{}\t{}\t{}\t{}",
+                    row.index,
+                    opt(row.probe.map(|i| &names[i])),
+                    row.r.map(number).join(" "),
+                    number(row.max_error),
+                    row.observations
+                )
+            }),
+            40,
+        );
+        out.table(
+            text::mat_positions(lang),
+            m.examples.iter().map(|e| {
+                format!(
+                    "{}/{}\t{}\t{}\t{:.4?}\t{:.4?}",
+                    e.burst, e.half, e.index, e.probe, e.truth, e.read
+                )
+            }),
+            30,
+        );
+    }
+    let tracks = |[a, b]: &[Mean; 2]| {
+        a.chunks != 0 && b.chunks != 0 && a.mean > 0. && (0.4..0.6).contains(&(b.mean / a.mean))
+    };
+    let location = match (tracks(&rec.levels), tracks(&m.gains)) {
+        (true, true) => text::mat_volume_both(lang),
+        (true, false) => text::mat_volume_pcm(lang),
+        (false, true) => text::mat_volume_gain(lang),
+        _ => text::mat_volume_unknown(lang),
+    };
+    let values = |v: &[Mean; 2]| {
+        v.each_ref()
+            .map(|x| opt((x.chunks > 0).then(|| format!("{:.5}", x.mean))))
+            .join("/")
+    };
+    out.lines.push(text::mat_level(
+        lang,
+        values(&rec.levels),
+        values(&m.gains),
+        location,
+    ));
+    out.lines.push(if let Some(best) = rec.lfe.first() {
+        text::mat_low(
+            lang,
+            format!("{:.6}", best.r),
+            best.cutoff,
+            best.lag,
+            best.samples,
+        )
+    } else {
+        text::mat_low_unknown(lang).into()
+    });
+    if !rec.stereo.is_empty() {
+        out.table(
+            text::mat_stereo(lang),
+            rec.stereo
+                .iter()
+                .map(|&(i, n, total)| format!("{}\t{n}/{total}", names[i])),
+            2,
+        );
+    }
+    if rec.recognized > 0 {
+        out.table(
+            text::mat_patterns(lang),
+            rec.patterns.iter().map(|p| {
+                format!(
+                    "{}\t{}\t{}\t{}\t{}\t{}",
+                    u8::from(p.silent),
+                    p.length,
+                    p.frames,
+                    p.count,
+                    span(p.first),
+                    p.masked
+                )
+            }),
+            24,
+        );
+    } else {
+        out.table(
+            text::mat_silent_records(lang),
+            a.silent_records.iter().flat_map(|s| {
+                s.records.iter().map(|(at, hex)| {
+                    format!(
+                        "{}\t{}\t{}\t{}",
+                        s.content_bytes,
+                        s.frames,
+                        span(*at),
+                        hex.as_deref().unwrap_or("-")
+                    )
+                })
+            }),
+            24,
+        );
+    }
 }
