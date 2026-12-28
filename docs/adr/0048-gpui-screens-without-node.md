@@ -88,7 +88,7 @@ IBM Plex Sans KR(400, 500, 600, 700)과 Pretendard(500, 700)를 `crates/screen-k
 
 ### 텍스트 크기
 
-2026-12-28에 추가했습니다. GPUI 0.3은 Windows의 텍스트 크기 설정(설정 > 접근성 > 텍스트 크기, 100~225%)을 읽지 않습니다. `App::text_scale_factor`가 있지만 Windows 쪽 구현이 없어 늘 1입니다. 그래서 셸이 `ssr_sys::text_size`로 값과 변경 이벤트를 받아(WinRT `UISettings`, unsafe 없음) `Screen::set_text_scale`에 넣습니다. 열려 있는 창도 바로 따라갑니다.
+2026-12-28에 추가했습니다. GPUI 0.3은 Windows의 텍스트 크기 설정(설정 > 접근성 > 텍스트 크기, 100~225%)을 읽지 않습니다. `App::text_scale_factor`가 있지만 Windows 쪽 구현이 없어 늘 1입니다. 그래서 셸이 `ssr_sys::text_size`로 값을 1초마다 읽어(WinRT `UISettings`, unsafe 없음) `Screen::set_text_scale`에 넣습니다. 열려 있는 창도 1초 안에 따라갑니다. `UISettings`에는 변경 이벤트도 있지만, 설정 앱이 바꿀 때만 온다고 적혀 있을 뿐 시험에서 일으킬 방법이 없어 쓰지 않습니다.
 
 - 글자만 키우지 않고 줄 높이, 컨트롤, 여백, 테두리까지 함께 키웁니다. WebView2가 하던 대로입니다. 글자만 키우면 높이가 정해진 단추와 표에서 글자가 잘립니다.
 - 스킨의 모든 길이는 `gpui_kit::px`가 아니라 `screen_kit::px`를 거칩니다. 설계 치수에 지금의 텍스트 크기를 곱하는 함수입니다. 화면에서 잰 길이를 설계 치수와 비교할 때는 `screen_kit::design`과 `viewport`로 되돌립니다. GPUI의 `px`와 `.border_1()`처럼 크기가 정해진 스타일을 스킨에서 쓰면 `ssr-policy`의 시험이 실패합니다.

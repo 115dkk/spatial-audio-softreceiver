@@ -22,7 +22,6 @@ use screen_model::{Tab, UpdateState};
 use ssr_guard::language;
 use ssr_sys::host::RESTORE_POINT_FILE;
 use ssr_sys::session::SessionWatch;
-use ssr_sys::text_size::TextSizeWatch;
 use ssr_types::EngineStatus;
 use ssr_types::app::{Intent, Phase, Snapshot, UserError};
 use supervisor::machine::Config;
@@ -186,21 +185,23 @@ fn setup(cx: &mut App, args: Args, state_dir: PathBuf) -> gpui_kit::Result<Shutd
     let updater = Updater::spawn(state_dir.clone(), move |state| {
         post(&updates, Event::Update(state.clone()))
     });
-    let sizes = tx.clone();
-    let text_size = TextSizeWatch::start(move |scale| post(&sizes, Event::TextSize(scale)));
-    let text_scale = text_size.as_ref().map_err(Clone::clone);
-    let text_scale = text_scale
-        .and_then(TextSizeWatch::scale)
-        .unwrap_or_else(|error| {
-            log::line(&format!("shell: the text size of Windows: {error}"));
-            1.
-        });
+    let text_scale = ssr_sys::text_size::scale().unwrap_or_else(|error| {
+        log::line(&format!("shell: the text size of Windows: {error}"));
+        1.
+    });
     log_text_size(text_scale);
     let events = tx.clone();
     // A guard that lost the lock may have put the request here before setup.
     thread::spawn(move || {
+        let mut known = text_scale;
         while !tx.is_closed() {
             thread::sleep(Duration::from_secs(1));
+            if let Ok(scale) = ssr_sys::text_size::scale()
+                && scale != known
+            {
+                known = scale;
+                post(&tx, Event::TextSize(scale));
+            }
             if ssr_guard::show::take(&state_dir) {
                 log::line("shell: a second launch asked for the window");
                 post(&tx, Event::Open);
@@ -225,7 +226,6 @@ fn setup(cx: &mut App, args: Args, state_dir: PathBuf) -> gpui_kit::Result<Shutd
         resume: args.resume,
         smoke,
         text_scale,
-        _text_size: text_size.ok(),
     };
     let pump = cx.spawn(async move |cx| {
         while let Ok(first) = rx.recv().await {
@@ -269,7 +269,6 @@ struct Shell {
     resume: bool,
     smoke: Option<mpsc::Sender<Phase>>,
     text_scale: f32,
-    _text_size: Option<TextSizeWatch>,
 }
 
 fn log_text_size(scale: f32) {

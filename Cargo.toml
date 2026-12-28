@@ -64,7 +64,6 @@ ssr-setup-sys = { path = "crates/ssr-setup-sys" }
 windows-core = "0.62.2"
 windows = { version = "0.62", features = [
     "Data_Xml_Dom",
-    "Foundation",
     "UI_Notifications",
     "UI_ViewManagement",
     "Wdk_System_SystemInformation",

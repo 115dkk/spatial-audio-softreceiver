@@ -138,8 +138,7 @@ function Show-Aftermath {
     if (-not $events) { Write-Host '    none' }
 }
 
-# The value behind the slider in Windows' settings, and the message that goes
-# round when a setting has changed.
+# The value behind the slider in Windows' settings.
 $TextSizeKey = 'HKCU:\Software\Microsoft\Accessibility'
 function Set-TextSize([int] $percent) {
     $null = New-Item -Path $TextSizeKey -Force -ErrorAction SilentlyContinue
