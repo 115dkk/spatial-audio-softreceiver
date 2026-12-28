@@ -38,6 +38,10 @@ on:
       - tools/ci/trace_events.py
       - tools/ci/device-format.ps1
       - tools/ci/format-list-probe.ps1
+      # What reads the recording: it runs where the recording is made.
+      - apps/ssr-replay/src/mat_analyze.rs
+      - apps/ssr-replay/src/mat_analyze/**
+      - apps/ssr-live/src/mat_probe.rs
       # What the driver accepts decides what Windows caches for the endpoint.
       - driver/core/ssr_core.h
       - driver/core/ssr_format.cpp

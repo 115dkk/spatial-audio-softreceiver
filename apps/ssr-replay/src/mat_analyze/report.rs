@@ -1,0 +1,212 @@
+use super::{Analysis, Span};
+use ssr_i18n::replay as text;
+use ssr_types::app::Language;
+
+fn opt<T: ToString>(v: Option<T>) -> String {
+    v.map_or_else(|| "-".to_owned(), |v| v.to_string())
+}
+fn flag(v: Option<bool>) -> String {
+    opt(v.map(u8::from))
+}
+fn span(s: Span) -> String {
+    format!("{}\t{}", s.offset, s.length)
+}
+
+// At most 380 data lines + nine headings, nine omission notices, summary and
+// caution. Keep both ends of long lists: a trailing record matters as much as
+// a leading one, and a large group of static objects can precede the movers.
+struct Report {
+    lines: Vec<String>,
+    language: Language,
+}
+impl Report {
+    fn table(&mut self, title: &str, rows: impl IntoIterator<Item = String>, limit: usize) {
+        self.lines.push(title.into());
+        let rows: Vec<_> = rows.into_iter().collect();
+        let omitted = rows.len().saturating_sub(limit);
+        let mut rows = rows.into_iter();
+        self.lines.extend(rows.by_ref().take(limit / 2));
+        if omitted != 0 {
+            self.lines.push(text::mat_omitted(self.language, omitted));
+        }
+        self.lines.extend(rows.skip(omitted));
+    }
+    fn finish(self) -> String {
+        self.lines.join("\n")
+    }
+}
+
+pub(super) fn render(a: &Analysis, lang: Language) -> String {
+    let mut out = Report {
+        language: lang,
+        lines: vec![text::mat_summary(
+            lang,
+            a.frames,
+            a.excluded_frames,
+            a.content_bytes,
+            a.silence_frames,
+        )],
+    };
+    out.table(
+        text::mat_groups_heading(lang),
+        a.groups.iter().map(|g| {
+            let s = g.signature;
+            format!(
+                "{}\t{}\t{}/{}/{}\t{}\t{}/{}\t{}",
+                s.pc,
+                s.payload_bytes,
+                u8::from(s.start),
+                u8::from(s.middle),
+                u8::from(s.end),
+                g.count,
+                g.first,
+                g.last,
+                g.truehd_frames
+            )
+        }),
+        12,
+    );
+    if a.truehd {
+        out.lines.push(text::mat_truehd(lang).into());
+        return out.finish();
+    }
+    if a.frames == 0 {
+        return out.finish();
+    }
+    let names: Vec<_> = a
+        .objects
+        .iter()
+        .enumerate()
+        .map(|(i, o)| format!("{i}:{}", o.object.escape_debug()))
+        .collect();
+    out.table(
+        text::mat_samples_heading(lang),
+        a.objects.iter().zip(&names).map(|(o, name)| {
+            let Some(best) = o.best() else {
+                return format!("{name}\t{}", text::mat_missing(lang));
+            };
+            let first = best.chunks[0];
+            let phases = o
+                .observations
+                .iter()
+                .filter_map(|f| Some(format!("{}:{}", f.burst, f.chunks.first()?.phase)))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                "{name}\t{}\t{}\t{}\t{:?}/{:?}\t{}\t{}/{}\t{}\t{}/{}\t{}\t{phases}",
+                best.burst,
+                first.offset,
+                opt(o.offset_from_object_zero),
+                first.encoding,
+                first.order,
+                first.step,
+                opt(best.chunk_samples),
+                opt(best.chunk_distance),
+                best.samples,
+                flag(best.chunks_continuous),
+                flag(o.frames_continuous),
+                opt(best.lag_samples)
+            )
+        }),
+        60,
+    );
+    let misses = a.objects.iter().zip(&names).filter_map(|(o, name)| {
+        let m = o.near_miss.as_ref()?;
+        let format = match (m.encoding, m.order) {
+            (Some(e), Some(b)) => format!("{e:?}/{b:?}"),
+            _ => "-".into(),
+        };
+        Some(format!(
+            "{name}\t{}\t{}\t{}\t{format}\t{}\t{}\t{}\t{}\t{:.4e}\t{:.4}",
+            m.burst,
+            m.offset,
+            m.step,
+            m.matched,
+            m.inspected,
+            m.nonzero,
+            m.in_band,
+            m.mean_gain,
+            m.cv
+        ))
+    });
+    if a.objects.iter().any(|o| o.near_miss.is_some()) {
+        out.table(text::mat_misses_heading(lang), misses, 40);
+    }
+    out.table(
+        text::mat_runs_heading(lang),
+        a.objects.iter().enumerate().flat_map(|(index, o)| {
+            o.best().into_iter().flat_map(move |b| {
+                b.chunks.iter().map(move |r| {
+                    let formats = b
+                        .runs
+                        .iter()
+                        .filter(|x| {
+                            x.offset == r.offset
+                                && x.step == r.step
+                                && x.phase == r.phase
+                                && x.samples == r.samples
+                        })
+                        .map(|x| format!("{:?}/{:?}", x.encoding, x.order))
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!(
+                        "{index}\t{}\t{}\t{}\t{:?}/{:?}\t{}\t{}\t{formats}",
+                        b.burst, r.offset, r.step, r.encoding, r.order, r.samples, r.phase
+                    )
+                })
+            })
+        }),
+        48,
+    );
+    out.table(
+        text::mat_gaps_heading(lang),
+        a.uncovered.iter().map(|&s| span(s)),
+        36,
+    );
+    out.table(
+        text::mat_constant(lang),
+        a.constants
+            .iter()
+            .map(|c| format!("{}\t{}", span(c.span), c.hex_prefix)),
+        36,
+    );
+    out.table(
+        text::mat_silence(lang),
+        a.silence_only.iter().map(|&s| span(s)),
+        24,
+    );
+    out.table(
+        text::mat_fields_heading(lang),
+        a.objects.iter().enumerate().flat_map(|(i, o)| {
+            o.fields.chunk_by(|a, b| a.axis == b.axis).map(move |fits| {
+                let row = fits
+                    .iter()
+                    .map(|f| {
+                        format!(
+                            "{}.{} {} {:.7} {:.8e} {:.8e}",
+                            f.offset, f.bit, f.format, f.correlation, f.scale, f.intercept
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                format!("{i}\t{}\t{row}", fits[0].axis)
+            })
+        }),
+        88,
+    );
+    out.table(
+        text::mat_varying(lang),
+        a.residual.iter().map(|r| {
+            let counter = opt(r.counter.map(|c| format!("{}:{}", c.order, c.delta)));
+            format!(
+                "{}\t{:.4}\t{counter}\t{}",
+                span(r.span),
+                r.entropy_bits_per_byte,
+                u8::from(r.possible_checksum)
+            )
+        }),
+        32,
+    );
+    out.lines.push(text::mat_caution(lang).into());
+    out.finish()
+}

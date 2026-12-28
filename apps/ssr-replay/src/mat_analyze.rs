@@ -1,578 +1,463 @@
 //! Observational hypotheses only. No inferred layout is installed in a decoder.
-use decode::mat_probe::{self as probe, Truth};
+mod fields;
+mod report;
+mod samples;
+
+use decode::{
+    mat_frame as mat,
+    mat_probe::{self as probe, Truth},
+};
+use samples::ObjectResult;
 use serde::Serialize;
 use ssr_types::{BitstreamCodec, SourceFormat};
-use std::path::Path;
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::Path,
+    thread,
+};
 
-#[derive(Clone, Debug)]
-pub struct Frame {
-    pub qpc: u64,
-    pub epoch: u32,
-    pub content: Vec<u8>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+struct Signature {
+    pc: u16,
+    payload_bytes: usize,
+    start: bool,
+    middle: bool,
+    end: bool,
 }
 #[derive(Debug, Serialize)]
-pub struct ByteRange {
-    start: usize,
-    end: usize,
-    constant: bool,
+struct Group {
+    #[serde(flatten)]
+    signature: Signature,
+    count: usize,
+    first: usize,
+    last: usize,
+    truehd_frames: usize,
 }
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum Encoding {
-    I16,
-    I24,
-    I32,
-    F32,
-}
-#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-enum Order {
-    Le,
-    Be,
-    Swap16,
-}
-#[derive(Clone, Debug, Serialize)]
-pub struct SampleCandidate {
-    offset: usize,
-    encoding: Encoding,
-    order: Order,
-    stride: usize,
-    layout: &'static str,
-    correlation: f64,
-    lag_samples: i64,
-    evidence_frames: usize,
-    low_confidence: bool,
-    aliases: Vec<(usize, Encoding, Order)>,
-}
-#[derive(Debug, Serialize)]
-pub struct FieldCandidate {
-    axis: &'static str,
-    offset: usize,
-    format: &'static str,
-    correlation: f64,
-    scale: f64,
-    intercept: f64,
-    sign: i8,
-    low_confidence: bool,
-}
-#[derive(Debug, Serialize)]
-pub struct ObjectResult {
-    object: String,
-    solo_observed: bool,
-    samples: Option<SampleCandidate>,
-    fields: Vec<FieldCandidate>,
-}
-#[derive(Debug, Serialize)]
-pub struct Analysis {
-    schema_version: u32,
+#[derive(Debug)]
+struct Frame {
+    index: usize,
+    signature: Signature,
     truehd: bool,
-    frame_sizes: Vec<usize>,
-    frames: usize,
-    silence_frames: usize,
-    byte_ranges: Vec<ByteRange>,
-    objects: Vec<ObjectResult>,
-    warnings: Vec<String>,
+    qpc: u64,
+    epoch: u32,
+    content: Vec<u8>,
+}
+impl Frame {
+    fn from_burst(
+        burst: bitstream::Burst<'_>,
+        index: usize,
+        qpc: u64,
+        epoch: u32,
+        storage: &mut [u8; mat::MAT_CONTENT_BYTES],
+    ) -> Self {
+        let b = burst.payload;
+        let signature = Signature {
+            pc: burst.pc,
+            payload_bytes: b.len(),
+            start: b.starts_with(&mat::START_MARKER),
+            middle: b.get(mat::MIDDLE_MARKER_OFFSET..mat::FIRST_READY_BYTES)
+                == Some(&mat::MIDDLE_MARKER),
+            end: b.get(mat::END_MARKER_OFFSET..mat::MAT_PAYLOAD_BYTES) == Some(&mat::END_MARKER),
+        };
+        // Keep the strict TrueHD adapter and its concatenated content spans.
+        // Rejection here is evidence about framing, not a dropped observation.
+        let (content, truehd) = match mat::extract(&burst, storage) {
+            Ok(mat::MatPayload::TrueHd(bytes)) => (bytes, true),
+            Ok(mat::MatPayload::Unknown(bytes)) => (bytes, false),
+            Err(_) => (b, false),
+        };
+        Self {
+            index,
+            signature,
+            truehd,
+            qpc,
+            epoch,
+            content: content.to_vec(),
+        }
+    }
 }
 
-fn width(encoding: Encoding) -> usize {
-    match encoding {
-        Encoding::I16 => 2,
-        Encoding::I24 => 3,
-        _ => 4,
-    }
-}
-fn value(bytes: &[u8], offset: usize, encoding: Encoding, order: Order) -> Option<f64> {
-    let n = width(encoding);
-    let mut b = [0u8; 4];
-    for (i, dest) in b[..n].iter_mut().enumerate() {
-        let index = match order {
-            Order::Le => offset + i,
-            Order::Be => offset + n - 1 - i,
-            Order::Swap16 => (offset + i) ^ 1,
-        };
-        *dest = *bytes.get(index)?;
-    }
-    let v = match encoding {
-        Encoding::I16 => i16::from_le_bytes([b[0], b[1]]) as f64 / 32768.0,
-        Encoding::I24 => ((u32::from_le_bytes(b) << 8) as i32 >> 8) as f64 / 8388608.0,
-        Encoding::I32 => i32::from_le_bytes(b) as f64 / 2147483648.0,
-        Encoding::F32 => f32::from_le_bytes(b) as f64,
-    };
-    v.is_finite().then_some(v)
-}
-fn sample_time(truth: &Truth, qpc: u64) -> i64 {
-    ((i128::from(qpc) - i128::from(truth.start_qpc)) * i128::from(probe::RATE)
-        / i128::from(truth.qpc_frequency)) as i64
-}
-fn sequence(seed: u16) -> (Vec<f64>, Vec<usize>) {
-    let mut l = probe::Lfsr::new(seed).expect("validated truth");
-    let signal: Vec<_> = (0..probe::PERIOD).map(|_| f64::from(l.sample())).collect();
-    let mut phases = vec![0; 1 << 15];
-    for phase in 0..probe::PERIOD {
-        let mut bits = 0;
-        for k in 0..15 {
-            bits |= usize::from(signal[(phase + k) % probe::PERIOD] > 0.0) << k;
-        }
-        phases[bits] = phase;
-    }
-    (signal, phases)
-}
-fn phase_at(
-    frame: &Frame,
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Span {
     offset: usize,
-    step: usize,
-    encoding: Encoding,
-    order: Order,
-    phases: &[usize],
-) -> Option<usize> {
-    let a = value(&frame.content, offset, encoding, order)?.abs();
-    let b = value(&frame.content, offset + step, encoding, order)?.abs();
-    if !(0.00001..=1.0).contains(&a) || (a - b).abs() > a * 0.001 {
-        return None;
+    length: usize,
+}
+impl Span {
+    fn end(self) -> usize {
+        self.offset + self.length
     }
-    let mut bits = 0;
-    for k in 0..15 {
-        let v = value(&frame.content, offset + k * step, encoding, order)?;
-        // The excitation is exactly +/-0.25. Accept gain changes, but not arbitrary metadata.
-        if (v.abs() - a).abs() > a * 0.001 {
-            return None;
+}
+#[derive(Debug, Serialize)]
+struct Constant {
+    #[serde(flatten)]
+    span: Span,
+    hex_prefix: String,
+}
+#[derive(Debug, Serialize)]
+struct Residual {
+    #[serde(flatten)]
+    span: Span,
+    entropy_bits_per_byte: f64,
+    counter: Option<Counter>,
+    unique_per_frame: bool,
+    possible_checksum: bool,
+}
+#[derive(Clone, Copy, Debug, Serialize)]
+struct Counter {
+    order: &'static str,
+    delta: u64,
+}
+#[derive(Default, Debug, Serialize)]
+struct Analysis {
+    schema_version: u32,
+    groups: Vec<Group>,
+    frames: usize,
+    excluded_frames: usize,
+    content_bytes: usize,
+    truehd: bool,
+    silence_frames: usize,
+    objects: Vec<ObjectResult>,
+    uncovered: Vec<Span>,
+    constants: Vec<Constant>,
+    silence_only: Vec<Span>,
+    residual: Vec<Residual>,
+    warnings: Vec<&'static str>,
+}
+
+fn sample_time(truth: &Truth, qpc: u64) -> i64 {
+    // Leave room to subtract a lag even for malformed timestamps.
+    let samples = (i128::from(qpc) - i128::from(truth.start_qpc)) * i128::from(probe::RATE)
+        / i128::from(truth.qpc_frequency);
+    samples.clamp(i128::from(i64::MIN / 2), i128::from(i64::MAX / 2)) as i64
+}
+
+// A bounded set of scoped workers; reduce in input order even when work
+// distribution varies. The reader retains ownership of all frame buffers.
+fn parallel<T: Send>(count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let workers = thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(4)
+        .min(count);
+    thread::scope(|scope| {
+        let work = &work;
+        let handles: Vec<_> = (0..workers)
+            .map(|w| {
+                scope.spawn(move || {
+                    (w..count)
+                        .step_by(workers)
+                        .map(|i| (i, work(i)))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let mut results: Vec<_> = handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("MAT analysis worker"))
+            .collect();
+        results.sort_unstable_by_key(|p| p.0);
+        results.into_iter().map(|(_, t)| t).collect()
+    })
+}
+
+fn ranges(len: usize, include: impl Fn(usize) -> bool) -> Vec<Span> {
+    let mut result = Vec::new();
+    let mut offset = 0;
+    while offset < len {
+        if !include(offset) {
+            offset += 1;
+            continue;
         }
-        bits |= usize::from(v > 0.0) << k;
+        let mut end = offset + 1;
+        while end < len && include(end) {
+            end += 1;
+        }
+        result.push(Span {
+            offset,
+            length: end - offset,
+        });
+        offset = end;
     }
-    (bits != 0).then_some(phases[bits])
+    result
 }
-fn correlation(frame: &Frame, c: &SampleCandidate, phase: usize, signal: &[f64]) -> Option<f64> {
-    let step = c.stride * width(c.encoding);
-    let mut pairs = Vec::with_capacity(128);
-    for k in 0..128 {
-        pairs.push((
-            value(&frame.content, c.offset + k * step, c.encoding, c.order)?,
-            signal[(phase + k) % probe::PERIOD],
-        ));
+
+fn changes(frames: &[&Frame]) -> Vec<bool> {
+    let first = &frames[0].content;
+    let mut varying = vec![false; first.len()];
+    for frame in &frames[1..] {
+        for ((changed, a), b) in varying.iter_mut().zip(first).zip(&frame.content) {
+            *changed |= a != b;
+        }
     }
-    regression(&pairs).map(|v| v.0)
+    varying
 }
-fn regression(pairs: &[(f64, f64)]) -> Option<(f64, f64, f64)> {
-    if pairs.len() < 3 {
+
+fn counter(frames: &[&Frame], span: Span) -> Option<Counter> {
+    if frames.len() < 3 || span.length > 8 {
         return None;
     }
-    let n = pairs.len() as f64;
-    let mx = pairs.iter().map(|p| p.0).sum::<f64>() / n;
-    let my = pairs.iter().map(|p| p.1).sum::<f64>() / n;
-    let (mut xx, mut yy, mut xy) = (0.0, 0.0, 0.0);
-    for &(x, y) in pairs {
-        xx += (x - mx).powi(2);
-        yy += (y - my).powi(2);
-        xy += (x - mx) * (y - my);
-    }
-    if xx < 1e-20 || yy < 1e-20 {
-        return None;
-    }
-    let r = xy / (xx * yy).sqrt();
-    let scale = xy / xx;
-    (r.is_finite() && scale.is_finite()).then_some((r.clamp(-1.0, 1.0), scale, my - scale * mx))
-}
-fn find_samples(frames: &[&Frame], truth: &Truth, index: usize) -> Option<SampleCandidate> {
-    // Try the nominal midpoint first, then both edges of the +/-0.5 s lag window.
-    // A silent frame must not prevent finding a delayed isolated interval.
-    for fraction in [0.5, 0.2, 0.8, 0.0, 0.99] {
-        if let Some(frame) = frames.get((frames.len() as f64 * fraction) as usize)
-            && let Some(candidate) = search_frame(frame, frames, truth, index)
+    let mask = u64::MAX >> (64 - span.length * 8);
+    for order in ["le", "be"] {
+        let read = |frame: &Frame| {
+            let bytes = &frame.content[span.offset..span.end()];
+            if order == "le" {
+                bytes.iter().rev().fold(0u64, |n, &v| n << 8 | u64::from(v))
+            } else {
+                bytes.iter().fold(0u64, |n, &v| n << 8 | u64::from(v))
+            }
+        };
+        let mut deltas = frames
+            .windows(2)
+            .filter(|p| p[0].epoch == p[1].epoch && p[0].index + 1 == p[1].index)
+            .map(|p| read(p[1]).wrapping_sub(read(p[0])) & mask);
+        if let Some(delta) = deltas.next()
+            && delta != 0
+            && deltas.next() == Some(delta)
+            && deltas.all(|d| d == delta)
         {
-            return Some(candidate);
+            return Some(Counter { order, delta });
         }
     }
     None
 }
-fn search_frame(
-    frame: &Frame,
-    frames: &[&Frame],
-    truth: &Truth,
-    index: usize,
-) -> Option<SampleCandidate> {
-    let (signal, phases) = sequence(truth.objects[index].seed);
-    let start = probe::solo_start(index) as i64;
-    let end = probe::solo_start(index + 1) as i64;
-    let mut best: Option<SampleCandidate> = None;
-    // All byte starts and strides 1..64. Stride 1 includes planar storage.
-    // A 15-bit MLS signature maps straight to phase: no quadratic lag sweep.
-    for encoding in [Encoding::I16, Encoding::I24, Encoding::I32, Encoding::F32] {
-        let w = width(encoding);
-        for order in [Order::Le, Order::Be, Order::Swap16] {
-            for stride in 1..=64 {
-                let step = stride * w;
-                for offset in 0..frame.content.len().saturating_sub(127 * step + w - 1) {
-                    let Some(phase) = phase_at(frame, offset, step, encoding, order, &phases)
-                    else {
-                        continue;
-                    };
-                    let expected = sample_time(truth, frame.qpc);
-                    // Unwrap against the isolated interval, not the nearest phase:
-                    // half a second exceeds half the MLS period.
-                    let nearest = phase as i64
-                        + ((start - phase as i64) as f64 / probe::PERIOD as f64).ceil() as i64
-                            * probe::PERIOD as i64;
-                    if nearest < start || nearest + 128 >= end || (expected - nearest).abs() > 24000
-                    {
-                        continue;
-                    }
-                    let mut candidate = SampleCandidate {
-                        offset,
-                        encoding,
-                        order,
-                        stride,
-                        layout: if stride == 1 {
-                            "planar_or_mono"
-                        } else {
-                            "interleaved"
-                        },
-                        correlation: 0.0,
-                        lag_samples: expected - nearest,
-                        evidence_frames: 0,
-                        low_confidence: true,
-                        aliases: Vec::new(),
-                    };
-                    let Some(r) = correlation(frame, &candidate, phase, &signal) else {
-                        continue;
-                    };
-                    if r < 0.97 {
-                        continue;
-                    }
-                    let mut sum = 0.0;
-                    for other in frames.iter().step_by((frames.len() / 15).max(1)).take(15) {
-                        let Some(p) = phase_at(other, offset, step, encoding, order, &phases)
-                        else {
-                            continue;
-                        };
-                        let expected = sample_time(truth, other.qpc) - candidate.lag_samples;
-                        let actual = p as i64
-                            + ((expected - p as i64) as f64 / probe::PERIOD as f64).round() as i64
-                                * probe::PERIOD as i64;
-                        if (actual - expected).abs() > 960 || actual < start || actual + 128 >= end
-                        {
-                            continue;
-                        }
-                        if let Some(r) = correlation(other, &candidate, p, &signal)
-                            && r >= 0.97
-                        {
-                            candidate.evidence_frames += 1;
-                            sum += r;
-                        }
-                    }
-                    if candidate.evidence_frames == 0 {
-                        continue;
-                    }
-                    candidate.correlation = sum / candidate.evidence_frames as f64;
-                    candidate.low_confidence = candidate.evidence_frames < 3;
-                    if best.as_ref().is_none_or(|b| {
-                        candidate.evidence_frames > b.evidence_frames
-                            || (candidate.evidence_frames == b.evidence_frames
-                                && candidate.correlation > b.correlation + 1e-8)
-                    }) {
-                        best = Some(candidate);
-                    } else if let Some(b) = best.as_mut()
-                        && candidate.evidence_frames == b.evidence_frames
-                        && (candidate.correlation - b.correlation).abs() < 1e-8
-                        && candidate.lag_samples == b.lag_samples
-                        && b.aliases.len() < 64
-                    {
-                        b.aliases
-                            .push((candidate.offset, candidate.encoding, candidate.order));
-                        b.low_confidence = true;
-                    }
-                }
-            }
+
+fn residual(frames: &[&Frame], span: Span) -> Residual {
+    let mut counts = [0usize; 256];
+    let mut unique = HashSet::new();
+    for f in frames {
+        let bytes = &f.content[span.offset..span.end()];
+        unique.insert(bytes);
+        for &b in bytes {
+            counts[b as usize] += 1;
         }
     }
-    best
-}
-fn fields(
-    frames: &[Frame],
-    truth: &Truth,
-    index: usize,
-    constant: &[bool],
-    lag: i64,
-) -> Vec<FieldCandidate> {
-    let mut result = Vec::new();
-    let samples: Vec<_> = frames
-        .iter()
-        .filter_map(|frame| {
-            let qpc = i128::from(frame.qpc)
-                - i128::from(lag) * i128::from(truth.qpc_frequency) / i128::from(probe::RATE);
-            let event_index = truth
-                .events
-                .partition_point(|e| i128::from(e.qpc) <= qpc)
-                .checked_sub(1)?;
-            let event = &truth.events[event_index];
-            if qpc - i128::from(event.qpc) > i128::from(truth.qpc_frequency) / 20 {
-                return None;
-            }
-            Some((frame, &event.objects[index]))
+    let entropy_bits_per_byte = counts
+        .into_iter()
+        .filter(|&n| n > 0)
+        .map(|n| {
+            let p = n as f64 / (frames.len() * span.length) as f64;
+            -p * p.log2()
         })
-        .collect();
-    for (axis, component) in [("x", 0), ("y", 1), ("z", 2), ("volume", 3)] {
-        let mut best: Option<FieldCandidate> = None;
-        for offset in 0..constant.len() {
-            for (format, n) in [
-                ("u8", 1),
-                ("i8", 1),
-                ("u16_le", 2),
-                ("u16_be", 2),
-                ("i16_le", 2),
-                ("i16_be", 2),
-                ("f32_le", 4),
-                ("f32_be", 4),
-            ] {
-                if offset + n > constant.len() || !constant[offset..offset + n].iter().all(|v| *v) {
-                    continue;
-                }
-                let pairs: Vec<_> = samples
-                    .iter()
-                    .filter_map(|(frame, state)| {
-                        let b = frame.content.get(offset..offset + n)?;
-                        let v = match format {
-                            "u8" => b[0] as f64,
-                            "i8" => (b[0] as i8) as f64,
-                            "u16_le" => u16::from_le_bytes([b[0], b[1]]) as f64,
-                            "u16_be" => u16::from_be_bytes([b[0], b[1]]) as f64,
-                            "i16_le" => i16::from_le_bytes([b[0], b[1]]) as f64,
-                            "i16_be" => i16::from_be_bytes([b[0], b[1]]) as f64,
-                            "f32_le" => f32::from_le_bytes(b.try_into().ok()?) as f64,
-                            _ => f32::from_be_bytes(b.try_into().ok()?) as f64,
-                        };
-                        let expected = if component == 3 {
-                            state.volume
-                        } else {
-                            state.position[component]
-                        };
-                        v.is_finite().then_some((v, f64::from(expected)))
-                    })
-                    .collect();
-                if let Some((r, scale, intercept)) = regression(&pairs)
-                    && r.abs() > 0.8
-                    && best
-                        .as_ref()
-                        .is_none_or(|b| r.abs() > b.correlation.abs() + 1e-8)
-                {
-                    best = Some(FieldCandidate {
-                        axis,
-                        offset,
-                        format,
-                        correlation: r,
-                        scale,
-                        intercept,
-                        sign: if scale < 0.0 { -1 } else { 1 },
-                        low_confidence: r.abs() < 0.98 || pairs.len() < 20,
-                    });
-                }
-            }
-        }
-        if let Some(best) = best {
-            result.push(best);
-        }
+        .sum();
+    let counter = counter(frames, span);
+    let unique_per_frame = unique.len() == frames.len();
+    Residual {
+        span,
+        entropy_bits_per_byte,
+        counter,
+        unique_per_frame,
+        possible_checksum: counter.is_none() && unique_per_frame && frames.len() >= 3,
     }
-    result
 }
 
-pub fn analyze(frames: &[Frame], truth: &Truth, truehd: bool) -> Analysis {
-    let mut sizes: Vec<_> = frames.iter().map(|f| f.content.len()).collect();
-    sizes.sort_unstable();
-    sizes.dedup();
+fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
+    let mut grouped = BTreeMap::new();
+    for f in all {
+        let g = grouped.entry(f.signature).or_insert(Group {
+            signature: f.signature,
+            count: 0,
+            first: f.index,
+            last: f.index,
+            truehd_frames: 0,
+        });
+        g.count += 1;
+        g.last = f.index;
+        g.truehd_frames += usize::from(f.truehd);
+    }
+    let mut groups: Vec<_> = grouped.into_values().collect();
+    groups.sort_by_key(|g| (std::cmp::Reverse(g.count), g.first));
     let mut result = Analysis {
-        schema_version: 1,
-        truehd,
-        frame_sizes: sizes,
-        frames: frames.len(),
-        silence_frames: 0,
-        byte_ranges: Vec::new(),
-        objects: Vec::new(),
-        warnings: Vec::new(),
+        schema_version: 2,
+        groups,
+        ..Analysis::default()
     };
-    if truehd {
-        return result;
-    }
-    result.warnings.push("Hypotheses only; MLS seeds are cyclic shifts, so object identity requires isolated intervals. Offset/width aliases may be indistinguishable at this amplitude.".into());
     if !truth.completed {
-        result.warnings.push("Probe did not complete.".into());
+        result.warnings.push("incomplete_probe");
     }
-    if frames.is_empty() {
-        result.warnings.push("No valid MAT frames.".into());
+    let Some(group) = result.groups.first() else {
+        result.warnings.push("no_mat");
+        return result;
+    };
+    let frames: Vec<_> = all
+        .iter()
+        .filter(|f| f.signature == group.signature)
+        .collect();
+    result.frames = frames.len();
+    result.excluded_frames = all.len() - frames.len();
+    result.content_bytes = frames[0].content.len();
+    result.truehd = group.truehd_frames > 0;
+    if result.truehd {
         return result;
     }
-    if result.frame_sizes.len() != 1 || frames.iter().any(|f| f.epoch != frames[0].epoch) {
-        result.warnings.push(
-            "Multiple sizes or epochs; analyze a single uninterrupted epoch separately.".into(),
-        );
-        return result;
-    }
+    result.warnings.push("hypotheses_only");
+    let len = result.content_bytes;
+    result.objects = samples::objects(&frames, truth);
+    let lag = result
+        .objects
+        .iter()
+        .find_map(|o| o.best()?.lag_samples)
+        .unwrap_or(0);
     let silent: Vec<_> = frames
         .iter()
-        .filter(|f| (4800..38400).contains(&sample_time(truth, f.qpc)))
+        .copied()
+        .filter(|f| (4800..38400).contains(&(sample_time(truth, f.qpc) - lag)))
         .collect();
     result.silence_frames = silent.len();
-    let mut constant = vec![false; frames[0].content.len()];
-    if silent.len() >= 2 {
-        for (i, c) in constant.iter_mut().enumerate() {
-            *c = silent.iter().all(|f| f.content[i] == silent[0].content[i]);
-        }
-        let mut start = 0;
-        while start < constant.len() {
-            let mut end = start + 1;
-            while end < constant.len() && constant[end] == constant[start] {
-                end += 1;
+    let varying = changes(&frames);
+    if frames.len() >= 2 {
+        for span in ranges(len, |p| !varying[p])
+            .into_iter()
+            .filter(|r| r.length >= 4)
+        {
+            use std::fmt::Write;
+            let mut hex_prefix = String::new();
+            for b in &frames[0].content[span.offset..span.end().min(span.offset + 32)] {
+                write!(&mut hex_prefix, "{b:02x}").unwrap();
             }
-            result.byte_ranges.push(ByteRange {
-                start,
-                end,
-                constant: constant[start],
-            });
-            start = end;
+            result.constants.push(Constant { span, hex_prefix });
         }
+    }
+    if silent.len() >= 2 {
+        let changes_in_silence = changes(&silent);
+        result.silence_only = ranges(len, |p| varying[p] && !changes_in_silence[p]);
     } else {
-        result
-            .warnings
-            .push("Too few silent frames for byte stability.".into());
+        result.warnings.push("too_few_silent_frames");
     }
-    for (index, object) in truth.objects.iter().enumerate() {
-        let solo: Vec<_> = frames
-            .iter()
-            .filter(|f| {
-                let time = sample_time(truth, f.qpc);
-                time >= probe::solo_start(index) as i64 - 24000
-                    && time < probe::solo_start(index + 1) as i64 + 24000
-            })
-            .collect();
-        let samples = find_samples(&solo, truth, index);
-        let fields = fields(
-            frames,
-            truth,
-            index,
-            &constant,
-            samples.as_ref().map_or(0, |s| s.lag_samples),
-        );
-        result.objects.push(ObjectResult {
-            object: object.kind.clone(),
-            solo_observed: truth.events.iter().any(|e| {
-                e.objects[index].first_sample >= probe::solo_start(index)
-                    && e.objects[index].first_sample < probe::solo_start(index + 1)
-            }),
-            samples,
-            fields,
-        });
+    let mut used = vec![false; len];
+    for o in &result.objects {
+        for obs in &o.observations {
+            for run in obs.runs.iter().chain(&obs.bridged_fragments) {
+                run.mark(&mut used);
+            }
+        }
     }
+    result.uncovered = ranges(len, |p| !used[p]);
+    fields::find(&frames, truth, &mut result.objects, &used, &varying);
+    for o in &result.objects {
+        for field in &o.fields {
+            used[field.offset..field.offset + field.bytes].fill(true);
+        }
+    }
+    result.residual = ranges(len, |p| !used[p] && varying[p])
+        .into_iter()
+        .map(|span| residual(&frames, span))
+        .collect();
     result
 }
 
-pub fn run(dump: &Path, truth_path: &Path, json: Option<&Path>) -> Result<(), String> {
-    let language = ssr_i18n::cli_language();
-    let truth: Truth =
-        serde_json::from_slice(&std::fs::read(truth_path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-    if !truth.validate() {
-        return Err(ssr_i18n::replay::mat_invalid_truth(language).into());
-    }
-    let bytes = std::fs::read(dump).map_err(|e| e.to_string())?;
-    let (header, stream) = ssr_abi::split_dump(&bytes).map_err(|e| e.to_string())?;
-    if header.qpc_frequency != truth.qpc_frequency {
-        return Err(ssr_i18n::replay::mat_invalid_truth(language).into());
+fn analyze_dump(bytes: &[u8], truth: &Truth) -> Result<Analysis, String> {
+    let (header, stream) = ssr_abi::split_dump(bytes).map_err(|e| e.to_string())?;
+    if header.qpc_frequency != truth.qpc_frequency || !truth.validate() {
+        return Err(ssr_i18n::replay::mat_invalid_truth(ssr_i18n::cli_language()).into());
     }
     let mut frames = Vec::new();
-    let mut truehd = false;
-    let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     let mut deframer = bitstream::Deframer::new();
     let mut format = None;
-    let mut content = [0; decode::mat_frame::MAT_CONTENT_BYTES];
+    let mut content = [0; mat::MAT_CONTENT_BYTES];
     let mut origin = None;
     let mut expected_pos = None;
     let mut segment = 0u32;
-    // Recorder gaps have no typed Record variant; never stitch across a lost READ.
-    let recorder_gap = ssr_abi::raw_records(stream)
-        .any(|record| record.is_ok_and(|r| r.header.kind == ssr_abi::RECORD_KIND_RECORDER_GAP));
-    for record in ssr_abi::records(stream) {
-        let record = record.map_err(|e| e.to_string())?;
-        if record.endpoint() != truth.endpoint {
-            continue;
+    // Never carry a partial burst across a lost READ, and don't use adjacent
+    // observations across a gap to infer phase continuity or a counter.
+    for read in ssr_abi::reads(&header, stream) {
+        if read.lost_bytes != 0 {
+            deframer.reset();
+            origin = None;
+            expected_pos = None;
+            segment += 1;
+            warnings.push("recorder_gap");
         }
-        match record {
-            ssr_abi::Record::FormatChange {
-                epoch, format: new, ..
-            } => {
-                if format != Some((epoch, new)) {
+        for record in ssr_abi::records(read.bytes) {
+            let record = record.map_err(|e| e.to_string())?;
+            if record.endpoint() != truth.endpoint {
+                continue;
+            }
+            match record {
+                ssr_abi::Record::FormatChange {
+                    epoch, format: new, ..
+                } => {
+                    if format != Some((epoch, new)) {
+                        deframer.reset();
+                        origin = None;
+                        expected_pos = None;
+                        segment += 1;
+                    }
+                    format = Some((epoch, new));
+                }
+                ssr_abi::Record::Data {
+                    epoch,
+                    qpc,
+                    pos,
+                    bytes,
+                    flags,
+                    ..
+                } => {
+                    let Some((current, SourceFormat::Bitstream(f))) = format else {
+                        continue;
+                    };
+                    if epoch != current
+                        || !matches!(
+                            f.codec,
+                            BitstreamCodec::Mat20 | BitstreamCodec::Mat21 | BitstreamCodec::TrueHd
+                        )
+                    {
+                        continue;
+                    }
+                    if flags & ssr_abi::RECORD_FLAG_DISCONTINUITY != 0
+                        || expected_pos.is_some_and(|p| p != pos)
+                    {
+                        deframer.reset();
+                        origin = None;
+                        segment += 1;
+                        warnings.push("discontinuity");
+                    }
+                    expected_pos = pos.checked_add(bytes.len() as u64);
+                    let byte_rate = SourceFormat::Bitstream(f).bytes_per_second() as u64;
+                    if byte_rate == 0 {
+                        continue;
+                    }
+                    let base = *origin.get_or_insert(qpc);
+                    deframer.push(bytes, &mut |burst| {
+                        if burst.data_type == bitstream::DataType::Mat {
+                            let qpc = base.saturating_add(
+                                (u128::from(burst.start) * u128::from(header.qpc_frequency)
+                                    / u128::from(byte_rate)) as u64,
+                            );
+                            frames.push(Frame::from_burst(
+                                burst,
+                                frames.len(),
+                                qpc,
+                                segment,
+                                &mut content,
+                            ));
+                        }
+                    });
+                }
+                ssr_abi::Record::Overrun { .. } | ssr_abi::Record::StreamStop { .. } => {
                     deframer.reset();
                     origin = None;
                     expected_pos = None;
                     segment += 1;
+                    warnings.push("stream_interrupted");
                 }
-                format = Some((epoch, new));
+                _ => {}
             }
-            ssr_abi::Record::Data {
-                epoch,
-                qpc,
-                pos,
-                bytes,
-                flags,
-                ..
-            } => {
-                let Some((current, SourceFormat::Bitstream(f))) = format else {
-                    continue;
-                };
-                if epoch != current
-                    || !matches!(f.codec, BitstreamCodec::Mat20 | BitstreamCodec::Mat21)
-                {
-                    continue;
-                }
-                if flags & ssr_abi::RECORD_FLAG_DISCONTINUITY != 0
-                    || expected_pos.is_some_and(|p| p != pos)
-                {
-                    deframer.reset();
-                    origin = None;
-                    segment += 1;
-                    errors.push("Discontinuity".into());
-                }
-                expected_pos = pos.checked_add(bytes.len() as u64);
-                let byte_rate = SourceFormat::Bitstream(f).bytes_per_second() as u64;
-                if byte_rate == 0 {
-                    continue;
-                }
-                let base = *origin.get_or_insert(qpc);
-                deframer.push(bytes, &mut |burst| {
-                    if burst.data_type != bitstream::DataType::Mat {
-                        return;
-                    }
-                    match decode::mat_frame::extract(&burst, &mut content) {
-                        Ok(payload) => {
-                            truehd |= matches!(payload, decode::mat_frame::MatPayload::TrueHd(_));
-                            frames.push(Frame {
-                                qpc: base.saturating_add(
-                                    (u128::from(burst.start) * u128::from(header.qpc_frequency)
-                                        / u128::from(byte_rate))
-                                        as u64,
-                                ),
-                                epoch: segment,
-                                content: payload.bytes().to_vec(),
-                            });
-                        }
-                        Err(e) => errors.push(e.to_string()),
-                    }
-                });
-            }
-            ssr_abi::Record::Overrun { .. } | ssr_abi::Record::StreamStop { .. } => {
-                deframer.reset();
-                origin = None;
-                expected_pos = None;
-                segment += 1;
-                errors.push("Stream interrupted".into());
-            }
-            _ => {}
         }
     }
-    let mut result = analyze(if recorder_gap { &[] } else { &frames }, &truth, truehd);
-    if recorder_gap {
-        result
-            .warnings
-            .push("Recorder gap: refusing layout inference across lost READs.".into());
-    }
-    result.warnings.extend(errors);
+    let mut result = analyze(&frames, truth);
+    result.warnings.extend(warnings);
+    Ok(result)
+}
+
+pub fn run(dump: &Path, truth_path: &Path, json: Option<&Path>) -> Result<(), String> {
+    let truth: Truth =
+        serde_json::from_slice(&std::fs::read(truth_path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+    let result = analyze_dump(&std::fs::read(dump).map_err(|e| e.to_string())?, &truth)?;
+    println!("{}", report::render(&result, ssr_i18n::cli_language()));
     if let Some(path) = json {
         std::fs::write(
             path,
@@ -580,76 +465,6 @@ pub fn run(dump: &Path, truth_path: &Path, json: Option<&Path>) -> Result<(), St
         )
         .map_err(|e| e.to_string())?;
     }
-    if result.truehd {
-        println!("{}", ssr_i18n::replay::mat_truehd(language));
-        return Ok(());
-    }
-    println!(
-        "{}",
-        ssr_i18n::replay::mat_summary(
-            language,
-            result.frames,
-            format_args!("{:?}", result.frame_sizes),
-            result.silence_frames
-        )
-    );
-    println!("{}", ssr_i18n::replay::mat_ranges_heading(language));
-    for range in &result.byte_ranges {
-        println!(
-            "{}..{}\t{}",
-            range.start,
-            range.end,
-            if range.constant {
-                ssr_i18n::replay::mat_constant(language)
-            } else {
-                ssr_i18n::replay::mat_varying(language)
-            }
-        );
-    }
-    println!("{}", ssr_i18n::replay::mat_samples_heading(language));
-    for object in &result.objects {
-        if let Some(s) = &object.samples {
-            println!(
-                "{}\t{}\t{:?}/{:?}\t{}\t{:.5}\t{}\t{}",
-                object.object,
-                s.offset,
-                s.encoding,
-                s.order,
-                s.stride,
-                s.correlation,
-                s.lag_samples,
-                if s.low_confidence {
-                    ssr_i18n::replay::mat_low(language)
-                } else {
-                    ssr_i18n::replay::mat_candidate(language)
-                }
-            );
-        } else {
-            println!(
-                "{}\t{}",
-                object.object,
-                ssr_i18n::replay::mat_missing(language)
-            );
-        }
-        for f in &object.fields {
-            println!(
-                "{}\t{}\t{}\t{}\tr={:.5}\tscale={}\tbias={}\t{}",
-                object.object,
-                f.axis,
-                f.offset,
-                f.format,
-                f.correlation,
-                f.scale,
-                f.intercept,
-                if f.low_confidence {
-                    ssr_i18n::replay::mat_low(language)
-                } else {
-                    ssr_i18n::replay::mat_candidate(language)
-                }
-            );
-        }
-    }
-    println!("{}", ssr_i18n::replay::mat_caution(language));
     Ok(())
 }
 
@@ -657,18 +472,63 @@ pub fn run(dump: &Path, truth_path: &Path, json: Option<&Path>) -> Result<(), St
 mod tests {
     use super::*;
     use probe::{DeviceInfo, ProbeEvent, ProbeObject};
-    // Invented containers only. Neither layout describes or derives from real MAT.
-    fn synthetic(
+    use samples::{Encoding, Order, sequence};
+    use ssr_types::app::Language;
+
+    // Invented containers only. None describes or derives from real MAT.
+    const BASE: usize = 320;
+    const HEADER: usize = 7;
+    const SAMPLES: usize = 960;
+    struct Layout {
         encoding: Encoding,
         order: Order,
-        stride: usize,
-        offset: usize,
-    ) -> (Vec<Frame>, Truth) {
-        let objects: Vec<_> = (0..2)
+        chunk: usize,
+        interleaved: bool,
+        slots: Vec<usize>,
+        split: bool,
+        length: usize,
+    }
+    impl Layout {
+        fn planar() -> Self {
+            Self {
+                encoding: Encoding::I24,
+                order: Order::Be,
+                chunk: 40,
+                interleaved: false,
+                slots: vec![0, 1],
+                split: false,
+                length: 0,
+            }
+        }
+        fn stereo() -> Self {
+            Self {
+                encoding: Encoding::I16,
+                order: Order::Le,
+                chunk: SAMPLES,
+                interleaved: true,
+                ..Self::planar()
+            }
+        }
+        fn period(&self) -> usize {
+            HEADER + self.slots.len() * self.chunk * self.encoding.width()
+        }
+        fn offset(&self, object: usize, k: usize) -> usize {
+            let slot = self.slots[object];
+            let n = if self.interleaved {
+                (k % self.chunk) * self.slots.len() + slot
+            } else {
+                slot * self.chunk + k % self.chunk
+            };
+            BASE + (k / self.chunk) * self.period() + HEADER + n * self.encoding.width()
+        }
+    }
+    fn synthetic(layout: &Layout, ticks: usize) -> (Vec<Frame>, Truth) {
+        let count = layout.slots.len();
+        let objects: Vec<_> = (0..count)
             .map(|i| ProbeObject {
                 kind: format!("dynamic_{i}"),
                 audio_object_type: 1,
-                seed: 1 + i,
+                seed: 1 + i as u16,
                 static_position: None,
             })
             .collect();
@@ -679,7 +539,7 @@ mod tests {
             sample_rate: probe::RATE,
             qpc_frequency: 48000,
             start_qpc: 100000,
-            requested_seconds: 5.0,
+            requested_seconds: ticks as f64 / 50.0,
             device: DeviceInfo::default(),
             objects,
             events: Vec::new(),
@@ -687,129 +547,430 @@ mod tests {
             error: None,
         };
         let mut frames = Vec::new();
-        for tick in 0..250u64 {
-            let sample = tick * 960;
+        let w = layout.encoding.width();
+        for tick in 0..ticks {
+            let sample = tick * SAMPLES;
             let states: Vec<_> = truth
                 .objects
                 .iter()
                 .enumerate()
-                .map(|(i, o)| probe::state(i, 2, sample, o))
+                .map(|(i, o)| probe::state(i, count, sample as u64, o))
                 .collect();
-            let mut content = vec![0; offset + 2 * 960 * width(encoding) + 16];
+            let mut content = vec![
+                0;
+                layout
+                    .length
+                    .max(BASE + SAMPLES / layout.chunk * layout.period() + 16)
+            ];
+            content[..20].fill(0x53);
+            content[20..24].copy_from_slice(&(tick as u32).to_le_bytes());
+            content[28..32]
+                .copy_from_slice(&(tick as u32).wrapping_mul(19).rotate_right(7).to_le_bytes());
+            // BE 15-bit x, starting at bit 3. Unrelated bits on both sides
+            // change even in silence; byte stability must not gate regression.
+            let x = ((states[0].position[0] + 1.0) * 16000.0).round() as u32;
+            let packed = ((tick as u32 % 8) << 21) | (x << 6) | (tick as u32 % 64);
+            content[36..39].copy_from_slice(&packed.to_be_bytes()[1..]);
+            for k in (0..SAMPLES).step_by(layout.chunk) {
+                let p = BASE + k / layout.chunk * layout.period();
+                content[p..p + HEADER].fill(0x4d);
+                content[p + 1] = tick as u8;
+            }
             for (i, state) in states.iter().enumerate() {
                 for (axis, position) in state.position.iter().enumerate() {
                     let v = (position * 10000.0).round() as i16;
-                    let p = 8 + i * 8 + axis * 2;
+                    let p = 48 + i * 10 + axis * 2;
                     content[p..p + 2].copy_from_slice(&v.to_le_bytes());
                 }
-                content[8 + i * 8 + 6] = (state.volume * 100.0) as u8;
-                for k in 0..960 {
-                    let v = if probe::audible(i, 2, sample + k as u64) {
-                        signals[i][(sample as usize + k) % probe::PERIOD]
-                    } else {
-                        0.0
+                content[48 + i * 10 + 6] = (state.volume * 100.0) as u8;
+                if !probe::audible(i, count, sample as u64) {
+                    continue;
+                }
+                for k in 0..SAMPLES {
+                    let v = signals[i][(sample + k) % probe::PERIOD];
+                    let raw = match layout.encoding {
+                        Encoding::I16 => (v * 32768.0) as i32,
+                        Encoding::I24 => (v * 8388608.0) as i32,
+                        Encoding::I20In24Left => ((v * 452972.0) as i32) << 4,
+                        _ => unreachable!(),
                     };
-                    let p = offset
-                        + if stride == 1 {
-                            (i * 960 + k) * width(encoding)
-                        } else {
-                            (k * stride + i) * width(encoding)
-                        };
-                    let raw = match encoding {
-                        Encoding::I16 => (v * 32768.0).round() as i64,
-                        Encoding::I24 => (v * 8388608.0).round() as i64,
-                        Encoding::I32 => (v * 2147483648.0).round() as i64,
-                        Encoding::F32 => (v as f32).to_bits() as i64,
-                    };
-                    let bytes = raw.to_le_bytes();
-                    for (b, value) in bytes.iter().take(width(encoding)).enumerate() {
-                        let target = match order {
-                            Order::Le => p + b,
-                            Order::Be => p + width(encoding) - 1 - b,
-                            Order::Swap16 => (p + b) ^ 1,
-                        };
-                        content[target] = *value;
+                    let p = layout.offset(i, k);
+                    for (b, byte) in raw.to_le_bytes().into_iter().take(w).enumerate() {
+                        content[layout.order.byte(p, w, b)] = byte;
                     }
                 }
             }
+            if layout.split {
+                let p = layout.offset(0, 12 * layout.chunk + layout.chunk / 2);
+                content.splice(p..p, [0x7c; 13]);
+            }
+            let qpc = truth.start_qpc + sample as u64;
             truth.events.push(ProbeEvent {
-                qpc: 100000 + sample,
-                frames: 960,
-                available_dynamic: 2,
+                qpc,
+                frames: SAMPLES as u32,
+                available_dynamic: count as u32,
                 objects: states,
             });
             frames.push(Frame {
-                qpc: 100000 + sample,
+                index: tick,
+                signature: Signature {
+                    pc: 22,
+                    payload_bytes: content.len(),
+                    start: false,
+                    middle: false,
+                    end: false,
+                },
+                truehd: false,
+                qpc,
                 epoch: 1,
                 content,
             });
         }
         (frames, truth)
     }
-    fn recover(encoding: Encoding, order: Order, stride: usize, offset: usize) {
-        let (frames, truth) = synthetic(encoding, order, stride, offset);
-        let result = analyze(&frames, &truth, false);
+    fn recover(layout: Layout) -> Analysis {
+        let (frames, truth) = synthetic(&layout, 300);
+        let result = analyze(&frames, &truth);
+        assert_eq!(result.objects.len(), layout.slots.len());
         for (i, object) in result.objects.iter().enumerate() {
-            let s = object.samples.as_ref().expect("sample hypothesis");
-            assert!(s.correlation > 0.99 && s.evidence_frames >= 3, "{s:?}");
-            assert_eq!(s.stride, stride);
-            // Fixed-amplitude samples can alias a narrower integer encoding.
-            // The recovered byte address must be in the correct channel sample.
-            let base = offset
-                + if stride == 1 {
-                    i * 960 * width(encoding)
-                } else {
-                    i * width(encoding)
-                };
+            let s = object.best().expect("sample hypothesis");
+            let base = layout.offset(i, 0);
+            let step = layout.offset(i, 1) - base;
             assert!(
-                (s.offset == base && s.encoding == encoding && s.order == order)
-                    || s.aliases.contains(&(base, encoding, order)),
-                "{s:?}, base={base}"
+                s.runs.iter().any(|r| r.offset == base
+                    && r.step == step
+                    && r.encoding == layout.encoding
+                    && r.order == layout.order
+                    && r.samples == layout.chunk
+                    && r.phase == s.burst * SAMPLES % probe::PERIOD),
+                "missing exact run for object {i}"
+            );
+            assert_eq!(
+                object.offset_from_object_zero,
+                Some(base as i64 - layout.offset(0, 0) as i64)
+            );
+            assert_eq!(s.chunk_samples, Some(layout.chunk));
+            assert_eq!(s.samples, SAMPLES, "object {i}: {:?}", s.chunks);
+            assert_eq!(object.frames_continuous, Some(true));
+            if layout.chunk < SAMPLES {
+                assert_eq!(s.chunk_distance, Some(layout.period()));
+                assert_eq!(s.chunks_continuous, Some(true));
+            }
+            assert_eq!(s.lag_samples, Some(0));
+            assert!(
+                object.fields.iter().any(|f| f.axis == "x"
+                    && f.offset == 48 + i * 10
+                    && f.correlation.abs() > 0.99),
+                "object {i}: {:?}",
+                object.fields
             );
             assert!(
                 object
                     .fields
                     .iter()
-                    .any(|f| f.axis == "x" && f.offset == 8 + i * 8 && f.correlation.abs() > 0.99)
-            );
-            assert!(
-                object
-                    .fields
-                    .iter()
-                    .any(|f| f.axis == "volume" && f.offset == 14 + i * 8)
+                    .any(|f| f.axis == "volume" && f.offset == 54 + i * 10)
             );
         }
+        result
     }
     #[test]
     fn synthetic_be24_planar_layout_and_fields() {
-        recover(Encoding::I24, Order::Be, 1, 64);
+        let a = recover(Layout::planar());
+        let fields = &a.objects[0].fields;
+        assert_eq!(fields.iter().filter(|f| f.axis == "x").count(), 3);
+        assert!(
+            fields.iter().any(|f| f.axis == "x"
+                && f.offset == 36
+                && f.bit == 3
+                && f.format == "u15_be"
+                && f.correlation > 0.99999),
+            "{fields:?}"
+        );
+        assert!(
+            a.constants.iter().any(|c| c.span.offset == 0
+                && c.span.length == 20
+                && c.hex_prefix == "53".repeat(20))
+        );
+        assert!(a.constants.iter().all(|c| c.hex_prefix.len() <= 64));
+        assert!(a.silence_only.iter().any(|s| s.offset == BASE + HEADER));
+        assert!(
+            a.residual.iter().any(|r| r.span.offset == 20
+                && r.counter.is_some_and(|c| c.delta == 1 && c.order == "le"))
+        );
+        assert!(
+            a.uncovered
+                .iter()
+                .any(|s| s.offset == BASE + Layout::planar().period() && s.length == HEADER)
+        );
     }
     #[test]
     fn synthetic_le16_interleaved_layout_and_fields() {
-        recover(Encoding::I16, Order::Le, 2, 96);
+        recover(Layout::stereo());
+    }
+    #[test]
+    fn fixed_amplitude_aliases_keep_permuted_relative_offsets() {
+        recover(Layout {
+            slots: vec![1, 0],
+            ..Layout::planar()
+        });
+    }
+    #[test]
+    fn synthetic_permuted_left_justified_chunks_and_middle_record() {
+        let result = recover(Layout {
+            encoding: Encoding::I20In24Left,
+            slots: vec![1, 2, 0],
+            split: true,
+            ..Layout::planar()
+        });
+        let best = result.objects[0].best().unwrap();
+        assert_eq!(
+            best.bridged_fragments
+                .iter()
+                .map(|f| f.samples)
+                .collect::<Vec<_>>(),
+            [20, 20]
+        );
+    }
+    #[test]
+    fn phase_discontinuities_are_not_bridged_across_gaps() {
+        let layout = Layout::planar();
+        let (mut frames, truth) = synthetic(&layout, 100);
+        for f in &mut frames {
+            let p = layout.offset(0, 4 * layout.chunk);
+            let q = layout.offset(0, 7 * layout.chunk);
+            for b in 0..layout.chunk * 3 {
+                f.content.swap(p + b, q + b);
+            }
+        }
+        frames.swap(61, 62);
+        for (i, f) in frames.iter_mut().enumerate() {
+            f.index = i;
+            f.qpc = truth.start_qpc + (i * SAMPLES) as u64;
+        }
+        let refs = frames.iter().collect::<Vec<_>>();
+        let o = samples::objects(&refs, &truth);
+        assert_eq!(o[0].best().unwrap().chunks_continuous, Some(false));
+        assert_eq!(o[0].frames_continuous, Some(false));
+        for (i, f) in frames.iter_mut().enumerate() {
+            f.epoch = i as u32;
+        }
+        let refs = frames.iter().collect::<Vec<_>>();
+        let o = samples::objects(&refs, &truth);
+        assert_eq!(o[0].frames_continuous, None);
     }
     #[test]
     fn synthetic_delay_over_half_mls_period_is_unwrapped() {
-        let (mut frames, truth) = synthetic(Encoding::I16, Order::Le, 2, 96);
+        let (mut frames, truth) = synthetic(&Layout::stereo(), 180);
         for f in &mut frames {
             f.qpc += 20000;
         }
-        let result = analyze(&frames, &truth, false);
-        let candidate = result.objects[0].samples.as_ref().expect("delayed signal");
-        assert_eq!(candidate.lag_samples, 20000);
-        assert!(candidate.correlation > 0.99);
+        let result = analyze(&frames, &truth);
+        for o in result.objects {
+            assert_eq!(o.best().unwrap().lag_samples, Some(20000));
+        }
     }
     #[test]
     fn truehd_and_missing_intervals_are_not_layout_claims() {
-        let (frames, mut truth) = synthetic(Encoding::I16, Order::Le, 2, 96);
-        assert!(analyze(&frames, &truth, true).objects.is_empty());
-        truth.events.truncate(20);
-        let result = analyze(&frames[..20], &truth, false);
+        let (frames, truth) = synthetic(&Layout::stereo(), 20);
+        let result = analyze(&frames, &truth);
         assert!(
             result
                 .objects
                 .iter()
-                .all(|o| !o.solo_observed && o.samples.is_none())
+                .all(|o| !o.solo_observed && o.best().is_none())
         );
+        let stream =
+            include_bytes!("../../../crates/decode/tests/fixtures/truehd/tones-5.1-48k.spdif");
+        let a = analyze_dump(&dump(stream, &truth), &truth).unwrap();
+        assert!(a.truehd && a.objects.is_empty());
+        assert_eq!(a.groups[0].truehd_frames, 3);
+        assert_eq!(a.content_bytes, mat::MAT_CONTENT_BYTES);
+        assert!(report::render(&a, Language::En).contains("TrueHD"));
+    }
+    fn dump(stream: &[u8], truth: &Truth) -> Vec<u8> {
+        let format =
+            ssr_abi::wave_format_bytes(&SourceFormat::Bitstream(ssr_types::BitstreamFormat {
+                codec: BitstreamCodec::Mat21,
+                container_rate: 192000,
+                container_channels: 8,
+                encoded_rate: 48000,
+                encoded_channels: 0,
+            }));
+        let mut bytes = ssr_abi::dump_header_bytes(truth.qpc_frequency);
+        let header = bytes.len();
+        bytes.resize(header + stream.len() + 256, 0);
+        let mut writer = ssr_abi::RecordWriter::new(&mut bytes[header..]);
+        assert!(writer.format_change(1, truth.start_qpc, &format));
+        assert!(writer.data(1, 0, truth.start_qpc, stream));
+        let len = writer.len();
+        bytes.truncate(header + len);
+        bytes
+    }
+    #[test]
+    fn unknown_records_and_two_sizes_select_the_largest_group() {
+        let (_, truth) = synthetic(&Layout::stereo(), 2);
+        let mut stream = Vec::new();
+        let mut b = vec![0; mat::MAT_PAYLOAD_BYTES];
+        b[mat::MIDDLE_MARKER_OFFSET..mat::FIRST_READY_BYTES].copy_from_slice(&mat::MIDDLE_MARKER);
+        for payload in [&b[..], &b[..17], &b[..]] {
+            bitstream::frame_burst(bitstream::DataType::Mat, payload, 61440, &mut stream);
+        }
+        let a = analyze_dump(&dump(&stream, &truth), &truth).unwrap();
+        assert_eq!((a.frames, a.excluded_frames, a.groups.len()), (2, 1, 2));
+        let g = &a.groups[0];
+        assert_eq!((g.signature.pc, g.first, g.last), (22, 0, 2));
+        assert!(g.signature.middle && !g.signature.start && !g.signature.end);
+        assert_eq!(a.content_bytes, b.len());
+        assert_eq!(a.constants[0].span.length, b.len());
+    }
+    #[test]
+    fn synthetic_container_orders_and_arbitrary_byte_steps() {
+        use Encoding::*;
+        let (mut frames, truth) = synthetic(&Layout::stereo(), 70);
+        let f = &mut frames[62];
+        f.content = vec![0; 24 * 256 + 128];
+        let cases = [
+            (I20In24Right, Order::Be, 7, 0x3a127),
+            (I20In32Left, Order::Le, 11, 0x3a127000),
+            (I20In32Right, Order::Swap16, 15, 0x3a127),
+            (I24In32Left, Order::Be, 19, 0x2b93ad00),
+            (I24In32Right, Order::Le, 23, 0x2b93ad),
+            (I32, Order::Swap16, 27, 0x23456123),
+            (F32, Order::Le, 31, 0),
+            (I16, Order::Be, 256, 0x26ab),
+        ];
+        let (signal, phases) = sequence(truth.objects[0].seed);
+        for (enc, order, step, amp) in cases {
+            f.content.fill(0);
+            for k in 0..24 {
+                let pos = 5 + k * step;
+                let v = signal[(62 * SAMPLES + k) % probe::PERIOD];
+                let raw = if enc == F32 {
+                    (v as f32).to_bits()
+                } else if v > 0.0 {
+                    amp
+                } else {
+                    0u32.wrapping_sub(amp)
+                };
+                for b in 0..enc.width() {
+                    let byte = match order {
+                        Order::Be => pos + enc.width() - 1 - b,
+                        Order::Le => pos + b,
+                        Order::Swap16 => (pos + b) ^ 1,
+                    };
+                    f.content[byte] = raw.to_le_bytes()[b];
+                }
+            }
+            let (runs, _) = samples::scan(f, &signal, &phases);
+            assert!(
+                runs.iter().any(|r| r.encoding == enc
+                    && r.order == order
+                    && r.offset == 5
+                    && r.step == step
+                    && r.phase == 62 * SAMPLES % probe::PERIOD
+                    && r.samples == 24),
+                "{enc:?} {order:?} {step}"
+            );
+        }
+    }
+    #[test]
+    fn random_bytes_yield_no_run() {
+        let (mut frames, truth) = synthetic(&Layout::stereo(), 70);
+        let mut x = 7u32;
+        for f in &mut frames {
+            f.content.resize(512, 0);
+            f.signature.payload_bytes = 512;
+            for b in &mut f.content {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                *b = x as u8;
+            }
+        }
+        let a = analyze(&frames, &truth);
+        assert!(a.objects[0].observations.iter().all(|o| o.runs.is_empty()));
+        assert!(a.objects[0].near_miss.as_ref().unwrap().nonzero > 0);
+        assert!(
+            a.residual
+                .iter()
+                .any(|r| r.possible_checksum && r.entropy_bits_per_byte > 7.9)
+        );
+    }
+    #[test]
+    fn bounded_report_keeps_both_ends_and_json_keeps_every_entry() {
+        let (mut frames, truth) = synthetic(&Layout::stereo(), 20);
+        for (i, f) in frames.iter_mut().enumerate() {
+            f.content.fill(0);
+            for v in f.content.iter_mut().step_by(8) {
+                *v = i as u8;
+            }
+        }
+        let a = analyze(&frames, &truth);
+        for lang in [Language::En, Language::Ko] {
+            let report = report::render(&a, lang);
+            assert!(report.lines().count() <= 400);
+            assert!(report.contains(&ssr_i18n::replay::mat_omitted(lang, a.constants.len() - 36)));
+            assert!(report.contains(&format!("\n{}\t", a.constants.last().unwrap().span.offset)));
+        }
+        let json = serde_json::to_value(&a).unwrap();
+        assert_eq!(
+            json["constants"].as_array().unwrap().len(),
+            a.constants.len()
+        );
+        assert!(!json.to_string().contains("content\":"));
+    }
+    #[test]
+    #[ignore = "full 80 s synthetic capture; run explicitly in release mode"]
+    fn synthetic_four_thousand_frame_budget() {
+        let layout = Layout {
+            slots: (0..20).collect(),
+            length: 61424,
+            ..Layout::planar()
+        };
+        let (frames, truth) = synthetic(&layout, 4000);
+        let mut stream = Vec::with_capacity(4000 * 61440);
+        let noise = std::env::var_os("SSR_MAT_BENCH_NOISE").is_some();
+        let mut state = 71u32;
+        for mut f in frames {
+            assert_eq!(f.content.len(), 61424);
+            if noise {
+                for b in &mut f.content {
+                    state ^= state << 13;
+                    state ^= state >> 17;
+                    state ^= state << 5;
+                    *b = state as u8;
+                }
+            }
+            bitstream::frame_burst(bitstream::DataType::Mat, &f.content, 61440, &mut stream);
+        }
+        let bytes = dump(&stream, &truth);
+        drop(stream);
+        let truth_json = serde_json::to_vec(&truth).unwrap();
+        let start = std::time::Instant::now();
+        let parsed = serde_json::from_slice(&truth_json).unwrap();
+        let result = analyze_dump(&bytes, &parsed).unwrap();
+        let report = report::render(&result, Language::En);
+        let json = serde_json::to_vec_pretty(&result).unwrap();
+        let elapsed = start.elapsed();
+        eprintln!(
+            "4000 x 61424, 20 objects, {} cores: {elapsed:?}, {} lines, {} JSON bytes",
+            thread::available_parallelism().unwrap(),
+            report.lines().count(),
+            json.len()
+        );
+        assert_eq!(result.frames, 4000);
+        assert_eq!(result.objects.len(), 20);
+        if noise {
+            assert!(result.objects.iter().all(|o| o.best().is_none()));
+        } else {
+            assert!(
+                result
+                    .objects
+                    .iter()
+                    .all(|o| o.best().is_some_and(|s| s.samples == 960))
+            );
+        }
+        assert!(report.lines().count() <= 400);
+        assert!(elapsed.as_secs() < 180);
     }
 }

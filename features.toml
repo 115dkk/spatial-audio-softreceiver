@@ -54,8 +54,15 @@ tests = [
   "ssr-replay::synthetic_le16_interleaved_layout_and_fields",
   "ssr-replay::synthetic_delay_over_half_mls_period_is_unwrapped",
   "ssr-replay::truehd_and_missing_intervals_are_not_layout_claims",
+  "ssr-replay::unknown_records_and_two_sizes_select_the_largest_group",
+  "ssr-replay::synthetic_permuted_left_justified_chunks_and_middle_record",
+  "ssr-replay::synthetic_container_orders_and_arbitrary_byte_steps",
+  "ssr-replay::fixed_amplitude_aliases_keep_permuted_relative_offsets",
+  "ssr-replay::phase_discontinuities_are_not_bridged_across_gaps",
+  "ssr-replay::random_bytes_yield_no_run",
+  "ssr-replay::bounded_report_keeps_both_ends_and_json_keeps_every_entry",
 ]
-note = "Linux synthetic analyzer tests only; no real MAT dump or Windows spatial capture validation. Candidates are not a decoder or a wire specification."
+note = "Replay groups all MAT bursts and searches isolated probe signals for chunked PCM, phase continuity, packed metadata and unexplained changes. Synthetic layouts and a TrueHD fixture exercise the analyzer; a real encoder's PCM layout remains unverified. Observations are not a decoder or a wire specification."
 
 # ---- Policy (M0) ----
 
