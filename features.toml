@@ -68,6 +68,7 @@ tests = [
   "decode::arbitrary_object_trials_are_bounded",
   "decode::random_offsets_never_panic",
   "ssr-replay::mixed_bed_and_dynamic_count_extension",
+  "ssr-replay::bare_payload_survives_a_missing_envelope",
   "ssr-replay::two_half_four_thousand_frame_budget",
   "ssr-replay::trial_readers_reject_truncated_frames_and_payloads",
   "ssr-replay::two_halves_find_unaligned_evolution_permutation_and_delay",

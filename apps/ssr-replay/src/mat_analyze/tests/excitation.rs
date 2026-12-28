@@ -21,6 +21,7 @@ impl Bits {
     }
 }
 const DELAY: usize = 960;
+const OFFSET: usize = 17;
 fn packet(
     states: &[probe::ObjectState],
     bit: usize,
@@ -29,8 +30,9 @@ fn packet(
 ) -> (Vec<u8>, usize, usize) {
     let mut body = Bits::default();
     body.put(1, 1); // discard unknown
-    body.put(0, 2);
-    body.put(0, 3); // sample offset, one block
+    body.put(2, 2);
+    body.put(OFFSET, 5); // explicit sample offset
+    body.put(0, 3); // one block
     body.put(0, 6);
     body.put(1, 2);
     body.put(1, 1); // block offset, ramp, no reserved
@@ -40,6 +42,7 @@ fn packet(
         } // active, unity, default priority, no table
     }
     for state in states.iter().rev() {
+        let start = body.0.len();
         body.put(0, 1);
         if state.volume == 0.5 {
             body.put(2, 2);
@@ -47,7 +50,9 @@ fn packet(
         } else {
             body.put(0, 2);
         }
-        body.put(1, 1);
+        // Explicit priority makes the unity-gain object exactly 36 bits.
+        body.put(0, 1);
+        body.put(16, 5);
         let [x, y, z] = state.position;
         let norm = if cube {
             x.abs().max(y.abs()).max(z.abs())
@@ -65,6 +70,10 @@ fn packet(
         body.put(0, 1);
         body.put(0, 1);
         body.put(0, 1);
+        assert_eq!(
+            body.0.len() - start,
+            if state.volume == 0.5 { 42 } else { 36 }
+        );
     }
     body.pad();
     let mut p = Bits::default();
@@ -147,8 +156,14 @@ fn trial_readers_reject_truncated_frames_and_payloads() {
             (Some(2), [1, 0], bits)
         );
         assert_eq!(m.dynamic, 3);
+        assert_eq!((m.updates[0].sample_offset, m.updates[0].ramp), (17, 512));
         assert!((m.updates[0].objects[0].gain - 0.501).abs() < 0.002);
         let p = payload_at(&b, bare).expect("bare");
+        let mut damaged = b.clone();
+        let last = bare + p.bits - 1;
+        damaged[last / 8] |= 1 << (7 - last % 8);
+        assert!(payload_at(&damaged, bare).is_none());
+        assert!(evolution_at(&damaged, bit).is_none());
         for end in 0..b.len() {
             assert!(evolution_at(&b[..end], bit).is_none());
             if end * 8 < bare + p.bits {
@@ -322,7 +337,7 @@ fn two_halves_find_unaligned_evolution_permutation_and_delay() {
         assert_eq!(m.sampled.len(), 40);
         assert_eq!(m.decoded.len(), 900);
         assert_eq!(m.cube, cube);
-        assert_eq!(m.delay, Some(DELAY as i64));
+        assert_eq!(m.delay, Some((DELAY + OFFSET) as i64));
         assert_eq!(m.selected.len(), 2);
         for (half, key) in m.selected.iter().enumerate() {
             assert_eq!(key.bit, bit + half * 8);
@@ -344,6 +359,39 @@ fn two_halves_find_unaligned_evolution_permutation_and_delay() {
     }
 }
 #[test]
+fn bare_payload_survives_a_missing_envelope() {
+    let (mut frames, truth) = capture(3, 270, 51, false, false);
+    for f in &mut frames {
+        let layout = records::Layout::observe(&f.content).unwrap();
+        for (half, gap) in layout.gaps.iter().take(2).enumerate() {
+            // Erase just the frame header, including the payload id and size.
+            let end = 51 + half * 8 + 24;
+            for i in 0..end {
+                f.content[gap.offset + i / 8] &= !(1 << (7 - i % 8));
+            }
+        }
+    }
+    let refs: Vec<_> = frames.iter().collect();
+    let layouts: Vec<_> = frames
+        .iter()
+        .map(|f| records::Layout::observe(&f.content))
+        .collect();
+    let m = objects::search(
+        &refs,
+        &layouts,
+        &Clocks(BTreeMap::from([(1, 0)])),
+        &truth,
+        0,
+    );
+    assert!(m.confirmed);
+    assert_eq!(m.selected.len(), 2);
+    assert!(
+        m.selected
+            .iter()
+            .all(|key| key.syntax == objects::Syntax::Bare && key.bit == 75 + key.half * 8)
+    );
+}
+#[test]
 fn random_headers_do_not_confirm_object_metadata() {
     let (frames, truth) = capture(3, 80, 27, false, true);
     let refs: Vec<_> = frames.iter().collect();
@@ -354,6 +402,15 @@ fn random_headers_do_not_confirm_object_metadata() {
     let m = objects::search(&refs, &layouts, &Clocks::default(), &truth, 0);
     assert_eq!(m.sampled.len(), 40);
     assert!(!m.confirmed && m.selected.is_empty());
+    let result = Analysis {
+        frames: 80,
+        metadata: m,
+        ..Analysis::default()
+    };
+    assert!(
+        report::render(&result, Language::En)
+            .contains(ssr_i18n::replay::mat_trial_no(Language::En))
+    );
 }
 #[test]
 #[ignore = "80 s synthetic capture with two OAMD updates per burst; run in release"]
@@ -380,7 +437,7 @@ fn two_half_four_thousand_frame_budget() {
     );
     assert_eq!(a.metadata.decoded.len(), 8000);
     assert!(a.metadata.confirmed);
-    assert_eq!(a.metadata.delay, Some(DELAY as i64));
+    assert_eq!(a.metadata.delay, Some((DELAY + OFFSET) as i64));
     assert_eq!(a.metadata.examples.len(), 30);
     assert_eq!(a.records.stereo, [(12, 0, 1500000), (13, 0, 1500000)]);
     assert_eq!(a.records.lfe.len(), 5);

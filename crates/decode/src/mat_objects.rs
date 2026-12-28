@@ -91,11 +91,14 @@ fn envelope(r: &mut Reader<'_>) -> Option<(usize, usize)> {
     } else {
         // The parser numbers array entries in transmission order, starting
         // at zero. These are four flags, not a big-endian integer.
-        let flags = take(r, 4)?.reverse_bits() >> 28;
-        if flags == 0 || flags & 5 != 0 {
+        let reserved = r.get().ok()?;
+        let dynamic = r.get().ok()?;
+        let isf = r.get().ok()?;
+        let bed = r.get().ok()?;
+        if reserved || isf || !(bed || dynamic) {
             return None;
-        } // reserved or ISF
-        if flags & 8 != 0 {
+        }
+        if bed {
             r.skip_n(1).ok()?;
             let beds = if r.get().ok()? { 2 + take(r, 3)? } else { 1 };
             for _ in 0..beds {
@@ -105,7 +108,7 @@ fn envelope(r: &mut Reader<'_>) -> Option<(usize, usize)> {
                 }
             }
         }
-        if flags & 2 != 0 && extended(r, 5, 7)? as usize >= objects {
+        if dynamic && extended(r, 5, 7)? as usize >= objects {
             return None;
         }
     }

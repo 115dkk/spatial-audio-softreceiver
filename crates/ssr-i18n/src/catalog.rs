@@ -3200,6 +3200,30 @@ pub mod replay {
         }
     }
 
+    #[doc = "구간 {half}에서 처음 읽은 결과: 비트 위치 {bit}, 버전/키 ID {version}/{key}, 길이 {bits}비트, 보호 필드 {primary}/{secondary}바이트, 베드/동적 객체 {beds}/{dynamic}개."]
+    #[allow(clippy::too_many_arguments)]
+    pub fn mat_read_details(
+        language: Language,
+        half: impl core::fmt::Display,
+        bit: impl core::fmt::Display,
+        version: impl core::fmt::Display,
+        key: impl core::fmt::Display,
+        bits: impl core::fmt::Display,
+        primary: impl core::fmt::Display,
+        secondary: impl core::fmt::Display,
+        beds: impl core::fmt::Display,
+        dynamic: impl core::fmt::Display,
+    ) -> String {
+        match language {
+            Language::Ko => format!(
+                "구간 {half}에서 처음 읽은 결과: 비트 위치 {bit}, 버전/키 ID {version}/{key}, 길이 {bits}비트, 보호 필드 {primary}/{secondary}바이트, 베드/동적 객체 {beds}/{dynamic}개."
+            ),
+            Language::En => format!(
+                "First parse of half {half} at bit {bit}: version/key ID {version}/{key}, {bits} bits, protection {primary}/{secondary} bytes, bed/dynamic objects {beds}/{dynamic}."
+            ),
+        }
+    }
+
     #[doc = "선택한 표본 묶음: 객체 | 버스트 | 위치 | 표본 간격 | 형식/바이트 순서 | 표본 수 | 위상 | 같은 위치에서 일치한 형식(선택한 형식 포함)"]
     pub fn mat_runs_heading(language: Language) -> &'static str {
         match language {

@@ -304,6 +304,7 @@ mat_runs_heading = "Selected chunks: object | burst | offset | step | encoding/o
 mat_together_formats = "All objects at once: burst | step (bytes) | encoding/order | runs | samples in them"
 mat_together_runs = "Runs of the first format, as stored: burst | offset | samples | object | first sample of the burst it holds | counted from a solo (1) or from timestamps (0)"
 mat_patterns = "Record headers: silence (1/0) | content bytes | frames | repetitions | first byte | length | hex (.. changes; up to 192 bytes per half header, 32 elsewhere)"
+mat_read_details = "First parse of half {half} at bit {bit}: version/key ID {version}/{key}, {bits} bits, protection {primary}/{secondary} bytes, bed/dynamic objects {beds}/{dynamic}."
 mat_trial = "OAMD: {recognized} bursts with two record sequences; {sampled} searched; {decoded} halves read."
 mat_trial_yes = "OAMD: yes, repeated parses track the moving objects."
 mat_trial_no = "OAMD: no repeatable parse at the tested offsets."

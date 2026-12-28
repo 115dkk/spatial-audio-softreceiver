@@ -286,6 +286,23 @@ fn object_report(out: &mut Report, a: &Analysis, names: &[String]) {
             16,
         );
     }
+    for half in 0..2 {
+        if let Some(d) = m.decoded.iter().find(|d| d.key.half == half) {
+            let info = &d.metadata;
+            out.lines.push(text::mat_read_details(
+                lang,
+                half,
+                d.key.bit,
+                opt(info.version),
+                opt(info.key_id),
+                info.bits,
+                info.protection_bytes[0],
+                info.protection_bytes[1],
+                info.beds,
+                info.dynamic,
+            ));
+        }
+    }
     if let (Some(d), Some([lo, hi]), Some([linear, cube])) = (m.delay, m.delay_range, m.rmse) {
         let mapping = if m.cube {
             text::mat_cube(lang)

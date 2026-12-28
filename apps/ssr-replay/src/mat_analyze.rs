@@ -272,10 +272,23 @@ fn silent_records<'a>(silent: impl Iterator<Item = &'a Frame>) -> Vec<SilentReco
         .map(|(len, frames)| {
             let varying = changes(&frames);
             let first = &frames[0].content;
+            // Preserve the original silent-record table for JSON, but never
+            // include signal bytes in a hex prefix, even on a noisy solo edge.
+            let mut sample = vec![false; len];
+            for layout in frames
+                .iter()
+                .filter_map(|f| records::Layout::observe(&f.content))
+            {
+                for s in layout.samples {
+                    sample[s.offset..s.end()].fill(true);
+                }
+            }
             // Zeros inside a record do not split it, a run of four does.
-            let used = |p: usize| frames.iter().any(|f| f.content[p] != 0);
+            let used = |p: usize| !sample[p] && frames.iter().any(|f| f.content[p] != 0);
             let filled = |p: usize| {
-                used(p) || (p.saturating_sub(3)..p).any(used) && (p + 1..len.min(p + 4)).any(used)
+                !sample[p]
+                    && (used(p)
+                        || (p.saturating_sub(3)..p).any(used) && (p + 1..len.min(p + 4)).any(used))
             };
             let records = ranges(len, filled)
                 .into_iter()

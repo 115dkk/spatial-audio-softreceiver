@@ -310,7 +310,9 @@ fn costs(obs: &[Observation], truth: &Truth) -> [Best; 2] {
         probes: vec![0; N],
     });
     for (i, obj) in truth.objects.iter().enumerate() {
-        if obj.audio_object_type != 1 {
+        // A fixed speaker can also be carried as an explicit position.
+        // No static position from Windows means there is no target to fit.
+        if obj.audio_object_type != 1 && obj.static_position.is_none() {
             continue;
         }
         cost.add(obs, truth, i);
@@ -504,7 +506,11 @@ fn compare(result: &mut Search, truth: &Truth) {
     let moving: Vec<_> = result
         .matches
         .iter()
-        .filter(|m| m.max_error.is_some())
+        .filter(|m| {
+            m.max_error.is_some()
+                && m.probe
+                    .is_some_and(|i| truth.objects[i].audio_object_type == 1)
+        })
         .collect();
     result.confirmed = !moving.is_empty()
         && moving
