@@ -42,6 +42,11 @@ on:
       - apps/ssr-replay/src/mat_analyze.rs
       - apps/ssr-replay/src/mat_analyze/**
       - apps/ssr-live/src/mat_probe.rs
+      # The decoder, which the analysis runs over the recording (ADR 0049).
+      - crates/decode/src/mat.rs
+      - crates/decode/src/mat/**
+      - crates/decode/src/mat_objects.rs
+      - crates/decode/src/mat_probe.rs
       # What the driver accepts decides what Windows caches for the endpoint.
       - driver/core/ssr_core.h
       - driver/core/ssr_format.cpp

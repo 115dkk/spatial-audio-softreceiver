@@ -1099,6 +1099,8 @@ jobs:
             target: pcm
           - crate: decode
             target: ddp
+          - crate: decode
+            target: mat_pcm
     steps:
       - uses: actions/checkout@v7
 
