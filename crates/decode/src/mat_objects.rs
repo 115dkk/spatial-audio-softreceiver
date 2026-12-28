@@ -22,6 +22,8 @@ pub struct ObjectMetadata {
     pub protection_bytes: [usize; 2],
     pub object_count: usize,
     pub beds: usize,
+    /// Indices in the parser's bed assignment, in the same order as TrueHD.
+    pub bed_labels: Vec<usize>,
     pub dynamic: usize,
     pub updates: Vec<ObjectUpdate>,
 }
@@ -87,7 +89,9 @@ fn envelope(r: &mut Reader<'_>) -> Option<(usize, usize)> {
     if r.get().ok()? {
         r.skip_n(1).ok()?;
     } else {
-        let flags = take(r, 4)?;
+        // The parser numbers array entries in transmission order, starting
+        // at zero. These are four flags, not a big-endian integer.
+        let flags = take(r, 4)?.reverse_bits() >> 28;
         if flags == 0 || flags & 5 != 0 {
             return None;
         } // reserved or ISF
@@ -157,6 +161,19 @@ fn parse(
     {
         return None;
     }
+    let bed_labels: Vec<_> = a
+        .bed_assignment
+        .iter()
+        .flat_map(|bed| {
+            bed.0
+                .iter()
+                .enumerate()
+                .filter_map(|(i, &present)| present.then_some(i))
+        })
+        .collect();
+    if bed_labels.len() != a.num_bed_objects {
+        return None;
+    }
     let element = p.object_element.as_ref()?;
     let mut updates = Vec::new();
     visit_oamd(&p, |block, sample_offset, ramp| {
@@ -188,6 +205,7 @@ fn parse(
         protection_bytes: [0; 2],
         object_count: objects,
         beds: a.num_bed_objects,
+        bed_labels,
         dynamic: a.num_dynamic_objects,
         updates,
     })
@@ -270,7 +288,7 @@ pub fn evolution_at(bytes: &[u8], bit: usize) -> Option<ObjectMetadata> {
                 index,
             )?;
             if let Some(m) = &mut result {
-                if (m.beds, m.dynamic) != (part.beds, part.dynamic) {
+                if m.bed_labels != part.bed_labels || m.dynamic != part.dynamic {
                     return None;
                 }
                 m.updates.extend(part.updates);
@@ -301,12 +319,17 @@ mod tests {
     use proptest::prelude::*;
     #[test]
     fn random_offsets_never_panic() {
-        let mut state=6467u32;
+        let mut state = 6467u32;
         for _ in 0..1000 {
-            let mut data=[0u8;192];
-            for b in &mut data {state^=state<<13;state^=state>>17;state^=state<<5;*b=state as u8;}
-            for bit in 0..data.len()*8 {
-                let _=(payload_at(&data,bit),evolution_at(&data,bit));
+            let mut data = [0u8; 192];
+            for b in &mut data {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                *b = state as u8;
+            }
+            for bit in 0..data.len() * 8 {
+                let _ = (payload_at(&data, bit), evolution_at(&data, bit));
             }
         }
     }

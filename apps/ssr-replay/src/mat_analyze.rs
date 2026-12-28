@@ -416,9 +416,23 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
     result.silent_records = silent_records(pcm.iter().copied().filter(|f| is_silent(f)));
     let silent: Vec<_> = frames.iter().copied().filter(|f| is_silent(f)).collect();
     result.silence_frames = result.silent_records.iter().map(|s| s.frames).sum();
+    let mut sample_mask = vec![false; len];
+    // Do not regress a ramping channel or the short LFE as metadata just
+    // because neither yielded a constant-magnitude run.
+    let mut split = len;
+    for (f, layout) in pcm.iter().zip(&layouts) {
+        if f.signature == group.signature
+            && let Some(layout) = layout
+        {
+            split = split.min(layout.middle());
+            for span in &layout.samples {
+                sample_mask[span.offset..span.end()].fill(true);
+            }
+        }
+    }
     let varying = changes(&frames);
     if frames.len() >= 2 {
-        for span in ranges(len, |p| !varying[p])
+        for span in ranges(len, |p| !varying[p] && !sample_mask[p])
             .into_iter()
             .filter(|r| r.length >= 4)
         {
@@ -451,18 +465,8 @@ fn analyze(all: &[Frame], truth: &Truth) -> Analysis {
         }
     }
     result.uncovered = ranges(len, |p| !used[p]);
-    // Do not regress a ramping channel or the short LFE as metadata just
-    // because neither yielded a constant-magnitude run.
-    let mut split = len;
-    for (f, layout) in pcm.iter().zip(&layouts) {
-        if f.signature == group.signature
-            && let Some(layout) = layout
-        {
-            split = split.min(layout.middle());
-            for span in &layout.samples {
-                used[span.offset..span.end()].fill(true);
-            }
-        }
+    for (flag, is_sample) in used.iter_mut().zip(sample_mask) {
+        *flag |= is_sample;
     }
     fields::find(
         &frames,

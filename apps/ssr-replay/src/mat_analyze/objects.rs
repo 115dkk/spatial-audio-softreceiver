@@ -107,10 +107,11 @@ fn scan(frame: &Frame, layout: &Layout) -> Vec<(Key, Vec<(u32, usize)>)> {
 }
 fn read(frame: &Frame, layout: &Layout, key: Key, clock: &Clocks) -> Option<Decoded> {
     let bit = key.half * layout.middle() * 8 + key.bit;
-    let gap = layout
-        .gaps
-        .iter()
-        .find(|s| s.length >= 32 && (s.offset * 8..s.end() * 8).contains(&bit))?;
+    let gap = layout.gaps.iter().find(|s| {
+        usize::from(s.offset >= layout.middle()) == key.half
+            && s.length >= 32
+            && (s.offset * 8..s.end() * 8).contains(&bit)
+    })?;
     let metadata = key.syntax.read(&frame.content[..gap.end()], bit)?;
     (metadata.object_count == key.count).then(|| Decoded {
         burst: frame.index,
@@ -357,6 +358,35 @@ impl Pearson {
         (self.n >= 3 && norm > 0.).then(|| (self.xy / norm).abs().min(1.))
     }
 }
+// Beds have labels, not changing room positions. Do not invent a coordinate
+// correlation or infer a bed identity from the ambiguous three-volume cycle.
+fn bed_probe(truth: &Truth, label: usize) -> Option<usize> {
+    let name = *[
+        "FrontLeft",
+        "FrontRight",
+        "FrontCenter",
+        "LowFrequency",
+        "SideLeft",
+        "SideRight",
+        "BackLeft",
+        "BackRight",
+        "TopFrontLeft",
+        "TopFrontRight",
+        "TopSideLeft",
+        "TopSideRight",
+        "TopBackLeft",
+        "TopBackRight",
+        "WideLeft",
+        "WideRight",
+        "LowFrequency2",
+    ]
+    .get(label)?;
+    truth
+        .objects
+        .iter()
+        .position(|o| o.kind.strip_prefix("AudioObjectType_") == Some(name))
+}
+
 fn compare(result: &mut Search, truth: &Truth) {
     let Some(first) = result.decoded.first() else {
         return;
@@ -427,17 +457,27 @@ fn compare(result: &mut Search, truth: &Truth) {
     result.delay = Some(hi);
     let k = (hi + LIMIT) as usize;
     for (index, track) in tracks.iter().enumerate() {
-        let probe = fits[index].as_ref().and_then(|fit| {
-            fit[model].errors[k]
-                .is_finite()
-                .then_some(fit[model].probes[k])
+        let bed = first
+            .metadata
+            .bed_labels
+            .get(index)
+            .and_then(|&label| bed_probe(truth, label));
+        let probe = bed.or_else(|| {
+            fits[index].as_ref().and_then(|fit| {
+                fit[model].errors[k]
+                    .is_finite()
+                    .then_some(fit[model].probes[k])
+            })
         });
         let mut corr = [Pearson::default(); 4];
         let mut max_error = None::<f64>;
         if let Some(i) = probe {
             for o in track {
-                let (Some(p), Some(s)) = (o.placement.position, state_at(truth, i, o.t - hi))
-                else {
+                let Some(s) = state_at(truth, i, o.t - hi) else {
+                    continue;
+                };
+                corr[3].add(o.placement.gain, s.volume);
+                let Some(p) = o.placement.position else {
                     continue;
                 };
                 let predicted = room(s.position, result.cube);
@@ -446,7 +486,6 @@ fn compare(result: &mut Search, truth: &Truth) {
                     let error = f64::from((predicted[room_axis] - p[room_axis]).abs());
                     max_error = Some(max_error.unwrap_or_default().max(error));
                 }
-                corr[3].add(o.placement.gain, s.volume);
                 if [1., 0.5].contains(&s.volume)
                     && s.first_sample >= probe::together_start(truth.objects.len())
                 {
@@ -458,14 +497,14 @@ fn compare(result: &mut Search, truth: &Truth) {
             index,
             probe,
             r: corr.map(Pearson::r),
-            observations: corr[0].n,
+            observations: corr[3].n,
             max_error,
         });
     }
     let moving: Vec<_> = result
         .matches
         .iter()
-        .filter(|m| m.probe.is_some())
+        .filter(|m| m.max_error.is_some())
         .collect();
     result.confirmed = !moving.is_empty()
         && moving

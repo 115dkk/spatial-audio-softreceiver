@@ -21,7 +21,12 @@ impl Bits {
     }
 }
 const DELAY: usize = 960;
-fn packet(states: &[probe::ObjectState], bit: usize, cube: bool) -> (Vec<u8>, usize, usize) {
+fn packet(
+    states: &[probe::ObjectState],
+    bit: usize,
+    cube: bool,
+    beds: bool,
+) -> (Vec<u8>, usize, usize) {
     let mut body = Bits::default();
     body.put(1, 1); // discard unknown
     body.put(0, 2);
@@ -29,6 +34,11 @@ fn packet(states: &[probe::ObjectState], bit: usize, cube: bool) -> (Vec<u8>, us
     body.put(0, 6);
     body.put(1, 2);
     body.put(1, 1); // block offset, ramp, no reserved
+    if beds {
+        for _ in 0..12 {
+            body.put(2, 5);
+        } // active, unity, default priority, no table
+    }
     for state in states.iter().rev() {
         body.put(0, 1);
         if state.volume == 0.5 {
@@ -59,9 +69,21 @@ fn packet(states: &[probe::ObjectState], bit: usize, cube: bool) -> (Vec<u8>, us
     body.pad();
     let mut p = Bits::default();
     p.put(0, 2);
-    p.put(states.len() - 1, 5);
-    p.put(1, 1);
-    p.put(0, 1);
+    if beds {
+        assert_eq!(states.len(), 20);
+        p.put(31, 5);
+        p.put(0, 7); // 32 objects
+        p.put(0, 1);
+        p.put(5, 4); // bed + dynamic
+        p.put(0, 3);
+        p.put(1, 1); // single standard bed, no distribution
+        p.put(0b0010111111, 10); // L/R C LFE sides rears top front/back
+        p.put(19, 5);
+    } else {
+        p.put(states.len() - 1, 5);
+        p.put(1, 1);
+        p.put(0, 1);
+    }
     p.put(0, 1);
     p.put(1, 4);
     p.put(1, 4);
@@ -90,6 +112,27 @@ fn packet(states: &[probe::ObjectState], bit: usize, cube: bool) -> (Vec<u8>, us
     (f.bytes(), bare, f.0.len() - bit)
 }
 #[test]
+fn mixed_bed_and_dynamic_count_extension() {
+    let states = [probe::ObjectState {
+        position: [1., 0., 0.],
+        volume: 1.,
+        ..Default::default()
+    }; 20];
+    let (b, _, _) = packet(&states, 51, true, true);
+    let m = evolution_at(&b, 51).unwrap();
+    assert_eq!((m.object_count, m.beds, m.dynamic), (32, 12, 20));
+    assert!(
+        m.updates[0].objects[..12]
+            .iter()
+            .all(|u| u.active && u.position.is_none())
+    );
+    assert!(
+        m.updates[0].objects[12..]
+            .iter()
+            .all(|u| u.position == Some([1., 0.5, 0.]))
+    );
+}
+#[test]
 fn trial_readers_reject_truncated_frames_and_payloads() {
     let states = [probe::ObjectState {
         position: [0.2, 0.3, -0.8],
@@ -97,7 +140,7 @@ fn trial_readers_reject_truncated_frames_and_payloads() {
         ..Default::default()
     }; 3];
     for bit in 0..8 {
-        let (b, bare, bits) = packet(&states, bit, false);
+        let (b, bare, bits) = packet(&states, bit, false, false);
         let m = evolution_at(&b, bit).expect("framed");
         assert_eq!(
             (m.key_id, m.protection_bytes, m.bits),
@@ -126,7 +169,23 @@ fn capture(n: usize, ticks: usize, bit: usize, cube: bool, noise: bool) -> (Vec<
                 (true, 3) => "AudioObjectType_LowFrequency".into(),
                 (true, 12) => "AudioObjectType_StereoLeft".into(),
                 (true, 13) => "AudioObjectType_StereoRight".into(),
-                (_, i) if i < statics => format!("bed_{i}"),
+                (_, i) if i < statics => format!(
+                    "AudioObjectType_{}",
+                    [
+                        "FrontLeft",
+                        "FrontRight",
+                        "FrontCenter",
+                        "LowFrequency",
+                        "SideLeft",
+                        "SideRight",
+                        "BackLeft",
+                        "BackRight",
+                        "TopFrontLeft",
+                        "TopFrontRight",
+                        "TopBackLeft",
+                        "TopBackRight"
+                    ][i]
+                ),
                 _ => format!("dynamic_{}", i - statics),
             },
             static_position: (i < statics).then_some([0., 0., -1.]),
@@ -135,6 +194,38 @@ fn capture(n: usize, ticks: usize, bit: usize, cube: bool, noise: bool) -> (Vec<
         })
         .collect();
     let signals: Vec<_> = truth.objects.iter().map(|o| sequence(o.seed).0).collect();
+    // Independent short Blackman FIR, not the analyzer's Hann reference.
+    // A non-multiple of four checks the decimation phase as well as the lag.
+    let low_solo: Vec<i16> = if full {
+        let start = probe::solo_start(3) as usize;
+        let taps: Vec<_> = (-192..=192)
+            .map(|j| {
+                let t = std::f64::consts::PI * f64::from(j);
+                let sinc = if j == 0 { 0.125 } else { (t / 8.).sin() / t };
+                sinc * (0.42 + 0.5 * (t / 192.).cos() + 0.08 * (t / 96.).cos())
+            })
+            .collect();
+        (0..24000)
+            .step_by(4)
+            .map(|k| {
+                let x = taps
+                    .iter()
+                    .enumerate()
+                    .map(|(j, &h)| {
+                        let t = k + j as i32 - 192 - 37;
+                        if (0..24000).contains(&t) {
+                            h * signals[3][(start + t as usize) % probe::PERIOD]
+                        } else {
+                            0.
+                        }
+                    })
+                    .sum::<f64>();
+                (x * 32768.).round() as i16
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut random = 777u32;
     let mut frames = Vec::new();
     for tick in 0..ticks {
@@ -154,7 +245,7 @@ fn capture(n: usize, ticks: usize, bit: usize, cube: bool, noise: bool) -> (Vec<
                 available_dynamic: (n - statics) as u32,
             });
             let metadata = &truth.events[t.saturating_sub(DELAY) / 480].objects[statics..];
-            let (mut header, _, _) = packet(metadata, bit + half * 8, cube);
+            let (mut header, _, _) = packet(metadata, bit + half * 8, cube, full);
             header.resize(176 + half * 8 + 2 * (tick % 3), 0);
             if noise {
                 for b in &mut header {
@@ -181,6 +272,15 @@ fn capture(n: usize, ticks: usize, bit: usize, cube: bool, noise: bool) -> (Vec<
                 content.extend(head);
                 let vol = truth.events.last().unwrap().objects[i].volume;
                 for k in (0..480).step_by(if low { 4 } else { 1 }) {
+                    if low
+                        && (probe::solo_start(i)..probe::solo_start(i + 1))
+                            .contains(&((t + k) as u64))
+                    {
+                        content.extend(
+                            low_solo[(t + k - probe::solo_start(i) as usize) / 4].to_be_bytes(),
+                        );
+                        continue;
+                    }
                     let sample = if probe::audible(i, n, (t + k) as u64) {
                         signal[(t + k) % probe::PERIOD]
                     } else {
@@ -284,6 +384,22 @@ fn two_half_four_thousand_frame_budget() {
     assert_eq!(a.metadata.examples.len(), 30);
     assert_eq!(a.records.stereo, [(12, 0, 1500000), (13, 0, 1500000)]);
     assert_eq!(a.records.lfe.len(), 5);
+    let best = &a.records.lfe[0];
+    assert_eq!((best.cutoff, best.lag), (3000, 37));
+    assert!(best.r > 0.99);
+    assert_eq!(a.metadata.matches.len(), 32);
+    assert!(
+        a.metadata.matches[..12]
+            .iter()
+            .enumerate()
+            .all(|(i, m)| m.probe == Some(i))
+    );
+    assert!(
+        a.metadata.matches[12..]
+            .iter()
+            .enumerate()
+            .all(|(i, m)| m.probe == Some(33 - i))
+    );
     assert!((a.records.levels[1].mean - 0.5).abs() < 0.01);
     assert!(text.lines().count() <= 400 && elapsed.as_secs() < 180);
 }
