@@ -169,18 +169,24 @@ Step 'Install Dolby Access (winget, msstore source)' {
     Get-AppxPackage *Dolby* | Format-Table Name, Version, Status -AutoSize
 }
 
+# `early` asks before Dolby Access has answered; `person` does what a person
+# does, later and by hand. They cannot share a machine: home theater stays on
+# once it is, and the app then has nothing left to set up or refuse.
+$mode = $web.DownloadString("$Url/mode.txt").Trim()
+Say "mode: $mode"
+
 # Until Dolby Access has answered for an output, Windows lets home theater
 # through, and it stays on afterwards (nine of nine on Server 2025,
 # 2026-12-29). Reading the formats already makes Windows ask, so this comes
 # before anything else does. It is for looking: whether MAT reaches the driver
 # on this build at all, and whether this encoder packs it as ADR 0049 says. It
 # is no way to turn home theater on.
-Step 'Home theater before Dolby Access has answered' {
+if ($mode -eq 'early') { Step 'Home theater before Dolby Access has answered' {
     $said = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
     $said
     $script:early = ($said | ConvertFrom-Json).active -eq 'DolbyAtmosForHomeTheater'
     Save-State 'early'
-}
+} }
 if ($script:early) {
     Step 'What reaches the driver then' {
         $folder = Join-Path $Out 'early'
@@ -204,12 +210,12 @@ if ($script:early) {
 # and the answer comes later (test-signed-pc.md, 3).
 Step 'The endpoint with Dolby Access' { Save-State 'dolby'; Start-Sleep -Seconds 45; Save-State 'dolby-later' }
 
-# The three ways, the one people use on this build first. Each starts from the
-# device format Windows gives by itself (format-list-probe.ps1 resets it).
+# The three ways: the app that owns the format, the list people use on this
+# build, and the public API.
 $ways = [ordered]@{
+    'dolby-access' = @{ Format = 'script'; Choose = Join-Path $ci 'choose-in-dolby-access.ps1' }
     'settings' = @{ Format = 'script'; Choose = Join-Path $ci 'choose-in-settings.ps1' }
     'api' = @{ Format = 'api' }
-    'dolby-access' = @{ Format = 'script'; Choose = Join-Path $ci 'choose-in-dolby-access.ps1' }
 }
 foreach ($way in $ways.Keys) {
     $arguments = $ways[$way]

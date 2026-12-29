@@ -37,9 +37,14 @@ concurrency:
 
 jobs:
   home-theater:
-    name: Home theater on Windows 11 26H2
+    name: Home theater on Windows 11 26H2 (${{ matrix.mode }})
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # guest.ps1 says what the two do.
+        mode: [person, early]
     env:
       # Microsoft's evaluation centre: Windows 11 Enterprise 26H2, x64, en-US.
       ISO: https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us
@@ -76,6 +81,7 @@ jobs:
           curl -fsSL --retry 5 -o "$DIR/serve/pwsh.zip" "https://github.com/PowerShell/PowerShell/releases/download/v$POWERSHELL/PowerShell-$POWERSHELL-win-x64.zip"
           zip -qj "$DIR/serve/ci.zip" tools/ci/*.ps1 tools/ci/client-vm/*.ps1
           cp tools/ci/client-vm/guest.ps1 "$DIR/serve/"
+          echo '${{ matrix.mode }}' > "$DIR/serve/mode.txt"
           cp tools/ci/client-vm/{autounattend.xml,start.ps1} "$DIR/config/"
           genisoimage -quiet -J -r -V SSRCONFIG -o "$DIR/config.iso" "$DIR/config"
           ls -l "$DIR/serve"
@@ -106,7 +112,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: client-vm
+          name: client-vm-${{ matrix.mode }}
           path: ${{ env.DIR }}/out
           if-no-files-found: warn
           retention-days: 14
