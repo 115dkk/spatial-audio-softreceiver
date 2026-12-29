@@ -208,11 +208,31 @@ jobs:
           if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
           Get-AppxPackage -AllUsers *Dolby* | Format-Table Name, Version, Status -AutoSize | Out-String | Write-Host
 
+      # Windows asks Dolby Access about our endpoints for the first time while
+      # the format below is set, and windows-2025 hears that the endpoint
+      # cannot do home theater (IsAudioRendererCapable: False). What Dolby
+      # Access read of the endpoint meanwhile is what it judged by.
+      # windows-11-arm never gets an answer: the app does not start there.
+      - name: Start the registry trace for Dolby Access's answer (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() && matrix.os == 'windows-2025' }}
+        shell: pwsh
+        run: ./tools/ci/property-reads.ps1 -Start -Label dolby -MaxMB 256
+
       - name: The MAT device format with Dolby Access (tools/ci/format-list-probe.ps1)
         if: ${{ !cancelled() }}
         timeout-minutes: 6
         shell: pwsh
         run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'after')
+
+      - name: What was read of our endpoints while Dolby Access answered (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() && matrix.os == 'windows-2025' }}
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./tools/ci/property-reads.ps1 -End -Label dolby
+          Get-Process | Where-Object { $_.ProcessName -match 'Dolby|TaskHost|RuntimeBroker|dllhost' } | Format-Table Id, ProcessName, StartTime -AutoSize | Out-String | Write-Host
+          ./tools/ci/property-reads.ps1 -Stop -Label dolby -Lines 900
 
       - name: MAT 2.1 Profile 4, which build 26300 prefers
         if: ${{ !cancelled() }}
@@ -273,7 +293,7 @@ jobs:
           foreach ($log in Get-ChildItem $folder.FullName -Recurse -Filter *.log -ErrorAction SilentlyContinue) {
             $lines = @(Get-Content -LiteralPath $log.FullName -Encoding UTF8 | ForEach-Object { $_ -replace '[A-Za-z0-9+/=_-]{48,}', '(long text)' })
             Write-Host "::group::$($log.FullName.Substring($folder.FullName.Length)): $($lines.Count) lines"
-            $lines | Select-Object -Last 150 | ForEach-Object { Write-Host $_ }
+            $lines | Select-Object -Last 800 | ForEach-Object { Write-Host $_ }
             Write-Host '::endgroup::'
           }
 
