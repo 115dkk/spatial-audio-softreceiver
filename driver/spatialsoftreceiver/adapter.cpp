@@ -32,7 +32,7 @@ static NTSTATUS StartDevice(PDEVICE_OBJECT device, PIRP irp, PRESOURCELIST resou
 
 static void RegistryValue(HANDLE key, PCWSTR name, ULONG type, PVOID output, ULONG bytes) {
     UNICODE_STRING value; RtlInitUnicodeString(&value, name);
-    alignas(8) BYTE storage[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(ULONGLONG)]{};
+    alignas(8) BYTE storage[sizeof(KEY_VALUE_PARTIAL_INFORMATION) + sizeof(GUID)]{};
     ULONG needed = 0;
     NTSTATUS status = ZwQueryValueKey(key, &value, KeyValuePartialInformation, storage, sizeof(storage), &needed);
     if (NT_SUCCESS(status)) {

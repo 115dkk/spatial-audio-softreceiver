@@ -25,8 +25,10 @@ foreach ($one in @(Get-SpatialEndpoints | Sort-Object endpoint)) {
     $p = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\$($one.id.Substring($one.id.LastIndexOf('{')))\Properties"
     $stored = $p.'{8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c},2'
     $node = (Get-PnpDeviceProperty -InstanceId "SWD\MMDEVAPI\$($one.id)" -KeyName 'DEVPKEY_Device_ContainerId' -ErrorAction SilentlyContinue).Data
+    if ($one.endpoint -eq 0) { $took = $node -and ([guid]$node) -eq $monitors[0].container }
     Write-Host "endpoint $($one.endpoint) $($one.id) stored container $([guid][byte[]]$stored[8..23]) device container $node"
 }
+if (-not $took) { throw 'endpoint 0 did not take the monitor''s container: nothing to compare' }
 winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity | Select-Object -Last 1 | Write-Host
 $answers = { @(Get-Content "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*\LocalCache\appservice_*.log" -ErrorAction SilentlyContinue | Select-String 'IsAudioRendererCapable:').Count }
 Write-Host "answers before the trace: $(& $answers)"
