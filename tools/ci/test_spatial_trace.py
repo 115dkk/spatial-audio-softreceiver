@@ -13,6 +13,23 @@ ENCODER = "{a289735d-fa3e-4e35-9d7d-b6f896acb2e7}"
 
 
 class SpatialTraceTests(unittest.TestCase):
+    def test_the_events_that_answer_are_kept(self):
+        """What was asked for, what became of it, and the refusals (#150)."""
+        source = SCRIPT.read_text(encoding="utf-8-sig")
+        patterns = [re.search(rf"^\${name} = '(.*)'\s*$", source, re.M)[1]
+                    for name in ("EncoderEvents", "ServiceEvents")]
+        def kept(event):
+            # PowerShell's -match ignores case.
+            return [bool(re.search(pattern, event, re.I)) for pattern in patterns]
+        # Kept, and by the filter that takes the free text out.
+        for event in ("EncoderNotUsable", "SetDeviceSpatialSettingsRPC", "SetDeviceSpatialSettingsNullFormat",
+                      "SetSpatialAudioSettingsTarget", "SetSpatialAudioSettingsFailed", "SetSpatialSettingsFailed",
+                      "SetSpatialAudioSettingsNotSupported", "SetSpatialAudioEndpointSettings",
+                      "GetSpatialFormatForAudioFormatDisableInMAT"):
+            self.assertEqual(kept(event), [True, False], event)
+        for event in ("AudioSessionCreated", "SetEndpointVolume", "ProcessName"):
+            self.assertEqual(kept(event), [False, False], event)
+
     def test_numbers_and_ids_stay_and_text_goes(self):
         pwsh = os.environ.get("SSR_TEST_PWSH") or shutil.which("pwsh")
         if not pwsh:

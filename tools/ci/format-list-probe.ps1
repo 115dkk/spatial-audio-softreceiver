@@ -100,7 +100,7 @@ Write-Host '::group::What the service and the renderer say about encoders, forma
 $seen = @{}
 foreach ($event in $result.events) {
     $text = "$($event.provider) / $($event.event) $($event.fields | ConvertTo-Json -Compress)"
-    if ($text -notmatch 'Encoder|SpatialFormat|Asar|Format|0x8[0-9a-fA-F]{7}|Fail|-2\d{9}') { continue }
+    if ($text -notmatch 'Encoder|SpatialFormat|Spatial\w*Settings|Asar|Format|0x8[0-9a-fA-F]{7}|Fail|-2\d{9}') { continue }
     $seen[$event.event] = 1 + [int]$seen[$event.event]
     if ($seen[$event.event] -le 12) { Write-Host "$($event.time) $($event.process) $text" }
 }

@@ -40,8 +40,15 @@ $Providers = [ordered]@{
 # Of the audio service's events, the ones about creating a stream and its device.
 $ServiceEvents = '^(SaDevice|DestroyedSaDevice|StreamGroupCreationResult|SharedStreamGroupCreationResult|CAudioResourceManager::CreateStream:|DeriveStreamGroupParametersForStream|FallbackError)'
 
-# And the ones about choosing an encoder and a format for spatial sound.
-$EncoderEvents = 'Encoder|SpatialFormat|SpatialAudioFormat'
+# And the ones about choosing an encoder and a format for spatial sound: what
+# was asked for (SetDeviceSpatialSettingsRPC), what it was turned into, and the
+# refusals (SetSpatialAudioSettingsFailed, ...NotSupported). trace_events.py
+# finds this family in builds 20348, 26100 and 26200.
+$EncoderEvents = 'Encoder|SpatialFormat|SpatialAudioFormat|Spatial(?:Audio)?(?:Endpoint)?Settings'
+
+# Who may be named as the one who asked: Windows' own Settings and Sound
+# control panel, Dolby Access, and spatial-format.ps1.
+$Askers = 'SystemSettings', 'rundll32', 'DolbyAccess', 'powershell'
 
 function Protect-ServiceValue([string] $field, [string] $value) {
     # tracerpt pads numbers with spaces.
@@ -159,6 +166,10 @@ try {
                     $field = if ($attribute) { $attribute.Value } else { $d.Name.LocalName }
                     $fields[$field] = if ($extra) { Protect-ServiceValue $field $d.Value } else { $d.Value }
                 }
+            }
+            if ($extra -and $fields.Contains('procId')) {
+                $asker = $processes[$fields['procId']]
+                $fields['asker'] = if ($asker -in $Askers) { $asker } elseif ($asker) { 'other' } else { 'ended' }
             }
             $execution = $system.Element($ns + 'Execution')
             $id = [string]$execution.Attribute('ProcessID').Value
