@@ -169,6 +169,37 @@ Step 'Install Dolby Access (winget, msstore source)' {
     Get-AppxPackage *Dolby* | Format-Table Name, Version, Status -AutoSize
 }
 
+# Until Dolby Access has answered for an output, Windows lets home theater
+# through, and it stays on afterwards (nine of nine on Server 2025,
+# 2026-12-29). Reading the formats already makes Windows ask, so this comes
+# before anything else does. It is for looking: whether MAT reaches the driver
+# on this build at all, and whether this encoder packs it as ADR 0049 says. It
+# is no way to turn home theater on.
+Step 'Home theater before Dolby Access has answered' {
+    $said = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
+    $said
+    $script:early = ($said | ConvertFrom-Json).active -eq 'DolbyAtmosForHomeTheater'
+    Save-State 'early'
+}
+if ($script:early) {
+    Step 'What reaches the driver then' {
+        $folder = Join-Path $Out 'early'
+        & (Join-Path $ci 'format-list-probe.ps1') -SsrLive $script:live -OutDir $folder -Format api -KeepFormat
+        Get-ChildItem $folder -Filter *.json | ForEach-Object { Send $_.FullName "early-$($_.Name)" }
+    }
+    # The recording stays here: it is the encoder's output (test-signed-pc.md).
+    Step 'mat-probe, then mat-analyze' {
+        $folder = (New-Item -ItemType Directory -Force (Join-Path $Out 'mat')).FullName
+        & $script:live mat-probe --endpoint 0 --seconds 80 --out "$folder\ep0.ssrdump" --truth "$folder\ep0.truth.json" 2>&1 | Select-Object -Last 4
+        & ($script:live -replace 'ssr-live', 'ssr-replay') mat-analyze "$folder\ep0.ssrdump" "$folder\ep0.truth.json" 2>&1 | Select-Object -First 75
+    }
+    Step 'Back to the format Windows gives by itself' {
+        & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
+        Start-Sleep -Seconds 3
+        Save-State 'reset'
+    }
+}
+
 # Windows asks Dolby Access for the licence when somebody asks for the format,
 # and the answer comes later (test-signed-pc.md, 3).
 Step 'The endpoint with Dolby Access' { Save-State 'dolby'; Start-Sleep -Seconds 45; Save-State 'dolby-later' }

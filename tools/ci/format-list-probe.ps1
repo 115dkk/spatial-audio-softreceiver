@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 $SsrLive = (Resolve-Path $SsrLive).Path
 if (($Format -eq 'script') -ne [bool]$Choose) { throw '-Format script and -Choose go together' }
 # A person's way through the screens takes longer than a call.
-$seconds = if ($Choose) { 100 } else { 30 }
+$seconds = if ($Choose) { 118 } else { 30 }
 $OutDir = (New-Item -ItemType Directory -Force -Path $OutDir).FullName
 . (Join-Path $PSScriptRoot 'endpoints.ps1')
 $ours = @(Get-SpatialEndpoints | Where-Object { $_.endpoint -eq 0 })
@@ -82,7 +82,7 @@ $set = if ($Choose) {
     $words = Join-Path $OutDir 'choose.out'
     $choice = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $words `
         -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Choose, '-OutDir', $OutDir
-    if (-not $choice.WaitForExit(70000)) { $choice.Kill(); Write-Host 'the choice took longer than 70 s; stopped it' }
+    if (-not $choice.WaitForExit(90000)) { $choice.Kill(); Write-Host 'the choice took longer than 90 s; stopped it' }
     Get-Content -Raw -ErrorAction SilentlyContinue $words
 } elseif ($Format -eq 'api') {
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
