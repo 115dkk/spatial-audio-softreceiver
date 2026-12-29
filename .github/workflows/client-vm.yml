@@ -22,6 +22,11 @@ on:
     paths:
       - .github/workflows/client-vm.yml
       - tools/ci/client-vm/**
+      # What the guest runs to make and record each choice.
+      - tools/ci/format-list-probe.ps1
+      - tools/ci/device-format.ps1
+      - tools/ci/spatial-format.ps1
+      - tools/ci/spatial-trace.ps1
 
 permissions:
   contents: read
