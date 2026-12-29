@@ -1,0 +1,52 @@
+commit 1f8e9d314a78056b61ab66ded8698787daec7588
+Author: 115dkk <qjrzbasd@naver.com>
+Date:   Sat Dec 19 12:32:44 2026 +0900
+
+    fix: 드라이버가 MAT 2.1 Profile 4(0x070c)를 지원 형식으로 알리지 않는다
+    
+    Windows 11 빌드 26300에서 설정의 형식 목록으로 Dolby Atmos for home theater를
+    고르면 Windows가 Profile 4 형식(0x070c, 마스크 0x63f)을 장치 형식으로 정하고,
+    재생할 때 공간 음향 렌더러가 인코더 없이 그 형식으로 바꾸려다 0x887C0077로
+    실패한다. 그래서 스트림이 만들어졌다가 바로 닫히고 데이터가 오지 않는다.
+    형식이 켜지는 다른 가상 장치는 MAT 2.0과 2.1만 알린다.
+    
+    Co-Authored-By: Claude Mythos 5.2 <noreply@anthropic.com>
+
+diff --git a/driver/core/ssr_core.h b/driver/core/ssr_core.h
+index 4aa3516..931891a 100644
+--- a/driver/core/ssr_core.h
++++ b/driver/core/ssr_core.h
+@@ -224,8 +224,6 @@ inline constexpr CodecCarrier kCodecCarriers[] = {
+     {SSR_FORMAT_MAT20,     0x010c, 0x0cea, 8, 192000, 0x63f, 16, 16},
+     {SSR_FORMAT_MAT21,     0x030c, 0x0cea, 8, 192000, 0x0ff, 16, 16},
+     {SSR_FORMAT_MAT21,     0x030c, 0x0cea, 8, 192000, 0x63f, 16, 16},
+-    {SSR_FORMAT_MAT21,     0x070c, 0x0cea, 8, 192000, 0x0ff, 16, 16},
+-    {SSR_FORMAT_MAT21,     0x070c, 0x0cea, 8, 192000, 0x63f, 16, 16},
+     {SSR_FORMAT_EAC3,      0x000a, 0x0cea, 2, 192000, 0x60f, 16, 16},
+     {SSR_FORMAT_EAC3_JOC,  0x010a, 0x0cea, 2, 192000, 0x0ff, 16, 16},
+ };
+diff --git a/driver/spatialsoftreceiver/hdmiwavtable.h b/driver/spatialsoftreceiver/hdmiwavtable.h
+index 994f831..82b3ed7 100644
+--- a/driver/spatialsoftreceiver/hdmiwavtable.h
++++ b/driver/spatialsoftreceiver/hdmiwavtable.h
+@@ -47,18 +47,8 @@ SSR_CHECK_CARRIER(8, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT20, KSAUDIO_SPEAKER_
+ SSR_CHECK_CARRIER(9, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT20, KSAUDIO_SPEAKER_7POINT1_SURROUND);
+ SSR_CHECK_CARRIER(10, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21, KSAUDIO_SPEAKER_7POINT1);
+ SSR_CHECK_CARRIER(11, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21, KSAUDIO_SPEAKER_7POINT1_SURROUND);
+-// Keep the alias literal for older WDKs; SDK 26100 calls it MAT21_PROFILE4.
+-static constexpr GUID SsrMat21Alias = SsrGuid(0x070c, 0x0cea, 0x0010, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71);
+-static_assert(SsrSameGuid(SsrFormats[12].Subtype, SsrMat21Alias) &&
+-    SsrFormats[12].ChannelMask == KSAUDIO_SPEAKER_7POINT1, "MAT21 alias is unchanged");
+-static_assert(SsrSameGuid(SsrFormats[13].Subtype, SsrMat21Alias) &&
+-    SsrFormats[13].ChannelMask == KSAUDIO_SPEAKER_7POINT1_SURROUND, "MAT21 surround alias is unchanged");
+-#ifdef STATIC_KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21_PROFILE4
+-SSR_CHECK_CARRIER(12, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21_PROFILE4, KSAUDIO_SPEAKER_7POINT1);
+-SSR_CHECK_CARRIER(13, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_MAT21_PROFILE4, KSAUDIO_SPEAKER_7POINT1_SURROUND);
+-#endif
+-SSR_CHECK_CARRIER(14, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_DIGITAL_PLUS, KSAUDIO_SPEAKER_5POINT1_SURROUND);
+-SSR_CHECK_CARRIER(15, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_DIGITAL_PLUS_ATMOS, KSAUDIO_SPEAKER_7POINT1);
++SSR_CHECK_CARRIER(12, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_DIGITAL_PLUS, KSAUDIO_SPEAKER_5POINT1_SURROUND);
++SSR_CHECK_CARRIER(13, KSDATAFORMAT_SUBTYPE_IEC61937_DOLBY_DIGITAL_PLUS_ATMOS, KSAUDIO_SPEAKER_7POINT1);
+ #undef SSR_CHECK_CARRIER
+ constexpr ULONG SsrFormatCount = RTL_NUMBER_OF(SsrFormats) + 2;
+ 

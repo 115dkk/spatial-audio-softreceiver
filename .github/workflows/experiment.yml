@@ -1,0 +1,55 @@
+name: Experiment (not for merging)
+on: push
+permissions:
+  contents: read
+concurrency:
+  group: experiment-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  kit:
+    name: kit (${{ matrix.driver }})
+    runs-on: windows-2022
+    strategy:
+      matrix:
+        driver: [as-is, no-profile4]
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.driver == 'no-profile4'
+        shell: bash
+        run: git apply --ignore-whitespace tools/ci/experiment/no-profile4.patch && git diff --stat
+      - shell: pwsh
+        run: ./tools/build-driver.ps1 -Configuration Release -Platform x64
+      - shell: pwsh
+        run: ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/x64 -Version "exp-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kit-${{ matrix.driver }}
+          path: ${{ runner.temp }}/kit/*.zip
+          retention-days: 3
+  ask:
+    name: ask (${{ matrix.name }})
+    needs: kit
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Codec bits: 0x4 DD+, 0x8 DD+ JOC, 0x10 TrueHD, 0x20 MAT 2.0, 0x40 MAT 2.1.
+        include:
+          - { name: 'as-is: TrueHD+DD+ | MAT2.0+DD+ | TrueHD', driver: as-is, masks: "'0x1c','0x2c','0x10'" }
+          - { name: 'as-is: default | MAT2.1 | TrueHD+MAT2.0', driver: as-is, masks: "'0x6c','0x40','0x30'" }
+          - { name: 'no profile 4: default | MAT2.1 | default+TrueHD', driver: no-profile4, masks: "'0x6c','0x40','0x7c'" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: kit-${{ matrix.driver }}
+          path: ${{ runner.temp }}/kit
+      - uses: ./.github/actions/audio-services
+      - name: Ask
+        shell: pwsh
+        run: |
+          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.name }}`n"
+          $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
+          Expand-Archive (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1).FullName $expanded -Force
+          ./tools/ci/experiment/capable.ps1 -Kit (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName -Masks ${{ matrix.masks }}
