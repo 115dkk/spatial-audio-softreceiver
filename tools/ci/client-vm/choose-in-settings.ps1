@@ -15,28 +15,36 @@ try {
     Save-Picture 'settings-before'
     if (-not $list) { throw 'the page has no Format list' }
     $expand = $list.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    $list.SetFocus()
     $expand.Expand()
     Start-Sleep -Seconds 2
     Save-Picture 'settings-list'
-    # The open list hangs off the window, not off the box it belongs to; the
-    # page's own navigation has list items too.
-    $items = @()
-    for ($try = 0; $try -lt 5 -and $items.Count -lt 2; $try++) {
-        Start-Sleep -Seconds 1
-        try { $items = @(Find-Ui $window '\d Hz|theater|Dolby|DTS' 'ListItem') } catch { $answer.error = $_.Exception.Message }
+    # From the first to the last with the arrow keys, which choose nothing until
+    # Enter is pressed.
+    Press-Key '{HOME}'
+    $offered = New-Object Collections.Generic.List[string]
+    for ($step = 0; $step -lt 40; $step++) {
+        $name = Get-FocusedName
+        # The last one stays when there is nothing below it.
+        if ($offered.Count -and $name -eq $offered[$offered.Count - 1]) { break }
+        $offered.Add($name)
+        if ($name -match 'home theater') { break }
+        Press-Key '{DOWN}'
     }
-    if ($items) { $answer.error = $null }
-    Get-UiTree $list | Set-Content -Encoding UTF8 (Join-Path $OutDir 'settings-list.txt')
-    $answer.offered = @($items | ForEach-Object { $_.Current.Name })
-    $item = $items | Where-Object { $_.Current.Name -match 'home theater' } | Select-Object -First 1
-    if (-not $item) { $expand.Collapse(); throw 'home theater is not in the list' }
-    $answer.chosen = "$($item.Current.Name): $(Use-Ui $item)"
+    $answer.offered = $offered.ToArray()
+    Save-Picture 'settings-reached'
+    if ($offered[$offered.Count - 1] -notmatch 'home theater') { throw 'home theater is not in the list' }
+    Press-Key '{ENTER}'
+    $answer.chosen = $offered[$offered.Count - 1]
+    # The page as it is at once: a message about a format that cannot be set
+    # goes away by itself.
+    Save-Picture 'settings-chosen'
     Start-Sleep -Seconds 4
     $answer.shown = @($list.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) -join ', '
     Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir 'settings-after.txt')
     Save-Picture 'settings-after'
 } catch {
     $answer.error = $_.Exception.Message
-    try { $expand.Collapse() } catch { }
+    Press-Key '{ESC}'
 }
 ConvertTo-Json -InputObject $answer -Compress

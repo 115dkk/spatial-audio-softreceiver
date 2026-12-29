@@ -137,15 +137,14 @@ function Save-State([string] $label) {
 }
 Step 'The endpoint as installed' { Save-State 'installed'; Shot 'desktop' }
 
+# The winget on the ISO (1.6) knows only the Store's old certificate and stops
+# with 0x8A15005E, so it is brought up to date first.
 Step 'winget' {
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue) -or -not (& winget --version)) {
-        'renewing it with Microsoft.WinGet.Client'
-        Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
-        Repair-WinGetPackageManager -Latest -Force
-        $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
-    }
-    "winget $(& winget --version)"
-    & winget source update --disable-interactivity
+    "as installed: $(& winget --version)"
+    Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
+    Repair-WinGetPackageManager -Latest -Force
+    $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+    "now: $(& winget --version)"
 }
 function Install-Package([string] $id, [string] $source) {
     for ($try = 1; $try -le 3; $try++) {

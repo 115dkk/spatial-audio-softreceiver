@@ -78,7 +78,12 @@ $ring = Start-Process $SsrLive -PassThru -NoNewWindow -RedirectStandardError (Jo
 $null = $ring.Handle
 Start-Sleep -Seconds 2
 $set = if ($Choose) {
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Choose -OutDir $OutDir
+    # In time for the tone and what follows it, or not at all.
+    $words = Join-Path $OutDir 'choose.out'
+    $choice = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $words `
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Choose, '-OutDir', $OutDir
+    if (-not $choice.WaitForExit(70000)) { $choice.Kill(); Write-Host 'the choice took longer than 70 s; stopped it' }
+    Get-Content -Raw -ErrorAction SilentlyContinue $words
 } elseif ($Format -eq 'api') {
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
 } else {

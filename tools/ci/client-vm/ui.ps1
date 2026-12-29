@@ -68,4 +68,17 @@ function Use-Ui($element) {
     }
     throw "nothing can be done with '$($element.Current.Name)'"
 }
+# One key to the window in front, and the name of what it has reached. Reading
+# an open list whole made UI Automation time out again and again (14 minutes on
+# 2026-12-29); asking for the focused element answers at once.
+Add-Type -AssemblyName System.Windows.Forms
+function Press-Key([string] $key, [int] $wait = 250) {
+    [Windows.Forms.SendKeys]::SendWait($key)
+    Start-Sleep -Milliseconds $wait
+}
+function Get-FocusedName {
+    for ($try = 0; $try -lt 5; $try++) {
+        try { return $Automation::FocusedElement.Current.Name } catch { Start-Sleep -Milliseconds 200 }
+    }
+}
 function Save-Picture([string] $name) { $null = (New-Object Net.WebClient).UploadString("http://10.0.2.2:8080/shot/$name", '') }
