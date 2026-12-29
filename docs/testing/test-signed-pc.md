@@ -371,7 +371,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\volume_check.ps1 -Summary 
 
 **Windows 11 빌드 26200에서는 열어 줍니다(2026-12-28).** `windows-11-arm` 러너(Windows 11 Enterprise 25H2, ARM64)에 드라이버와 Dolby Access를 설치하고 엔드포인트 0에 홈 시어터 형식을 고르면 `Succeeded`로 답하고, 활성 공간 형식이 홈 시어터가 됩니다. 그 상태로 10초짜리 소리를 재생하니 렌더러에 홈 시어터 인코더가 연결됐고, 드라이버가 MAT 2.1 Profile 4로 30.7 MB를 받았습니다(초당 3,072,000바이트). `mat-probe.yml`의 `format-list` 잡이 이것을 확인합니다.
 
-Windows가 Dolby Access의 라이선스를 알게 되는 때가 중요합니다. 설치한 직후 첫 요청에서는 인코더의 `License`가 0이고, 그 요청 때문에 Windows가 Dolby Access에 물어 몇십 초 안에 1로 바뀝니다. 2026-12-14에 같은 러너가 `LicenseNotValidForAudioEndpoint`로 답한 것은 그 전에 물었기 때문으로 보입니다. 이 답을 받으면 잠시 뒤에 다시 고르십시오.
+다만 이 러너에서는 **Dolby Access가 답하지 않았습니다**(2026-12-29에 확인). Windows는 홈 시어터를 켤 때 Dolby Access의 앱 서비스에 라이선스와 출력의 능력을 묻는데, 이 러너에는 앱 서비스가 실행된 흔적이 없습니다. 앱 서비스가 답하는 `windows-2025`에서는 거부됩니다. 그러니 이 결과는 드라이버가 홈 시어터를 받을 수 있다는 증거이고, Dolby Access가 정상으로 답하는 PC에서도 켜진다는 증거는 아닙니다.
+
+라이선스가 정해지는 때도 중요합니다. 설치한 직후 첫 요청에서는 인코더의 `License`가 0이고, 몇십 초 안에 1로 바뀝니다(이 러너에서는 답이 없었는데도 바뀌었습니다). 2026-12-14에 같은 러너가 `LicenseNotValidForAudioEndpoint`로 답한 것은 그 전에 물었기 때문으로 보입니다. 이 답을 받으면 잠시 뒤에 다시 고르십시오.
 
 남은 문제는 두 가지입니다. 빌드 26300의 형식 목록에서 고르면 형식은 설정되는데 소리가 오지 않고, Windows Server 2025는 여전히 거부합니다. 빌드 26300은 2026-09-29에 정식으로 배포된 Windows 11 26H2입니다([Microsoft의 릴리스 표](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)). 그러니 첫 번째는 새로 설치하는 PC 대부분이 겪을 문제입니다. 아래는 그동안 확인한 것을 순서대로 적은 기록입니다.
 
