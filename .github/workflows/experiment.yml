@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2022
     strategy:
       matrix:
-        driver: [as-is, no-profile4]
+        driver: [as-is]
     steps:
       - uses: actions/checkout@v7
       - if: matrix.driver == 'no-profile4'
@@ -27,29 +27,20 @@ jobs:
           path: ${{ runner.temp }}/kit/*.zip
           retention-days: 3
   ask:
-    name: ask (${{ matrix.name }})
+    name: first answer
     needs: kit
     runs-on: windows-2025
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        # Codec bits: 0x4 DD+, 0x8 DD+ JOC, 0x10 TrueHD, 0x20 MAT 2.0, 0x40 MAT 2.1.
-        include:
-          - { name: 'as-is: TrueHD+DD+ | MAT2.0+DD+ | TrueHD', driver: as-is, masks: "'0x1c','0x2c','0x10'" }
-          - { name: 'as-is: default | MAT2.1 | TrueHD+MAT2.0', driver: as-is, masks: "'0x6c','0x40','0x30'" }
-          - { name: 'no profile 4: default | MAT2.1 | default+TrueHD', driver: no-profile4, masks: "'0x6c','0x40','0x7c'" }
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          name: kit-${{ matrix.driver }}
+          name: kit-as-is
           path: ${{ runner.temp }}/kit
       - uses: ./.github/actions/audio-services
       - name: Ask
         shell: pwsh
         run: |
-          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.name }}`n"
           $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
           Expand-Archive (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1).FullName $expanded -Force
-          ./tools/ci/experiment/capable.ps1 -Kit (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName -Masks ${{ matrix.masks }}
+          ./tools/ci/experiment/first-answer.ps1 -Kit (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName
