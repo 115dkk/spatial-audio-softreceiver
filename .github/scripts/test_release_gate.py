@@ -12,6 +12,7 @@ class ShipsTest(unittest.TestCase):
             "Cargo.toml",
             "Cargo.lock",
             "rust-toolchain.toml",
+            ".cargo/config.toml",
             "crates/ssr-abi/include/ssr_abi.h",
             "driver/spatialsoftreceiver/minwavert.cpp",
             "driver/spatialsoftreceiver/spatialsoftreceiver.inx",

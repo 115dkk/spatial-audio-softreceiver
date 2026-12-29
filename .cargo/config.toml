@@ -1,0 +1,7 @@
+# The Visual C++ runtime goes into every program we build for Windows (ADR
+# 0050). Linked the default way they ask for VCRUNTIME140.dll, which a new
+# Windows does not have. CI runners have it with Visual Studio, so only
+# tools/ci/check_imports.py and a new Windows (client-vm.yml) notice.
+# RUSTFLAGS in the environment would replace this: do not set it.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

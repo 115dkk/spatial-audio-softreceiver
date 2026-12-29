@@ -43,6 +43,8 @@ SHIP = (
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
+    # How the programs are linked (ADR 0050).
+    ".cargo/config.toml",
     "LICENSE",
     "licenses/*",
     # The driver test kit (release.yml's driver-kit job): the driver, how it is
