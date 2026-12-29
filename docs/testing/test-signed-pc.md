@@ -373,7 +373,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\volume_check.ps1 -Summary 
 
 Windows가 Dolby Access의 라이선스를 알게 되는 때가 중요합니다. 설치한 직후 첫 요청에서는 인코더의 `License`가 0이고, 그 요청 때문에 Windows가 Dolby Access에 물어 몇십 초 안에 1로 바뀝니다. 2026-12-14에 같은 러너가 `LicenseNotValidForAudioEndpoint`로 답한 것은 그 전에 물었기 때문으로 보입니다. 이 답을 받으면 잠시 뒤에 다시 고르십시오.
 
-남은 문제는 두 가지입니다. 빌드 26300의 형식 목록에서 고르면 형식은 설정되는데 소리가 오지 않고, Windows Server 2025는 여전히 거부합니다. 아래는 그동안 확인한 것을 순서대로 적은 기록입니다.
+남은 문제는 두 가지입니다. 빌드 26300의 형식 목록에서 고르면 형식은 설정되는데 소리가 오지 않고, Windows Server 2025는 여전히 거부합니다. 빌드 26300은 2026-09-29에 정식으로 배포된 Windows 11 26H2입니다([Microsoft의 릴리스 표](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)). 그러니 첫 번째는 새로 설치하는 PC 대부분이 겪을 문제입니다. 아래는 그동안 확인한 것을 순서대로 적은 기록입니다.
 
 `mat-probe.yml`이 windows-2025 러너(Windows Server 2025)에 드라이버와 Dolby Access를 설치해 확인한 결과는 다음과 같습니다(2026-10-29).
 - 엔드포인트 0의 인코딩 형식 목록에 MAT 2.0, MAT 2.1이 들어 있습니다.
@@ -437,7 +437,7 @@ powershell -ExecutionPolicy Bypass -File .\spatial-format.ps1 -All
 2. `device_format`의 `subformat`이 `{0000030c-…}` 또는 `{0000070c-…}`(MAT 2.1)인지 봅니다.
 3. `events`의 `SpatialDumpCurrentEncoders`에서 홈 시어터의 GUID(`spatial.after.subtypes`에 있습니다)를 가진 항목의 `License`를 봅니다. `EncoderNotUsable`이 있으면 그 `Reason`도 봅니다.
 4. `GetSpatialFormatForAudioFormatFromRegistry`의 `CurrentSpatialEncoderId`와 `ConfiguredSpatialEncoderId`가 0인지 봅니다. 장치 형식에서 인코더를 정하는 단계입니다.
-5. `AsarInitialize`의 `SpatialEncoderId`가 0이 아니면 렌더러에 인코더가 연결된 것입니다.
+5. `AsarInitialize` 가운데 `isInitASAR`가 `true`인 항목의 `SpatialEncoderId`가 0이 아니면 렌더러에 인코더가 연결된 것입니다. `isInitASAR`가 `false`인 항목은 홈 시어터가 재생되는 장치에서도 0입니다.
 
 빌드 26300의 엔드포인트 0에서 `active`가 `none`이면 공간 형식을 API로도 골라 보십시오. 지금 고른 형식을 바꾸는 명령이고, Windows 설정의 형식 목록에서 다시 되돌릴 수 있습니다.
 

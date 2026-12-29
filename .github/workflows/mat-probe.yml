@@ -173,6 +173,16 @@ jobs:
           & (Join-Path $kit 'install.ps1') -AllowWithoutTestSigning
           if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
 
+      # On a PC with build 26300, the endpoint whose home theater came on had a
+      # MAT entry in this list and ours had none (test-signed-pc.md, 3). Read
+      # before and after, it shows whether the entry is a condition or a trace.
+      - name: Which formats Windows cached, before home theater (tools/ci/format-cache.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 10
+          ./tools/ci/format-cache.ps1
+
       # Whether Dolby Access registers an encoder is part of the question, so
       # the format is set before it is there and once more after.
       - name: The MAT device format before Dolby Access (tools/ci/format-list-probe.ps1)
@@ -239,6 +249,11 @@ jobs:
           $bytes = [long][regex]::Match($said, 'endpoint 0: (\d+) payload bytes', 'RightToLeft').Groups[1].Value
           if ($bytes -lt 25000000) { throw "endpoint 0 got $bytes bytes" }
           Add-Content $env:GITHUB_STEP_SUMMARY "Home theater is on for endpoint 0 and the driver got $bytes bytes of MAT`n"
+
+      - name: Which formats Windows cached, after home theater (tools/ci/format-cache.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/format-cache.ps1
 
       # Windows asks Dolby Access about each output, and Dolby Access logs the
       # questions and its answers (issue #150). What it says of an endpoint
