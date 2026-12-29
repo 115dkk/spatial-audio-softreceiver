@@ -6,7 +6,27 @@ $ci = Split-Path $PSScriptRoot
 . (Join-Path $ci 'endpoints.ps1')
 & (Join-Path $Kit 'install.ps1') -AllowWithoutTestSigning -SkipExclusivePolicy *> $null
 Write-Host "install.ps1 exited $LASTEXITCODE"
-Start-Sleep -Seconds 10
+. (Join-Path $ci 'package-identities.ps1')
+$monitors = @(Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue | ForEach-Object {
+    [pscustomobject]@{ id = $_.InstanceId; container = [guid](Get-PnpDeviceProperty -InstanceId $_.InstanceId -KeyName 'DEVPKEY_Device_ContainerId').Data } })
+$monitors | ForEach-Object { Write-Host "monitor $($_.id) container $($_.container)" }
+$parameters = "HKLM:\SYSTEM\CurrentControlSet\Services\$($SpatialPackage.Service)\Parameters"
+Set-ItemProperty $parameters 'JackContainer0' $monitors[0].container.ToByteArray() -Type Binary
+Set-ItemProperty $parameters 'JackContainer1' ([guid]'5a1b7d3e-2c4f-4b7a-9d11-6e0f8c2a9b57').ToByteArray() -Type Binary
+$device = (Get-PnpDevice | Where-Object { $_.HardwareID -contains $SpatialPackage.HardwareId } | Select-Object -First 1).InstanceId
+& pnputil /remove-device $device | Out-Null
+Write-Host "remove-device exited $LASTEXITCODE"
+Start-Sleep -Seconds 3
+if (-not ('RootDevice' -as [type])) { Add-Type -TypeDefinition (Get-Content -Raw (Join-Path $Kit 'RootDevice.cs')) }
+$null = [RootDevice]::Install((Join-Path $Kit 'spatialsoftreceiver.inf'), $SpatialPackage.HardwareId)
+Start-Sleep -Seconds 15
+Get-ItemProperty $parameters | Select-Object JackContainer* | ConvertTo-Json -Compress | Write-Host
+foreach ($one in @(Get-SpatialEndpoints | Sort-Object endpoint)) {
+    $p = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render\$($one.id.Substring($one.id.LastIndexOf('{')))\Properties"
+    $stored = $p.'{8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c},2'
+    $node = (Get-PnpDeviceProperty -InstanceId "SWD\MMDEVAPI\$($one.id)" -KeyName 'DEVPKEY_Device_ContainerId' -ErrorAction SilentlyContinue).Data
+    Write-Host "endpoint $($one.endpoint) $($one.id) stored container $([guid][byte[]]$stored[8..23]) device container $node"
+}
 winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity | Select-Object -Last 1 | Write-Host
 $answers = { @(Get-Content "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*\LocalCache\appservice_*.log" -ErrorAction SilentlyContinue | Select-String 'IsAudioRendererCapable:').Count }
 Write-Host "answers before the trace: $(& $answers)"

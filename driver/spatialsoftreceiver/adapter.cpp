@@ -76,6 +76,9 @@ static void LoadSettings() {
             WCHAR codec[] = L"CodecMask0", rates[] = L"PcmRateMask0", shapes[] = L"PcmShapeMask0";
             WCHAR masked[] = L"PcmMaxMaskedChannels0", direct[] = L"PcmDirectChannels0";
             WCHAR directHigh[] = L"PcmDirectChannelsHigh0";
+            WCHAR container[] = L"JackContainer0";
+            container[ARRAYSIZE(container) - 2] += static_cast<WCHAR>(i);
+            RegistryValue(key.Get(), container, REG_BINARY, &Settings.JackContainer[i], sizeof(Settings.JackContainer[i]));
             codec[ARRAYSIZE(codec) - 2] += static_cast<WCHAR>(i);
             rates[ARRAYSIZE(rates) - 2] += static_cast<WCHAR>(i);
             shapes[ARRAYSIZE(shapes) - 2] += static_cast<WCHAR>(i);

@@ -41,6 +41,8 @@ struct SsrSettings {
     SSR_ENDPOINT_FORMATS Formats[SSR_MAX_ENDPOINTS];
     BOOLEAN WritePacket;
     WCHAR EndpointName[SSR_MAX_ENDPOINTS][ssr::kEndpointNameCapacity];
+    // Experiment: the device the jack of each endpoint leads to; zero is none.
+    GUID JackContainer[SSR_MAX_ENDPOINTS];
 };
 // PortCls documents slots 4..7 as adapter-owned (PcAddAdapterDevice).
 struct SsrAdapterExtension {
