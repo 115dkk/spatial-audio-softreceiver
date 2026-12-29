@@ -45,5 +45,5 @@ Get-Process | Where-Object { $_.ProcessName -match 'Dolby|TaskHost|RuntimeBroker
 Write-Host '::group::KS requests to our filters'
 & (Join-Path $ci 'ks-trace.ps1') -Stop -Label first
 Write-Host '::endgroup::'
-& (Join-Path $ci 'property-reads.ps1') -Stop -Label first -Lines 1500 -Paths 'MMDevices|SWD\\MMDEVAPI|Enum\\ROOT\\MEDIA|Enum\\DISPLAY|DeviceContainers|e6327cad|Dolby\.|Atmos'
+& (Join-Path $ci 'property-reads.ps1') -Stop -Label first -Lines 2500 -Paths '^Windows\.|\\Windows\.(Media|Devices|Graphics|Gaming|System|UI|Foundation|Application|Services|Storage|Security)|MMDevices|SWD\\MMDEVAPI|DISPLAY|EDID|DeviceContainers|Monitor|HDMI|Hdmi'
 Get-Content "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*\LocalCache\appservice_*.log" | Select-String 'AudioRendererId:|MediaCodecName:|IsAudioRendererCapable:' | ForEach-Object { Write-Host "DA $($_.Line.Trim())" }
