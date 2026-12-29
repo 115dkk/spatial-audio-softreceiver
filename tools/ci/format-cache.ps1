@@ -1,7 +1,9 @@
 # Prints, as one JSON object, which formats Windows cached as supported for our
-# render endpoints when it built them: the list under the endpoint property
+# render endpoints, when it built them and whenever it tried another one since:
+# a MAT entry comes from trying MAT, taken or not (mat-probe.yml, builds 26100
+# and 26200, 2026-12-29). The list is under the endpoint property
 # {a2a3fff4-353f-407c-9d86-1f9dc7d5a606},2 (one signal processing mode, then
-# 60-byte entries of five period values and a 40-byte WAVEFORMATEXTENSIBLE)
+# entries of five period values and a WAVEFORMATEXTENSIBLE, as long as its cbSize says)
 # and the size of the compact table {74e4357a-7959-47a4-a8b2-feb2ffd48427},2.
 # Neither property is documented; the layout was read off the values.
 #
@@ -25,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $ListKey = '{a2a3fff4-353f-407c-9d86-1f9dc7d5a606},2'
 $TableKey = '{74e4357a-7959-47a4-a8b2-feb2ffd48427},2'
 # Subformat Data1 of the IEC 61937 family ({xxxxxxxx-0cea-0010-8000-00aa00389b71}).
-$Mat = @{ 0x010c = 'mat20'; 0x030c = 'mat21'; 0x070c = 'mat21' }
+$Mat = @{ 0x010c = 'mat20'; 0x030c = 'mat21'; 0x070c = 'mat21-profile4' }
 $Named = @{ 0x0001 = 'pcm'; 0x0003 = 'float'; 0x0092 = 'ac3'; 0x0008 = 'dts' }
 $Iec = @{ 0x000a = 'eac3'; 0x010a = 'eac3-joc'; 0x000b = 'dts-hd'; 0x010b = 'dtsx-e1'; 0x030b = 'dtsx-e2'; 0x000c = 'truehd' }
 
@@ -34,9 +36,12 @@ function Read-Entries([byte[]] $bytes) {
     $entries = @()
     if ($bytes.Length -lt 36) { return , $entries }
     $count = [BitConverter]::ToUInt32($bytes, 32)
+    $next = 36
     for ($i = 0; $i -lt $count; $i++) {
-        $at = 36 + 60 * $i + 20
+        $at = $next + 20
         if ($at + 40 -gt $bytes.Length) { break }
+        # 22 for PCM; an IEC 61937 format has twelve bytes more.
+        $next = $at + 18 + [BitConverter]::ToUInt16($bytes, $at + 16)
         $data1 = [BitConverter]::ToUInt32($bytes, $at + 24)
         $family = [BitConverter]::ToUInt16($bytes, $at + 28)
         $name = if ($family -eq 0x0cea) {

@@ -268,6 +268,8 @@ jobs:
           if (-not $folder) { Write-Host 'Dolby Access has no folder for this user'; exit 0 }
           # Its process names, which spatial-trace.ps1 may show as the asker.
           (Get-AppxPackage *DolbyAccess* | Get-AppxPackageManifest).Package.Applications.Application | Select-Object Id, Executable | Out-String | Write-Host
+          # windows-11-arm had no .log on 2026-12-29.
+          Get-ChildItem $folder.FullName -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($_.Length) $($_.FullName.Substring($folder.FullName.Length))" }
           foreach ($log in Get-ChildItem $folder.FullName -Recurse -Filter *.log -ErrorAction SilentlyContinue) {
             $lines = @(Get-Content -LiteralPath $log.FullName -Encoding UTF8 | ForEach-Object { $_ -replace '[A-Za-z0-9+/=_-]{48,}', '(long text)' })
             Write-Host "::group::$($log.FullName.Substring($folder.FullName.Length)): $($lines.Count) lines"
