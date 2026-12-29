@@ -15,10 +15,18 @@ param(
     [Parameter(Mandatory)] [string] $OutDir,
     # `api` chooses home theater through the public API instead (as
     # spatial-format.ps1 does), to see the two ways side by side.
-    [ValidateSet('mat21', 'mat21-profile4', 'mat20', 'api')] [string] $Format = 'mat21'
+    # `script` runs -Choose for it (client-vm, where the choice is made on
+    # Windows' own screens); it gets -OutDir and prints one line of JSON.
+    [ValidateSet('mat21', 'mat21-profile4', 'mat20', 'api', 'script')] [string] $Format = 'mat21',
+    [string] $Choose = '',
+    # Leaves the format as chosen, for a caller who looks at it and resets it.
+    [switch] $KeepFormat
 )
 $ErrorActionPreference = 'Stop'
 $SsrLive = (Resolve-Path $SsrLive).Path
+if (($Format -eq 'script') -ne [bool]$Choose) { throw '-Format script and -Choose go together' }
+# A person's way through the screens takes longer than a call.
+$seconds = if ($Choose) { 100 } else { 30 }
 $OutDir = (New-Item -ItemType Directory -Force -Path $OutDir).FullName
 . (Join-Path $PSScriptRoot 'endpoints.ps1')
 $ours = @(Get-SpatialEndpoints | Where-Object { $_.endpoint -eq 0 })
@@ -53,7 +61,7 @@ try {
 $recording = Join-Path $OutDir "format-list-$Format.json"
 $said = Join-Path $OutDir 'trace.err'
 $trace = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardError $said -RedirectStandardOutput (Join-Path $OutDir 'trace.out') `
-    -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'spatial-trace.ps1'), '-Seconds', '30', '-Out', $recording
+    -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'spatial-trace.ps1'), '-Seconds', "$seconds", '-Out', $recording
 $null = $trace.Handle
 $limit = (Get-Date).AddSeconds(90)
 while (-not (Select-String -LiteralPath $said -SimpleMatch 'recording for' -Quiet -ErrorAction SilentlyContinue)) {
@@ -66,10 +74,12 @@ while (-not (Select-String -LiteralPath $said -SimpleMatch 'recording for' -Quie
 }
 $dump = Join-Path $OutDir "format-list-$Format.ssrdump"
 $ring = Start-Process $SsrLive -PassThru -NoNewWindow -RedirectStandardError (Join-Path $OutDir 'ring.err') -RedirectStandardOutput (Join-Path $OutDir 'ring.out') `
-    -ArgumentList 'record', '--out', $dump, '--seconds', '24'
+    -ArgumentList 'record', '--out', $dump, '--seconds', "$($seconds - 6)"
 $null = $ring.Handle
 Start-Sleep -Seconds 2
-$set = if ($Format -eq 'api') {
+$set = if ($Choose) {
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Choose -OutDir $OutDir
+} elseif ($Format -eq 'api') {
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
 } else {
     & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set $Format
@@ -79,10 +89,12 @@ Start-Sleep -Seconds 3
 # In a process of its own: a stream that never starts must not hold this one.
 $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
 if (-not $player.WaitForExit(16000)) { Write-Host 'the player did not end; stopping it'; $player.Kill() }
-$null = $ring.WaitForExit(30000)
-if (-not $trace.WaitForExit(120000)) { $trace.Kill(); throw 'spatial-trace.ps1 did not end' }
-$reset = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Reset
-Write-Host "device-format: $reset"
+$null = $ring.WaitForExit(1000 * $seconds)
+if (-not $trace.WaitForExit(1000 * ($seconds + 90))) { $trace.Kill(); throw 'spatial-trace.ps1 did not end' }
+if (-not $KeepFormat) {
+    $reset = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Reset
+    Write-Host "device-format: $reset"
+}
 Write-Host "ring: $((Get-Content -ErrorAction SilentlyContinue (Join-Path $OutDir 'ring.out'), (Join-Path $OutDir 'ring.err') | Select-Object -Last 4) -join ' | ')"
 
 $result = Get-Content -Raw -LiteralPath $recording | ConvertFrom-Json
