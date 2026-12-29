@@ -976,6 +976,11 @@ jobs:
           Copy-Item apps/spatial-softreceiver/icons/icon.ico stage/spatial-softreceiver.ico
           Copy-Item docs/profiles/*.toml stage/profiles/
 
+      # A runner has the Visual C++ runtime with Visual Studio; a new Windows
+      # does not, and a program that asks for it does not start there.
+      - name: Nothing in it needs what a new Windows lacks (tools/ci/check_imports.py)
+        run: python tools/ci/check_imports.py stage
+
       - name: Install vpk
         run: dotnet tool install -g vpk
 

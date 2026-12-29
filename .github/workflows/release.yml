@@ -122,6 +122,9 @@ jobs:
           # Speaker profile examples (ADR 0030): a tester copies one and edits it.
           New-Item -ItemType Directory -Force "dist/$stage/profiles" | Out-Null
           Copy-Item docs/profiles/*.toml "dist/$stage/profiles/"
+          # Nothing that a new Windows lacks (ADR 0050).
+          python tools/ci/check_imports.py "dist/$stage"
+          if ($LASTEXITCODE -ne 0) { throw 'a tool needs a library that a new Windows lacks' }
           Compress-Archive -Path "dist/$stage/*" -DestinationPath "dist/$stage.zip"
           Remove-Item -Recurse -Force "dist/$stage"
           Get-ChildItem dist | Format-Table Name, Length
@@ -264,6 +267,9 @@ jobs:
           Copy-Item docs/profiles/*.toml stage/profiles/
           $reported = & stage/ssr-setup.exe --version
           if ($reported -ne "ssr-setup $env:VERSION") { throw "ssr-setup reports '$reported'" }
+          # Nothing that a new Windows lacks (ADR 0050).
+          python tools/ci/check_imports.py stage
+          if ($LASTEXITCODE -ne 0) { throw 'a program needs a library that a new Windows lacks' }
           Get-ChildItem -Recurse stage | Format-Table FullName, Length
 
       - name: Install vpk
