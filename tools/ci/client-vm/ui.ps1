@@ -19,7 +19,11 @@ function Wait-Window([string] $pattern, [int] $seconds = 40) {
     throw "no window named $pattern; there are $($names -join ', ')"
 }
 function Find-Ui($from, [string] $pattern, [string] $type = '.') {
-    foreach ($element in $from.FindAll($Descendants, $Everything)) {
+    # Asked for by type where it is one type: a page read whole can take
+    # longer than UI Automation waits.
+    $kind = try { [Windows.Automation.ControlType]::$type } catch { $null }
+    $which = if ($kind) { New-Object Windows.Automation.PropertyCondition($Automation::ControlTypeProperty, $kind) } else { $Everything }
+    foreach ($element in $from.FindAll($Descendants, $which)) {
         try {
             $now = $element.Current
             if (($now.Name -match $pattern -or $now.AutomationId -match $pattern) -and $now.ControlType.ProgrammaticName -match $type) { $element }

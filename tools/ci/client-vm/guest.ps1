@@ -15,28 +15,38 @@ $env:SSR_LANG = 'en'
 # format-list-probe.ps1 writes to the job's summary when there is one.
 $env:GITHUB_STEP_SUMMARY = ''
 
-function Say([string] $text) { $null = $web.UploadString("$Url/log", $text) }
+# The host closes each connection, and a request that meets the close fails.
+function Tell([scriptblock] $request) {
+    for ($try = 1; ; $try++) {
+        try { $null = & $request; return } catch { if ($try -ge 5) { throw }; Start-Sleep -Milliseconds 300 }
+    }
+}
+function Say([string] $text) { Tell { $web.UploadString("$Url/log", $text) } }
 function Send([string] $path, [string] $name = (Split-Path $path -Leaf)) {
-    if (Test-Path -LiteralPath $path) { $null = $web.UploadData("$Url/out/$name", 'PUT', [IO.File]::ReadAllBytes($path)) }
+    if (Test-Path -LiteralPath $path) { Tell { $web.UploadData("$Url/out/$name", 'PUT', [IO.File]::ReadAllBytes($path)) } }
 }
 function Save([string] $name, $value) {
     $path = Join-Path $Out $name
     [IO.File]::WriteAllText($path, $(if ($value -is [string]) { $value } else { ConvertTo-Json -InputObject $value -Depth 8 }), (New-Object Text.UTF8Encoding($false)))
     Send $path
 }
-function Shot([string] $name) { $null = $web.UploadString("$Url/shot/$name", '') }
+function Shot([string] $name) { Tell { $web.UploadString("$Url/shot/$name", '') } }
 $script:Failed = @()
 function Step([string] $name, [scriptblock] $work) {
     Say "== $name"
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    try {
-        $text = (& $work *>&1 | Out-String -Width 400).TrimEnd()
-        if ($text) { Say $text }
-        Say "-- $name took $([int]$clock.Elapsed.TotalSeconds) s"
-    } catch {
+    # Kept as it comes, so a step that fails still shows what it said before.
+    $said = New-Object Collections.Generic.List[object]
+    $problem = ''
+    try { & $work *>&1 | ForEach-Object { $said.Add($_) } }
+    catch {
         $script:Failed += $name
-        Say "!! ${name}: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
+        $problem = "!! ${name}: $($_.Exception.Message)`n$($_.ScriptStackTrace)"
     }
+    $text = ($said | Out-String -Width 4000).TrimEnd()
+    if ($text) { Say $text }
+    if ($problem) { Say $problem }
+    Say "-- $name took $([int]$clock.Elapsed.TotalSeconds) s"
 }
 # Every stored value of our endpoint, so two states can be compared.
 function Get-EndpointValues([string] $id) {
@@ -95,7 +105,17 @@ Step 'Fetch the kit, the tools and the scripts' {
     }
     $script:kit = (Get-ChildItem $kit -Recurse -Filter install.ps1 | Select-Object -First 1).DirectoryName
     $script:live = (Get-ChildItem $tools -Recurse -Filter ssr-live.exe | Select-Object -First 1).FullName
-    "kit $script:kit`nssr-live $script:live, $(& $script:live --version)"
+    "kit $script:kit`nssr-live $script:live"
+}
+# Up to v0.34.0 every program we ship needed VCRUNTIME140.dll, which a new
+# Windows does not have; no runner showed it, because they all have Visual
+# Studio. This machine is where it shows.
+Step 'Our tools start on a new Windows' {
+    "VCRUNTIME140.dll in System32: $(Test-Path "$env:SystemRoot\System32\vcruntime140.dll")"
+    $version = & $script:live --version
+    $script:runtimeMissing = $LASTEXITCODE -ne 0
+    if ($script:runtimeMissing) { throw ('ssr-live ended with 0x{0:X8}' -f $LASTEXITCODE) }
+    $version
 }
 Step 'Install the test-signed driver (the kit''s install.ps1)' {
     & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:kit 'install.ps1')
@@ -106,7 +126,6 @@ $script:zero = $null
 Step 'Our endpoint 0' {
     $script:zero = @(Get-SpatialEndpoints | Where-Object { $_.endpoint -eq 0 })[0]
     $script:zero | ConvertTo-Json -Compress
-    foreach ($role in 'console', 'multimedia') { & $script:live host set-default --role $role --id $script:zero.id }
 }
 function Save-State([string] $label) {
     Save "endpoint0-$label.json" (Get-EndpointValues $script:zero.id)
@@ -118,22 +137,36 @@ function Save-State([string] $label) {
 }
 Step 'The endpoint as installed' { Save-State 'installed'; Shot 'desktop' }
 
-Step 'Install Dolby Access (winget, msstore source)' {
-    for ($try = 0; $try -lt 12 -and -not (Get-Command winget -ErrorAction SilentlyContinue); $try++) {
-        Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 10
+Step 'winget' {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue) -or -not (& winget --version)) {
+        'renewing it with Microsoft.WinGet.Client'
+        Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
+        Repair-WinGetPackageManager -Latest -Force
+        $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
     }
     "winget $(& winget --version)"
-    $install = { & winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity | Where-Object { $_ -match '\w' } | Select-Object -Last 6 }
-    & $install
-    if ($LASTEXITCODE) {
-        "winget exited $LASTEXITCODE; renewing it"
-        $null = Install-PackageProvider NuGet -Force -Scope CurrentUser
-        Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
-        Repair-WinGetPackageManager -Latest -Force
-        & $install
-        if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
+    & winget source update --disable-interactivity
+}
+function Install-Package([string] $id, [string] $source) {
+    for ($try = 1; $try -le 3; $try++) {
+        & winget install --id $id --source $source --accept-source-agreements --accept-package-agreements --silent --disable-interactivity |
+            Where-Object { $_ -match '\w' } | Select-Object -Last 8
+        if ($LASTEXITCODE -eq 0) { return }
+        '{0}: winget exited 0x{1:X8}' -f $id, $LASTEXITCODE
+        Start-Sleep -Seconds 20
     }
+    throw "$id was not installed"
+}
+# So that the rest can be looked at with a release that has the fault.
+if ($script:runtimeMissing) {
+    Step 'Install the Visual C++ runtime that ssr-live misses' { Install-Package 'Microsoft.VCRedist.2015+.x64' 'winget' }
+}
+Step 'Endpoint 0 is the default output' {
+    foreach ($role in 'console', 'multimedia') { & $script:live host set-default --role $role --id $script:zero.id }
+    if ($LASTEXITCODE) { throw ('ssr-live ended with 0x{0:X8}' -f $LASTEXITCODE) }
+}
+Step 'Install Dolby Access (winget, msstore source)' {
+    Install-Package '9N0866FS04W8' 'msstore'
     Get-AppxPackage *Dolby* | Format-Table Name, Version, Status -AutoSize
 }
 
@@ -165,6 +198,7 @@ foreach ($way in $ways.Keys) {
 
 Step 'What Dolby Access logged' {
     $folder = @(Get-ChildItem "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*" -Directory)[0]
+    if (-not $folder) { throw 'Dolby Access has no folder for this user' }
     foreach ($log in Get-ChildItem $folder.FullName -Recurse -Filter *.log) {
         # Long strings go, in case one is a token.
         $lines = @(Get-Content -LiteralPath $log.FullName -Encoding UTF8 | ForEach-Object { $_ -replace '[A-Za-z0-9+/=_-]{48,}', '(long text)' })

@@ -18,9 +18,15 @@ try {
     $expand.Expand()
     Start-Sleep -Seconds 2
     Save-Picture 'settings-list'
-    $items = @(Find-Ui $list '.' 'ListItem')
-    # The open list can be a window of its own.
-    if (-not $items) { $items = @(Find-Ui $Automation::RootElement '.' 'ListItem') }
+    # The open list hangs off the window, not off the box it belongs to; the
+    # page's own navigation has list items too.
+    $items = @()
+    for ($try = 0; $try -lt 5 -and $items.Count -lt 2; $try++) {
+        Start-Sleep -Seconds 1
+        try { $items = @(Find-Ui $window '\d Hz|theater|Dolby|DTS' 'ListItem') } catch { $answer.error = $_.Exception.Message }
+    }
+    if ($items) { $answer.error = $null }
+    Get-UiTree $list | Set-Content -Encoding UTF8 (Join-Path $OutDir 'settings-list.txt')
     $answer.offered = @($items | ForEach-Object { $_.Current.Name })
     $item = $items | Where-Object { $_.Current.Name -match 'home theater' } | Select-Object -First 1
     if (-not $item) { $expand.Collapse(); throw 'home theater is not in the list' }
@@ -29,5 +35,8 @@ try {
     $answer.shown = @($list.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) -join ', '
     Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir 'settings-after.txt')
     Save-Picture 'settings-after'
-} catch { $answer.error = $_.Exception.Message }
+} catch {
+    $answer.error = $_.Exception.Message
+    try { $expand.Collapse() } catch { }
+}
 ConvertTo-Json -InputObject $answer -Compress
