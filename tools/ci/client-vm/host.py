@@ -25,6 +25,14 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,120}")
 FIRMWARE = Path("/usr/share/OVMF")
 
 
+def wait_for(path, what, seconds=20):
+    for _ in range(seconds * 10):
+        if Path(path).exists():
+            return
+        time.sleep(0.1)
+    sys.exit(f"{what} did not appear at {path}")
+
+
 class Qmp:
     """QEMU's machine protocol: one command at a time, events printed."""
 
@@ -32,12 +40,8 @@ class Qmp:
         self.say = say
         self.lock = threading.Lock()
         self.socket = socket.socket(socket.AF_UNIX)
-        for _ in range(100):
-            try:
-                self.socket.connect(str(path))
-                break
-            except OSError:
-                time.sleep(0.1)
+        wait_for(path, "QEMU's control socket")
+        self.socket.connect(str(path))
         self.lines = self.socket.makefile("r", encoding="utf-8")
         json.loads(self.lines.readline())
         self.run("qmp_capabilities")
@@ -80,7 +84,7 @@ class Machine:
         tpm.mkdir(exist_ok=True)
         self.tpm = subprocess.Popen(
             ["swtpm", "socket", "--tpm2", "--tpmstate", f"dir={tpm}", "--ctrl", f"type=unixio,path={tpm}/socket"])
-        time.sleep(1)
+        wait_for(tpm / "socket", "the TPM's socket")
         monitor = work / "qmp"
         self.qemu = subprocess.Popen([
             "qemu-system-x86_64", "-enable-kvm", "-name", "client", "-nodefaults", "-display", "none",
@@ -218,7 +222,7 @@ def main():
     parser.add_argument("--serve", required=True, help="files the guest may read")
     parser.add_argument("--out", required=True, help="where its results go")
     parser.add_argument("--work", default="work", help="the machine's disk and state")
-    parser.add_argument("--patience", type=float, default=50, help="minutes until the guest first speaks")
+    parser.add_argument("--patience", type=float, default=40, help="minutes until the guest first speaks")
     parser.add_argument("--limit", type=float, default=110, help="minutes in all")
     options = parser.parse_args()
     machine = Machine(options)
