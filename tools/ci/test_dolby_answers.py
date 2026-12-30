@@ -52,6 +52,22 @@ class DolbyAnswersTests(unittest.TestCase):
             "form_factor": "DigitalAudioDisplayDevice", "hardware_id": "ROOT\\MEDIA\\0000", "status": "Invalid request"}])
         self.assertNotIn("headphones\"", run.stdout.replace("Headphones", ""))
 
+    def test_a_failure_is_named_without_the_path_it_met(self):
+        pwsh = os.environ.get("SSR_TEST_PWSH") or shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("set SSR_TEST_PWSH to run the script")
+        with tempfile.TemporaryDirectory(prefix="somebody") as folder:
+            # A log that is listed and cannot be read.
+            try:
+                Path(folder, "appservice_20261230.log").symlink_to(Path(folder, "gone"))
+            except OSError:
+                self.skipTest("no symbolic links here")
+            run = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Logs", folder],
+                                 capture_output=True, text=True, check=True)
+        errors = json.loads(run.stdout)["errors"]
+        self.assertTrue(any(one.startswith("logs: ") for one in errors), errors)
+        self.assertNotIn("somebody", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

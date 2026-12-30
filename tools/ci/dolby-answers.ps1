@@ -59,7 +59,12 @@ function Read-Setup([string[]] $files) {
     }
 }
 
-function Add-Problem([string] $step, $record) { $script:report.errors += "${step}: $($record.Exception.GetType().Name) $($record.Exception.Message)" }
+# Without Windows' message: it can hold a path with the account's name or a
+# device's serial number.
+function Add-Problem([string] $step, $record) {
+    $reason = $record.Exception.GetBaseException()
+    $script:report.errors += '{0}: {1} (0x{2:X8}), line {3}' -f $step, $reason.GetType().Name, $reason.HResult, $record.InvocationInfo.ScriptLineNumber
+}
 
 $answers = @{}
 try {
