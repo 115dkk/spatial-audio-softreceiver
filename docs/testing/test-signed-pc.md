@@ -406,7 +406,7 @@ Dolby Access의 답과 별개로 다음도 확인했습니다.
 **가장 필요한 것은 홈 시어터가 켜지는 출력이 있는 PC의 기록입니다.** 특히 가상 출력 장치에서 켜진다면 우리 출력과 바로 비교할 수 있습니다. 아래는 관리자 권한이 필요 없고 설정도 바꾸지 않습니다.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\dolby-answers.ps1 > dolby-answers.json
+powershell -ExecutionPolicy Bypass -File .\dolby-answers.ps1 -Out dolby-answers.json
 ```
 
 출력마다 Dolby Access가 Windows에 답한 것(`answers`), 지금 켜진 공간 형식(`active_format`), 드라이버의 종류, 같은 커넥터에 모니터가 있는지(`monitor`)를 적고, Dolby Access에서 형식을 고른 결과(`setup`)를 덧붙입니다. 장치 이름이 들어가니 공개된 곳에 올리기 전에 확인하십시오. 일련번호와 계정 이름은 들어가지 않습니다.
@@ -453,7 +453,7 @@ SpatialAudioLab의 소스를 본 분도 스크립트의 출력 파일과 Windows
 - 켠 뒤 재생 중의 형식(`formats[].name`)이 `IEC 61937 MAT 2.0` 또는 `IEC 61937 MAT 2.1` (8채널 192 kHz 컨테이너)
 - 그 엔드포인트의 `byte_pos_discontinuities`, `overrun_records`, `lost_bytes`가 모두 0. 새 핸들은 알려진 FormatChange와 현재 StreamStart를 repeat로 재진술하고 다음 data를 discontinuity로 표시하며, 오버런 뒤에는 Overrun → 반복 FormatChange → 반복 현재 StreamStart/Stop 순서여야 합니다.
 
-Windows 11 26H2(빌드 26300)에서는 1단계의 목록 대신 같은 화면의 **형식** 목록에 "Dolby Atmos for home theater"가 있습니다. 지금은 여기서 골라도 켜지지 않는 것이 알려진 결과입니다(위의 표). 고른 뒤 `spatial-format.ps1 -Endpoint 0`의 `active`가 `none`이면 그 결과이니 녹화는 건너뛰고 `dolby-answers.ps1`의 출력을 결과에 붙이십시오. `DolbyAtmosForHomeTheater`면 새로운 결과이니 3번부터 그대로 진행하고 꼭 알려 주십시오.
+Windows 11 26H2(빌드 26300)에서는 1단계의 목록 대신 같은 화면의 **형식** 목록에 "Dolby Atmos for home theater"가 있습니다. 지금은 여기서 골라도 켜지지 않는 것이 알려진 결과입니다(위의 표). 고른 뒤 `spatial-format.ps1 -Endpoint 0`(엔드포인트 1을 시험할 때는 1)의 `active`가 `none`이면 그 결과이니 녹화는 건너뛰고 `dolby-answers.ps1`의 출력을 결과에 붙이십시오. `DolbyAtmosForHomeTheater`면 새로운 결과이니 3번부터 그대로 진행하고 꼭 알려 주십시오.
 
 목록에 없으면 그 자체가 중요한 결과입니다. 스크린샷과 `collect.ps1` 결과를 보내 주십시오. 목록에는 있는데 고르면 오류가 나거나 다른 형식으로 되돌아가는 경우도 같습니다. 화면에 나온 문구를 그대로 적어 주십시오.
 

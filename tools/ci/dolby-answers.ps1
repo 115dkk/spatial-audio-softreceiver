@@ -5,15 +5,18 @@
 # output that home theater does work on, next to ours, may show what the answer
 # goes by.
 #
-#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File dolby-answers.ps1
+#   powershell.exe -NoProfile -ExecutionPolicy Bypass -File dolby-answers.ps1 -Out dolby-answers.json
 #
 # Reads Dolby Access's own logs, the registry and the public spatial sound API
 # (spatial-format.ps1, which has to be in the same folder); it changes nothing
-# and needs no administrator. Prints one JSON object. Device names are in it;
+# and needs no administrator. Writes one JSON object to -Out, as UTF-8, or
+# prints it: Windows PowerShell 5.1 garbles a name that is not in English when
+# it redirects another PowerShell's output. Device names are in it;
 # serial numbers and account names are not. Windows PowerShell 5.1.
 param(
     # Where Dolby Access keeps its logs, if not in this user's profile.
-    [string] $Logs = ''
+    [string] $Logs = '',
+    [string] $Out = ''
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
@@ -52,7 +55,12 @@ function Read-Setup([string[]] $files) {
                 if ($entry) { $entry; $entry = $null }
                 if ($line -match 'Setting codec (\w+)') { $entry = [ordered]@{ time = $line.Substring(1, 19); result = $Matches[1] } }
             } elseif ($entry -and $line -match '^\s+(Codec|Form Factor|Hardware ID|Status|Status details): (.*)$') {
-                $entry[$Matches[1].ToLowerInvariant().Replace(' ', '_')] = $Matches[2].Trim()
+                $name = $Matches[1].ToLowerInvariant().Replace(' ', '_')
+                $value = $Matches[2].Trim()
+                # It is the path of one device, whose last part can be a serial
+                # number; and a message can quote a file's path.
+                if ($name -eq 'hardware_id') { $value = ($value.Split('\') | Select-Object -First 2) -join '\' }
+                $entry[$name] = $value -replace '([A-Za-z]:|\\)\\?[^\s''"]*\\.*$', '(path)'
             }
         }
         if ($entry) { $entry }
@@ -76,8 +84,8 @@ try {
         }
     }
     if ($Logs) {
-        $asked = @(Get-ChildItem (Join-Path $Logs '*') -Include 'appservice_*.log' | Sort-Object Name | ForEach-Object FullName)
-        $chosen = @(Get-ChildItem (Join-Path $Logs '*') -Include 'DolbyAccess_*.log' | Sort-Object Name | ForEach-Object FullName)
+        $asked = @(Get-ChildItem (Join-Path $Logs '*') -Include 'appservice_*.log' | Where-Object Name -Match '^appservice_\d{8}\.log$' | Sort-Object Name | ForEach-Object FullName)
+        $chosen = @(Get-ChildItem (Join-Path $Logs '*') -Include 'DolbyAccess_*.log' | Where-Object Name -Match '^DolbyAccess_\d{8}\.log$' | Sort-Object Name | ForEach-Object FullName)
         $report.logs = @($asked + $chosen | ForEach-Object { Split-Path -Leaf $_ })
         if ($asked) { $answers = Read-Answers $asked }
         if ($chosen) { $report.setup = @(Read-Setup $chosen | Select-Object -Last 12) }
@@ -122,8 +130,10 @@ try {
             home_theater_listed = $null
             answers = $answers[$id]
         }
-        # {2}.\\?\... or {1}.ROOT\MEDIA\0000: the device the output belongs to.
+        # {1}.ROOT\MEDIA\0000, or {2}.\\?\root#media#0000#{class}\pin: the
+        # device the output belongs to.
         $path = "$($props.'{b3f8fa53-0004-438e-9003-51a46e139bfc},2')" -replace '^\{\d+\}\.', ''
+        if ($path -match '^\\\\\?\\([^#]+)#([^#]+)#([^#]+)#') { $path = $Matches[1..3] -join '\' }
         if ($path) {
             $parts = $path.Split('\')
             $one.device = ($parts | Select-Object -First 2) -join '\'
@@ -147,6 +157,13 @@ try {
         $report.outputs += $one
     }
 } catch { Add-Problem 'outputs' $_ }
-# Without the registry (a folder of logs from elsewhere), the answers alone.
-if (-not $report.outputs) { $report.outputs = @($answers.Keys | Sort-Object | ForEach-Object { [ordered]@{ id = $_; answers = $answers[$_] } }) }
-ConvertTo-Json -InputObject $report -Depth 6
+# Of an output that Windows no longer lists (its driver is gone, or the logs
+# are from elsewhere), the answers are all there is.
+$shown = @($report.outputs | ForEach-Object { $_.id })
+$report.outputs += @($answers.Keys | Where-Object { $_ -notin $shown } | Sort-Object | ForEach-Object { [ordered]@{ id = $_; state = 'unknown'; answers = $answers[$_] } })
+$json = ConvertTo-Json -InputObject $report -Depth 6
+if ($Out) {
+    $file = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+    [IO.File]::WriteAllText($file, $json, (New-Object Text.UTF8Encoding($false)))
+    "wrote $(@($report.outputs).Count) outputs to $file"
+} else { $json }

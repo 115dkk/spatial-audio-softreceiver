@@ -129,7 +129,12 @@ try {
     if (-not (Test-Path -LiteralPath $xml)) { throw 'tracerpt wrote no XML' }
 
     $processes = @{}
-    foreach ($p in Get-Process -ErrorAction SilentlyContinue) { $processes[[string]$p.Id] = $p.ProcessName }
+    $born = @{}
+    foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
+        $processes[[string]$p.Id] = $p.ProcessName
+        # Windows does not tell it of every process.
+        try { $born[[string]$p.Id] = $p.StartTime.ToUniversalTime() } catch { continue }
+    }
     $ns = [System.Xml.Linq.XNamespace]'http://schemas.microsoft.com/win/2004/08/events/event'
     $settings = New-Object System.Xml.XmlReaderSettings
     $settings.CheckCharacters = $false
@@ -167,15 +172,19 @@ try {
                     $fields[$field] = if ($extra) { Protect-ServiceValue $field $d.Value } else { $d.Value }
                 }
             }
+            $time = ([datetime]$system.Element($ns + 'TimeCreated').Attribute('SystemTime').Value).ToUniversalTime()
             if ($extra -and $fields.Contains('procId')) {
                 $asker = $processes[$fields['procId']]
+                # The list is made after the recording. Windows gives the
+                # number of a process that has ended to another one.
+                if ($born[$fields['procId']] -gt $time) { $asker = $null }
                 $fields['asker'] = if ($asker -in $Askers) { $asker } elseif ($asker) { 'other' } else { 'ended' }
             }
             $execution = $system.Element($ns + 'Execution')
             $id = [string]$execution.Attribute('ProcessID').Value
             $process = if ($processes[$id] -in 'audiodg', 'svchost') { $processes[$id] } else { 'other' }
             $events.Add([ordered]@{
-                time = ([datetime]$system.Element($ns + 'TimeCreated').Attribute('SystemTime').Value).ToUniversalTime().ToString('HH:mm:ss.fff')
+                time = $time.ToString('HH:mm:ss.fff')
                 process = $process
                 provider = ($names[$guid] -replace '^Microsoft\.Windows\.Audio\.', '')
                 event = $eventName
@@ -185,7 +194,11 @@ try {
     } finally { $reader.Dispose() }
     $result.events = $events.ToArray()
 } catch {
-    $result.error = $_.Exception.Message
+    # Our own words as they are; of Windows' only the kind, since a message can
+    # hold a path with the account's name.
+    $reason = $_.Exception
+    $result.error = if ($reason.GetType() -eq [Management.Automation.RuntimeException]) { $reason.Message }
+        else { '{0} (0x{1:X8}), line {2}' -f $reason.GetBaseException().GetType().Name, $reason.GetBaseException().HResult, $_.InvocationInfo.ScriptLineNumber }
     & logman.exe stop $session -ets 2>&1 | Out-Null
 } finally {
     if ($null -eq $result.spatial.after) { $result.spatial.after = Get-SpatialSnapshot }

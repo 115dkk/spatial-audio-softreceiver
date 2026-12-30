@@ -36,12 +36,17 @@ class DolbyAnswersTests(unittest.TestCase):
                 + answer("02:00:00", ID, "DolbyAtmosForHomeTheater", False), encoding="utf-8")
             Path(folder, "DolbyAccess_20261230.log").write_text(
                 "[2026/12/30 01:30:00.671][ERR][AudioEndpointService.cs+<_sendLogFailed>]::[AppCenter] Setting codec failed\n"
-                "\tCodec: DolbyAtmosForHomeTheater\n\tForm Factor: DigitalAudioDisplayDevice\n\tHardware ID: ROOT\\MEDIA\\0000\n"
-                "\tStatus: Invalid request\n"
+                "\tCodec: DolbyAtmosForHomeTheater\n\tForm Factor: DigitalAudioDisplayDevice\n\tHardware ID: USB\\VID_1234&PID_5678\\SN42\n"
+                "\tStatus: Invalid request\n\tStatus details: Cannot open C:\\Users\\some body\\x.dat\n"
                 "[2026/12/30 01:30:00.700][INF][AudioEndpointService.cs+<x>]::Device: somebody's headphones\n", encoding="utf-8")
-            run = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Logs", folder],
-                                 capture_output=True, text=True, check=True)
-        report = json.loads(run.stdout)
+            # Not a name the app gives.
+            Path(folder, "appservice_20261230_someone.log").write_text(answer("03:00:00", ID, "DolbyAtmosForHomeTheater", True), encoding="utf-8")
+            out = Path(folder, "answers.json")
+            subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Logs", folder, "-Out", str(out)],
+                           capture_output=True, text=True, check=True)
+            said = out.read_text(encoding="utf-8")
+        report = json.loads(said)
+        self.assertEqual(report["logs"], ["appservice_20261230.log", "DolbyAccess_20261230.log"])
         outputs = {one["id"]: one["answers"] for one in report["outputs"]}
         self.assertEqual(outputs[ID]["DolbyAtmosForHomeTheater"], {
             "capable": False, "sku": "Retail", "last": "2026/12/30 02:00:00", "said_true": 1, "said_false": 1})
@@ -49,8 +54,10 @@ class DolbyAnswersTests(unittest.TestCase):
         self.assertTrue(outputs[OTHER]["DolbyAtmosForHomeTheater"]["capable"])
         self.assertEqual(report["setup"], [{
             "time": "2026/12/30 01:30:00", "result": "failed", "codec": "DolbyAtmosForHomeTheater",
-            "form_factor": "DigitalAudioDisplayDevice", "hardware_id": "ROOT\\MEDIA\\0000", "status": "Invalid request"}])
-        self.assertNotIn("headphones\"", run.stdout.replace("Headphones", ""))
+            "form_factor": "DigitalAudioDisplayDevice", "hardware_id": "USB\\VID_1234&PID_5678", "status": "Invalid request",
+            "status_details": "Cannot open (path)"}])
+        for private in ("somebody", "some body", "someone", "SN42"):
+            self.assertNotIn(private, said)
 
     def test_a_failure_is_named_without_the_path_it_met(self):
         pwsh = os.environ.get("SSR_TEST_PWSH") or shutil.which("pwsh")

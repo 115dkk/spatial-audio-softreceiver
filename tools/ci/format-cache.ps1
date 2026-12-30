@@ -39,14 +39,31 @@ function Read-Entries([byte[]] $bytes) {
     $next = 36
     for ($i = 0; $i -lt $count; $i++) {
         $at = $next + 20
-        if ($at + 40 -gt $bytes.Length) { break }
+        if ($at + 18 -gt $bytes.Length) { throw "the list says $count entries and ends after $i" }
         # 22 for PCM; an IEC 61937 format has twelve bytes more.
-        $next = $at + 18 + [BitConverter]::ToUInt16($bytes, $at + 16)
+        $extra = [BitConverter]::ToUInt16($bytes, $at + 16)
+        $next = $at + 18 + $extra
+        if ($next -gt $bytes.Length) { throw "the list ends inside entry $($i + 1) of $count" }
+        $tag = [BitConverter]::ToUInt16($bytes, $at)
+        if ($tag -ne 0xfffe -or $extra -lt 22) {
+            # A plain WAVEFORMATEX names its format by the tag alone.
+            $entries += [ordered]@{
+                format = 'tag-{0:x4}' -f $tag
+                channels = [BitConverter]::ToUInt16($bytes, $at + 2)
+                rate = [BitConverter]::ToUInt32($bytes, $at + 4)
+                bits = [BitConverter]::ToUInt16($bytes, $at + 14)
+                valid_bits = $null
+                mask = $null
+            }
+            continue
+        }
+        $sub = [guid]::new([byte[]]$bytes[($at + 24)..($at + 39)]).ToString()
         $data1 = [BitConverter]::ToUInt32($bytes, $at + 24)
-        $family = [BitConverter]::ToUInt16($bytes, $at + 28)
-        $name = if ($family -eq 0x0cea) {
+        $name = if ($sub -like '*-0cea-0010-8000-00aa00389b71' -and $data1 -le 0xffff) {
             if ($Mat.ContainsKey([int]$data1)) { $Mat[[int]$data1] } elseif ($Iec.ContainsKey([int]$data1)) { $Iec[[int]$data1] } else { 'iec61937-{0:x4}' -f $data1 }
-        } elseif ($Named.ContainsKey([int]$data1)) { $Named[[int]$data1] } else { 'wave-{0:x4}' -f $data1 }
+        } elseif ($sub -like '*-0000-0010-8000-00aa00389b71' -and $data1 -le 0xffff) {
+            if ($Named.ContainsKey([int]$data1)) { $Named[[int]$data1] } else { 'wave-{0:x4}' -f $data1 }
+        } else { $sub }
         $entries += [ordered]@{
             format = $name
             channels = [BitConverter]::ToUInt16($bytes, $at + 2)
