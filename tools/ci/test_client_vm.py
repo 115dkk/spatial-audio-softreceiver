@@ -56,6 +56,13 @@ class ClientVmTests(unittest.TestCase):
         for path in ("/missing", "/../secret", "/..%2fsecret", "/", "/.."):
             self.assertEqual(self.ask("GET", path), (404, b""), path)
 
+    def test_a_setup_that_stopped_is_restarted_once(self):
+        frozen = host.Frozen()
+        self.assertFalse(any(frozen.see(bytes([minute])) for minute in range(9)))
+        same = [frozen.see(b"spinner") for _ in range(20)]
+        self.assertEqual(same.index(True), 5)
+        self.assertEqual(sum(same), 1)
+
     def test_results_stay_in_one_folder(self):
         self.assertEqual(self.ask("PUT", "/out/api-trace.json", b"{}")[0], 200)
         self.assertEqual((self.machine.out / "api-trace.json").read_bytes(), b"{}")

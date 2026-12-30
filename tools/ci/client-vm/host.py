@@ -123,6 +123,7 @@ class Machine:
     def picture(self, name):
         target = (self.out / f"{name}.png").resolve()
         self.qmp.run("screendump", filename=str(target), format="png")
+        return target
 
     def press(self, *keys):
         self.qmp.run("send-key", keys=[{"type": "qcode", "data": key} for key in keys])
@@ -136,6 +137,7 @@ class Machine:
             time.sleep(1)
             self.press("ret")
         last = 0
+        frozen = Frozen()
         while self.verdict is None:
             time.sleep(2)
             minutes = (time.monotonic() - self.started) / 60
@@ -145,7 +147,10 @@ class Machine:
             elif int(minutes) > last:
                 last = int(minutes)
                 try:
-                    self.picture(f"minute-{last:03}")
+                    shown = self.picture(f"minute-{last:03}").read_bytes()
+                    if self.heard is None and frozen.see(shown):
+                        self.say("the picture has not changed for five minutes: restarting the machine")
+                        self.qmp.run("system_reset")
                 except RuntimeError as error:
                     self.say(str(error))
                 if last % 5 == 0 and self.heard is None:
@@ -169,6 +174,23 @@ class Machine:
             except subprocess.TimeoutExpired:
                 process.kill()
         return self.verdict
+
+
+class Frozen:
+    """Whether setup has stopped, told once. Its spinner turns all the time: a
+    healthy one never showed the same picture two minutes in a row, and one
+    that had stopped on "Sit back and relax" showed it for 32."""
+
+    def __init__(self):
+        self.last, self.times, self.told = None, 0, False
+
+    def see(self, picture):
+        self.times = self.times + 1 if picture == self.last else 0
+        self.last = picture
+        if self.times < 5 or self.told:
+            return False
+        self.told = True
+        return True
 
 
 def handler(machine):
