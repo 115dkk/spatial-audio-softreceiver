@@ -104,7 +104,7 @@ function Read-SpatialFormat($result, [string] $deviceId, $api) {
         if (-not $subtype) { return 'none' }
         $key = if ($All) { $subtype.Trim('{}') } else { $subtype }
         # An output without a spatial format answers with a GUID of zeros.
-        if ($All -and ($subtype -as [guid]) -eq [guid]::Empty) { return 'none' }
+        if (($subtype -as [guid]) -eq [guid]::Empty) { return 'none' }
         if ($api.Names[$key]) { return $api.Names[$key] }
         if ($All -and -not ($subtype -as [guid])) { throw 'unexpected spatial subtype' }
         $subtype

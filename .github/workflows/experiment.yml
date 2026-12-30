@@ -38,4 +38,9 @@ jobs:
         run: |
           ./tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHomeTheater
           Start-Sleep -Seconds 40
-          ./tools/ci/dolby-answers.ps1
+          $out = "$env:RUNNER_TEMP\answers.json"
+          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/dolby-answers.ps1 -Out $out
+          Get-Content -Raw -Encoding UTF8 $out
+          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/format-cache.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/spatial-format.ps1 -Endpoint 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/spatial-trace.ps1 -Seconds 5 -Out "$env:RUNNER_TEMP\trace.json"
