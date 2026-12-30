@@ -127,8 +127,9 @@ class Machine:
     def press(self, *keys):
         self.qmp.run("send-key", keys=[{"type": "qcode", "data": key} for key in keys])
 
-    def run(self, patience, limit):
-        """`patience` minutes until the guest first speaks, `limit` in all."""
+    def run(self, patience, silence, limit):
+        """Minutes: `patience` until the guest first speaks, `silence` between
+        its words after that, `limit` in all."""
         # "Press any key to boot from CD or DVD", which is asked once more
         # after setup restarts; by then the disk comes first.
         for _ in range(15):
@@ -153,6 +154,9 @@ class Machine:
                 self.verdict = f"failed: {limit} minutes are up"
             if self.verdict is None and self.heard is None and minutes > patience:
                 self.verdict = f"failed: the guest said nothing in {patience} minutes"
+            # Its longest step takes three.
+            if self.verdict is None and self.heard and time.monotonic() - self.heard > 60 * silence:
+                self.verdict = f"failed: the guest has been silent for {silence} minutes"
         self.say(f"done: {self.verdict}")
         try:
             self.picture("end")
@@ -223,12 +227,13 @@ def main():
     parser.add_argument("--out", required=True, help="where its results go")
     parser.add_argument("--work", default="work", help="the machine's disk and state")
     parser.add_argument("--patience", type=float, default=40, help="minutes until the guest first speaks")
+    parser.add_argument("--silence", type=float, default=12, help="minutes it may stay silent after that")
     parser.add_argument("--limit", type=float, default=110, help="minutes in all")
     options = parser.parse_args()
     machine = Machine(options)
     server = ThreadingHTTPServer(("127.0.0.1", 8080), handler(machine))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    verdict = machine.run(options.patience, options.limit)
+    verdict = machine.run(options.patience, options.silence, options.limit)
     server.shutdown()
     return 0 if verdict == "ok" else 1
 

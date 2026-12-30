@@ -7,40 +7,74 @@ concurrency:
   cancel-in-progress: true
 jobs:
   kit:
-    name: kit (${{ matrix.driver }})
     runs-on: windows-2022
-    strategy:
-      matrix:
-        driver: [as-is]
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.driver == 'no-profile4'
-        shell: bash
-        run: git apply --ignore-whitespace tools/ci/experiment/no-profile4.patch && git diff --stat
       - shell: pwsh
-        run: ./tools/build-driver.ps1 -Configuration Release -Platform x64
+        run: ./tools/build-driver.ps1 -Configuration Release -Platform ARM64
       - shell: pwsh
-        run: ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/x64 -Version "exp-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch x64
+        run: ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/ARM64 -Version "exp-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch ARM64
       - uses: actions/upload-artifact@v7
         with:
-          name: kit-${{ matrix.driver }}
+          name: kit
           path: ${{ runner.temp }}/kit/*.zip
           retention-days: 3
-  ask:
-    name: first answer
+  # Who names the encoder when a person picks home theater from a format list,
+  # on a Windows that takes it: the page or the audio service?
+  panel:
+    name: the control panel on 26200
     needs: kit
-    runs-on: windows-2025
-    timeout-minutes: 40
+    runs-on: windows-11-arm
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/rust-toolchain
+      - shell: bash
+        run: cargo build --locked --release -p ssr-live
       - uses: actions/download-artifact@v7
         with:
-          name: kit-as-is
+          name: kit
           path: ${{ runner.temp }}/kit
       - uses: ./.github/actions/audio-services
-      - name: Ask
+      - name: Driver
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
           Expand-Archive (Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1).FullName $expanded -Force
-          ./tools/ci/experiment/first-answer.ps1 -Kit (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName
+          & (Join-Path (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName 'install.ps1') -AllowWithoutTestSigning
+          if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
+      - name: Dolby Access
+        shell: pwsh
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
+            Repair-WinGetPackageManager -Latest -Force
+            $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
+          }
+          winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
+          if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
+      - name: The device format alone, which brings the licence
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'out/format') -Format mat21-profile4
+      - name: The old control panel
+        if: ${{ !cancelled() }}
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'out/panel') -Format script -Choose tools/ci/client-vm/choose-in-control-panel.ps1
+      - name: The public API
+        if: ${{ !cancelled() }}
+        timeout-minutes: 6
+        shell: pwsh
+        run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'out/api') -Format api
+      # No dumps: what Windows put into MAT is not published (ADR 0049).
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: panel
+          path: |
+            ${{ runner.temp }}/out/**/*.json
+            ${{ runner.temp }}/out/**/*.png
+            ${{ runner.temp }}/out/**/*.out
+          retention-days: 7
