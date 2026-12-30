@@ -12,6 +12,10 @@ const SKINS: [Skin; 4] = [Skin::Standard, Skin::Pedal, Skin::Console, Skin::Play
 /// High enough for every skin's map. None without a Vulkan driver: then there is nothing to compare.
 fn open(scene: Scene) -> Option<Stage> {
     let mut stage = Stage::open(scene.size(1280., 2600.), |screen, window, cx| {
+        // The console's status history shows the time of day, and two pictures
+        // of one page can lie on both sides of a minute.
+        skin_console::hold_clock(cx, 12, 0);
+        skin_playground::hold_tips(cx, 0);
         screen::view(screen, window, cx).into()
     });
     stage.last_picture().is_ok().then_some(stage)
