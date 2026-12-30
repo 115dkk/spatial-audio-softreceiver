@@ -75,16 +75,20 @@ try {
     $null = [Win]::PostMessage($properties, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
     $dialog = Wait-Dialog '^Spatial SoftReceiver Properties$'
     Start-Sleep -Seconds 1
+    # General, Supported Formats, Levels, Advanced, Spatial sound on build
+    # 26300. The pages have no title of their own, so the one with sample
+    # rates to choose from is Advanced.
     $advanced = $null
+    $last = [IntPtr]::Zero
     for ($index = 0; $index -lt 8; $index++) {
         $null = [Win]::Send($dialog, 0x0465, $index, 0)                    # PSM_SETCURSEL
         Start-Sleep -Milliseconds 700
         $page = Get-Page $dialog
-        $name = [Win]::Text($page)
-        if ($answer.pages.Contains($name)) { break }
-        $answer.pages[$name] = @(Get-Boxes $page | ForEach-Object { "[$(Get-Current $_)] of " + ((Get-Items $_) -join '; ') })
+        if ($page -eq $last) { break }
+        $last = $page
+        $answer.pages["$index"] = @(Get-Boxes $page | ForEach-Object { "[$(Get-Current $_)] of " + ((Get-Items $_) -join '; ') })
         Save-Picture "panel-page-$index"
-        if ($name -match '^Advanced') { $advanced = $index }
+        if ("$($answer.pages["$index"])" -match '\d Hz') { $advanced = $index }
     }
     if ($null -eq $advanced) { throw 'the output has no Advanced page' }
     $null = [Win]::Send($dialog, 0x0465, $advanced, 0)
