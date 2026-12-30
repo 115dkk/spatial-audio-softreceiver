@@ -61,6 +61,8 @@ pub const NAMES: &[&str] = &[
     "ready-start-failed",
     "ready-kernel-streaming",
     "ready-routing-unavailable",
+    "ready-silent",
+    "running-silent",
     "running-asio",
     "running-asio-clock-fault",
     "running-asio-fault",

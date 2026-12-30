@@ -10,6 +10,7 @@ use crate::{
     format::{describe_output_mode, describe_unsupported},
     power::lit_lanes,
     profile::kind_name,
+    silent::silent,
     status::endpoint_name,
 };
 pub use history::*;
@@ -47,12 +48,13 @@ pub struct Health {
     pub detail: Option<String>,
     pub action: Option<HealthAction>,
 }
-/// A current problem and where to inspect it, if applicable.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A current problem and where to inspect it, or what to do about it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Issue {
     pub title: String,
     pub detail: Option<String>,
     pub go: Option<(Tab, Option<&'static str>)>,
+    pub fix: Option<(Intent, &'static str)>,
 }
 
 /// Kind plus the active BRIR basename, correction title or speaker layout.
@@ -79,7 +81,16 @@ pub fn listening(t: &Text, s: &Snapshot) -> String {
 
 /// Current problems only, most important first. Cumulative counters are not faults.
 pub fn issues(t: &Text, s: &Snapshot, engine: Option<&EngineStatus>) -> Vec<Issue> {
-    let mut found = vec![];
+    // An output nothing comes through goes before whatever is only worse.
+    let mut found: Vec<_> = silent(t, s)
+        .into_iter()
+        .map(|it| Issue {
+            fix: Some((it.intent(), it.action)),
+            title: it.title,
+            detail: it.detail.map(Into::into),
+            go: None,
+        })
+        .collect();
     let running = s.phase == Phase::Running;
     let live = engine.filter(|_| running);
     if s.asio.enabled
@@ -90,12 +101,14 @@ pub fn issues(t: &Text, s: &Snapshot, engine: Option<&EngineStatus>) -> Vec<Issu
                 title: format!("{}: {}", t.asio, t.status.asio_failed),
                 detail: Some(reason.clone()),
                 go: Some((Tab::Settings, Some("cn-sec-asio"))),
+                fix: None,
             });
         } else if a.clock_fault {
             found.push(Issue {
                 title: format!("{}: {}", t.asio, t.console.clock_stand_in),
                 detail: Some(t.status.asio_clock_fault.into()),
                 go: None,
+                fix: None,
             });
         }
     }
@@ -114,6 +127,7 @@ pub fn issues(t: &Text, s: &Snapshot, engine: Option<&EngineStatus>) -> Vec<Issu
                     title: (t.console.issue_unsupported)(&name(lane)),
                     detail: Some(describe_unsupported(t, reason).into()),
                     go: None,
+                    fix: None,
                 });
             }
         }
@@ -127,6 +141,7 @@ pub fn issues(t: &Text, s: &Snapshot, engine: Option<&EngineStatus>) -> Vec<Issu
                     title: format!("{}: {}", name(lane), capture_state_word(t, v.state)),
                     detail: Some(app_label(&v.exe, &v.display_name)),
                     go: None,
+                    fix: None,
                 });
             }
         }
@@ -141,6 +156,7 @@ pub fn issues(t: &Text, s: &Snapshot, engine: Option<&EngineStatus>) -> Vec<Issu
             title: format!("{}: {message}", name(v.endpoint)),
             detail: None,
             go: Some((Tab::Upmix, None)),
+            fix: None,
         });
     }
     if let Some(e) = live
@@ -150,6 +166,7 @@ pub fn issues(t: &Text, s: &Snapshot, engine: Option<&EngineStatus>) -> Vec<Issu
             title: format!("{}: {}", t.meters.output_mode, describe_output_mode(t, e)),
             detail: None,
             go: None,
+            fix: None,
         });
     }
     found
@@ -170,7 +187,10 @@ fn issue_health(m: &Moment, fallback: Option<String>) -> Option<Health> {
         }
         detail += &more;
     }
-    let action = first.go.map(|(tab, section)| {
+    let fix = first
+        .fix
+        .map(|(intent, label)| HealthAction::Intent { intent, label });
+    let show = first.go.map(|(tab, section)| {
         let name = match tab {
             Tab::Status => t.console.overview,
             Tab::Profile => t.nav.profile,
@@ -187,7 +207,7 @@ fn issue_health(m: &Moment, fallback: Option<String>) -> Option<Health> {
         tone: Tone::Warning,
         title: first.title,
         detail: (!detail.is_empty()).then_some(detail),
-        action,
+        action: fix.or(show),
     })
 }
 fn error_action(m: &Moment) -> Option<HealthAction> {

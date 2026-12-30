@@ -444,6 +444,17 @@ pub(crate) fn build(name: &str, language: Language) -> Option<Snapshot> {
             }),
             ..running(language)
         },
+        // Home theater chosen in Windows' format list, which turned nothing
+        // on: no sound comes through that output (ADR 0051).
+        "ready-silent" => Snapshot {
+            silent_endpoints: vec![0],
+            ..ready(language)
+        },
+        // On two outputs, one after the other put right.
+        "running-silent" => Snapshot {
+            silent_endpoints: vec![0, 1],
+            ..running(language)
+        },
         // The output clock stopped under a 5.1 DAW: the stand-in clock
         // drives it and the output found its queue empty meanwhile.
         "running-asio-clock-fault" => Snapshot {

@@ -93,6 +93,32 @@ fn health_prioritizes_transitions_errors_and_reconnection() {
 }
 
 #[test]
+fn an_output_without_sound_comes_first_with_its_way_back() {
+    for lang in LANGS {
+        let t = ssr_i18n::screen_text(lang, Skin::Console);
+        let mut s = snapshot("running-silent", lang).unwrap();
+        s.upmix = snapshot("running-upmix-fallback", lang).unwrap().upmix;
+        let mut ctrl = Controller::new(s, Tab::Status);
+        let h = health(&ctrl.moment());
+        assert_eq!(h.tone, Tone::Warning);
+        assert_eq!(h.title, (t.silent.title)(&t.names.endpoint_main));
+        let detail = h.detail.unwrap();
+        assert!(detail.starts_with(t.silent.detail));
+        // The second output and the upmixer wait behind it.
+        assert!(detail.ends_with(&(t.console.more_issues)(&2)));
+        assert_eq!(
+            h.action,
+            Some(HealthAction::Intent {
+                intent: Intent::RestoreFormat(0),
+                label: t.silent.action
+            })
+        );
+        ctrl.show(snapshot("running-apps", lang).unwrap());
+        assert_eq!(health(&ctrl.moment()).tone, Tone::On);
+    }
+}
+
+#[test]
 fn issues_are_current_and_ordered_not_cumulative() {
     for lang in LANGS {
         let mut s = snapshot("running-asio-fault", lang).unwrap();

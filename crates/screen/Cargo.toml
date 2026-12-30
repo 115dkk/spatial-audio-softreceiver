@@ -21,4 +21,5 @@ skin-standard.workspace = true
 ssr-types.workspace = true
 
 [dev-dependencies]
+ssr-i18n.workspace = true
 screen-kit = { workspace = true, features = ["stage"] }
