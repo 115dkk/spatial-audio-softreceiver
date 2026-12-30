@@ -142,7 +142,12 @@ Step 'The endpoint as installed' { Save-State 'installed'; Shot 'desktop' }
 Step 'winget' {
     "as installed: $(& winget --version)"
     Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
-    Repair-WinGetPackageManager -Latest -Force
+    # It asks api.github.com which one is the latest, and a new Windows was
+    # once refused there. The winget it came with cannot open the Store.
+    foreach ($wait in 15, 30, 60, 120, 0) {
+        try { Repair-WinGetPackageManager -Latest -Force; break }
+        catch { if (-not $wait) { throw }; "again in $wait s: $($_.Exception.Message)"; Start-Sleep -Seconds $wait }
+    }
     $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
     "now: $(& winget --version)"
 }
