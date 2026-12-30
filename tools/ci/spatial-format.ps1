@@ -175,7 +175,9 @@ function Get-SpatialSnapshot {
     try {
         foreach ($key in Get-ChildItem -LiteralPath $render) {
             try {
-                if ($key.GetValue('DeviceState') -ne 1) { continue }
+                # DEVICE_STATE_* is in the lowest four bits. Windows can keep
+                # more above them (0x10000001 on a PC with build 26300).
+                if (($key.GetValue('DeviceState') -band 0xf) -ne 1) { continue }
                 $id = '{0.0.0.00000000}.' + ([guid]$key.PSChildName).ToString('B')
             } catch { Add-ProbeError $report 'render endpoint state' $_.Exception; continue }
             $one = [ordered]@{ id = $id; ours = $ours[$id]; spatial_supported = $null; active = $null

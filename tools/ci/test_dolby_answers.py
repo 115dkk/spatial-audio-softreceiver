@@ -75,6 +75,14 @@ class DolbyAnswersTests(unittest.TestCase):
         self.assertTrue(any(one.startswith("logs: ") for one in errors), errors)
         self.assertNotIn("somebody", run.stdout)
 
+    def test_a_state_with_more_bits_is_the_state_everywhere(self):
+        """0x10000001 is an active output: every reader of the registry's value masks it."""
+        readers = [path for path in SCRIPT.parent.glob("*.ps1") if "MMDevices\\Audio" in path.read_text(encoding="utf-8-sig")
+                   and "DeviceState" in path.read_text(encoding="utf-8-sig")]
+        self.assertGreaterEqual(len(readers), 4)
+        for path in readers:
+            self.assertIn("-band 0xf)", path.read_text(encoding="utf-8-sig"), path.name)
+
 
 if __name__ == "__main__":
     unittest.main()
