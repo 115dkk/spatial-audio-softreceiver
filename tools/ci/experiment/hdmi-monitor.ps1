@@ -49,13 +49,22 @@ $answers = {
 }
 # Reading the formats makes Windows ask. Only then is anything chosen: a
 # request before the first answer goes through whatever it will be.
-$limit = (Get-Date).AddSeconds(150)
+& (Join-Path $ci 'ks-trace.ps1') -Start -Label first
+& (Join-Path $ci 'property-reads.ps1') -Start -Label first -MaxMB 400
+$limit = (Get-Date).AddSeconds(90)
 do {
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $format -All | Out-Null
     Start-Sleep -Seconds 5
-    $report = & $answers
-    $told = @($report.outputs | Where-Object { $_.answers.DolbyAtmosForHomeTheater })
-} while ($told.Count -lt 3 -and (Get-Date) -lt $limit)
+    $told = @(Get-Content "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*\LocalCache\appservice_*.log" -ErrorAction SilentlyContinue | Select-String 'MediaCodecName: DolbyAtmosForHomeTheater').Count
+} while ($told -lt 3 -and (Get-Date) -lt $limit)
+& (Join-Path $ci 'property-reads.ps1') -End -Label first
+Get-Process | Where-Object { $_.ProcessName -match 'Dolby|TaskHost|RuntimeBroker|dllhost|svchost|powershell|audiodg' } | ForEach-Object { "$($_.Id)=$($_.ProcessName)" } | Join-String -Separator ' ' | Write-Host
+Write-Host '=== KS requests to our filters'
+& (Join-Path $ci 'ks-trace.ps1') -Stop -Label first
+Write-Host '=== registry reads'
+& (Join-Path $ci 'property-reads.ps1') -Stop -Label first -Lines 2500 -Paths 'ROOT\\MEDIA|HardwareID|Enumerator|^Windows\.|\\Windows\.(Media|Devices|Graphics|Gaming|System|UI|Foundation|Application|Services|Storage|Security)|MMDevices|SWD\\MMDEVAPI|DISPLAY|EDID|DeviceContainers|Monitor|HDMI|Hdmi'
+Write-Host '=== end of the traces'
+$report = & $answers
 $rows = foreach ($one in @(Get-SpatialEndpoints | Sort-Object endpoint)) {
     $mine = $report.outputs | Where-Object { $one.id.EndsWith($_.id) }
     [pscustomobject]@{ endpoint = $one.endpoint; monitor = $mine.monitor; answer = $mine.answers.DolbyAtmosForHomeTheater }
