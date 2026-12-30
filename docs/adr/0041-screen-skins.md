@@ -36,6 +36,7 @@
 | `data-key="outputs-toggle"`, `data-region="output-list"` | 출력 목록을 여는 컨트롤과 그 목록(안에 출력마다 단추) |
 | `data-key="profile-tab-headphones"`, `data-region="profile-headphones"` | 헤드폰 설정을 여는 컨트롤과 그 설정 (스피커도 같은 꼴) |
 | `data-key="record"`, `data-region="error-band"` | 진단 녹음과 오류 띠 |
+| `silent-N`, `silent-restore-N` | 엔드포인트 N에 소리가 전달되지 않는다는 알림과 형식을 되돌리는 단추(ADR 0051). 콘솔과 위험한 놀이터는 건강 줄의 `health-action`이 같은 일을 합니다 |
 
 2026-12-23에 덧붙였습니다. 감독자의 오류가 있는 동안 온 거절은 `error-band-1`이고, 감독자의 오류는 늘 `error-band`입니다(ADR 0048의 '접근성'). 지금은 `data-key`와 `data-region`이 아니라 GPUI의 `ElementId`가 이 이름을 가집니다.
 
