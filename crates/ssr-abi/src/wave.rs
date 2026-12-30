@@ -175,6 +175,16 @@ pub fn parse_wave_format(b: &[u8]) -> Result<SourceFormat, WaveFormatError> {
     }
 }
 
+/// Whether a device-format BLOB carries an IEC 61937 subtype. Only the
+/// first DWORD of the GUID (the codec id) varies within the family.
+pub fn is_iec61937_device_format(bytes: &[u8]) -> bool {
+    bytes.len() >= WAVEFORMATEXTENSIBLE_BYTES
+        && u16_at(bytes, 0) == WAVE_FORMAT_EXTENSIBLE
+        && usize::from(u16_at(bytes, 16)) >= WAVEFORMATEXTENSIBLE_BYTES - WAVEFORMATEX_BYTES
+        && u16_at(bytes, 28) == IEC61937_FAMILY
+        && bytes[30..40] == WAVE_GUID_TAIL
+}
+
 /// A property-store format, without losing the WAVE tag or speaker mask.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceFormat {
@@ -543,6 +553,29 @@ mod tests {
                 Ok(SourceFormat::Bitstream(carrier.format()))
             );
             assert_eq!(u32_at(&carrier.wave_bytes(), 20), carrier.channel_mask);
+        }
+    }
+
+    #[test]
+    fn iec61937_device_formats_require_the_complete_guid_family() {
+        for format in all_formats() {
+            let bytes = wave_format_bytes(&format);
+            let expected = match format {
+                SourceFormat::Pcm(_) => false,
+                SourceFormat::Bitstream(stream) => {
+                    !matches!(stream.codec, BitstreamCodec::Ac3 | BitstreamCodec::Dts)
+                }
+            };
+            assert_eq!(is_iec61937_device_format(&bytes), expected, "{format:?}");
+        }
+        let mat = CODEC_CARRIERS[5].wave_bytes();
+        for offset in 28..40 {
+            let mut wrong = mat;
+            wrong[offset] ^= 1;
+            assert!(!is_iec61937_device_format(&wrong));
+        }
+        for len in 0..WAVEFORMATEXTENSIBLE_BYTES {
+            assert!(!is_iec61937_device_format(&mat[..len]));
         }
     }
 

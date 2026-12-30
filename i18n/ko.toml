@@ -60,6 +60,7 @@ exclusive_policy_missing = "드라이버는 있지만 독점 정책이 적용되
 driver_problem = "드라이버가 올바르게 설치되지 않았습니다(문제 코드 {code}). 복구를 실행하십시오."
 admin_approval_cancelled = "관리자 승인을 취소했습니다."
 driver_install_failed = "드라이버 설치에 실패했습니다: {detail}"
+restore_format_failed = "출력 형식을 되돌리지 못했습니다: {detail}"
 setup_helper = "설치 도우미: {detail}"
 chosen_output_missing = "선택한 출력 장치를 찾을 수 없습니다."
 own_output_chosen = "Spatial SoftReceiver 자신을 출력으로 선택할 수 없습니다."
@@ -453,6 +454,11 @@ chooseOutput = "출력 선택"
 dismiss = "닫기"
 errorLabel = "오류"
 notesLabel = "알림"
+
+[screen.silent]
+title = "{name}: 소리가 전달되지 않음"
+detail = "Windows에서 이 출력의 형식이 Dolby Atmos for Home Theater로 변경되었지만 공간 음향은 켜지지 않았습니다. Windows 11 26H2에서는 Dolby Access가 이 출력을 허용하지 않습니다. 원래 형식으로 되돌리면 소리가 다시 전달됩니다."
+action = "원래 형식으로 되돌리기"
 
 [screen.wizard]
 heading = "처음 설정"

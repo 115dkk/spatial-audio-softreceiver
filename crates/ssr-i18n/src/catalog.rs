@@ -814,6 +814,14 @@ pub mod supervisor {
         }
     }
 
+    #[doc = "출력 형식을 되돌리지 못했습니다: {detail}"]
+    pub fn restore_format_failed(language: Language, detail: impl core::fmt::Display) -> String {
+        match language {
+            Language::Ko => format!("출력 형식을 되돌리지 못했습니다: {detail}"),
+            Language::En => format!("The output's format could not be restored: {detail}"),
+        }
+    }
+
     #[doc = "이전 기본 장치({role})를 찾을 수 없어 Windows가 선택하게 둡니다."]
     pub fn restore_left_to_windows(language: Language, role: impl core::fmt::Display) -> String {
         match language {

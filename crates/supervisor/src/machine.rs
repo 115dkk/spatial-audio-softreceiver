@@ -410,6 +410,8 @@ pub struct Supervisor<H: Host, L: Launcher> {
     /// while they are.
     taken: Option<RestorePoint>,
     driver: Option<DriverState>,
+    silent_endpoints: Vec<u16>,
+    last_format_check: Option<Instant>,
     platform: Option<Platform>,
     error: Option<UserError>,
     error_message: Option<LocalizedError>,
@@ -428,7 +430,7 @@ pub struct Supervisor<H: Host, L: Launcher> {
     app_outputs: Option<AppOutputs>,
     last_app_output_retry: Option<Instant>,
     health: HealthLog,
-    health_changed: bool,
+    snapshot_changed: bool,
 }
 
 impl<H: Host, L: Launcher> fmt::Debug for Supervisor<H, L> {
@@ -467,6 +469,8 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
             reconnecting: None,
             taken: None,
             driver: None,
+            silent_endpoints: Vec::new(),
+            last_format_check: None,
             platform: None,
             error: None,
             error_message: None,
@@ -481,7 +485,7 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
             app_outputs: None,
             last_app_output_retry: None,
             health: HealthLog::default(),
-            health_changed: false,
+            snapshot_changed: false,
         };
         supervisor.refresh_profile();
         if let Ok(Some(text)) = supervisor.host.get_mut().read_app_outputs() {
@@ -542,6 +546,14 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
     /// Applies one intent. A failure's `Err` is also kept in the snapshot
     /// until an intent succeeds; a refusal's is only returned.
     pub fn handle(&mut self, intent: Intent) -> Result<(), UserError> {
+        // A stale restore button must not clear an unrelated error or reset a device.
+        if let Intent::RestoreFormat(endpoint) = &intent
+            && self.phase != Phase::Quit
+            && (!matches!(self.driver, Some(DriverState::Installed { .. }))
+                || !self.silent_endpoints.contains(endpoint))
+        {
+            return Ok(());
+        }
         let keeps_error = matches!(
             &intent,
             Intent::SetLanguage(_) | Intent::SetSkin(_) | Intent::ChooseEntrance(_)
@@ -619,6 +631,7 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
     pub fn tick(&mut self, now: Instant) -> Vec<SessionNotice> {
         self.upmix.poll_retiring();
         self.retry_pending_app_outputs(now);
+        self.tick_formats(now);
         if self.engine.is_none() {
             if self.settings.entrance == EntranceKind::AppSound {
                 self.tick_app_capture(now);
@@ -728,13 +741,35 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
         notices
     }
 
+    fn tick_formats(&mut self, now: Instant) {
+        if self.phase == Phase::Quit {
+            return;
+        }
+        if !matches!(self.driver, Some(DriverState::Installed { .. })) {
+            self.last_format_check = None;
+            self.snapshot_changed |= !self.silent_endpoints.is_empty();
+            self.silent_endpoints.clear();
+            return;
+        }
+        if self
+            .last_format_check
+            .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_secs(2))
+        {
+            return;
+        }
+        self.last_format_check = Some(now);
+        let silent = self.host.get_mut().silent_endpoints();
+        self.snapshot_changed |= silent != self.silent_endpoints;
+        self.silent_endpoints = silent;
+    }
+
     fn observe_health(&mut self, now: Instant) {
         let status = self.engine_status();
         let plugins = self.upmix.health(
             &self.settings.upmix,
             self.engine.as_ref().map(|running| running.handle.as_ref()),
         );
-        self.health_changed |= self.health.observe(
+        self.snapshot_changed |= self.health.observe(
             now,
             Observation {
                 phase: &self.phase,
@@ -745,12 +780,11 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
         );
     }
 
-    /// What the ticks changed on their own since the last call: an upmixer's
-    /// state (the shell then sends a snapshot) and the settings (a plugin's
-    /// buses learned; the shell then saves them).
+    /// What ticks changed since the last call: visible state (including health
+    /// and silent endpoints) needs a snapshot; learned plugin buses need saving.
     pub fn take_tick_changes(&mut self) -> TickChanges {
         let mut changes = self.upmix.take_changes();
-        changes.snapshot |= std::mem::take(&mut self.health_changed);
+        changes.snapshot |= std::mem::take(&mut self.snapshot_changed);
         changes
     }
 
@@ -895,6 +929,7 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
             health: self.health.history(),
             outputs,
             chosen_output: self.settings.output.clone(),
+            silent_endpoints: self.silent_endpoints.clone(),
             driver: self.driver.clone(),
             platform: self.platform.clone(),
             driver_unsupported,
@@ -1162,6 +1197,19 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
                 Phase::Setup(SetupStep::Driver) => self.install_driver(),
                 _ => return self.refused(),
             },
+            Intent::RestoreFormat(endpoint) => {
+                if let Err(error) = self.host.get_mut().restore_format(endpoint) {
+                    Err(self.message_error(
+                        Message::RestoreFormatFailed {
+                            detail: error.to_string(),
+                        },
+                        NextAction::None,
+                    ))
+                } else {
+                    self.silent_endpoints = self.host.get_mut().silent_endpoints();
+                    Ok(())
+                }
+            }
             Intent::ChooseOutput(id) => match self.phase {
                 Phase::Setup(SetupStep::ChooseOutput) | Phase::Ready => self.choose_output(&id),
                 Phase::Running => {
@@ -2077,7 +2125,7 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
         if !prepared && !self.app_capture.tick_due(self.host.get_mut(), now) {
             return;
         }
-        self.health_changed = true;
+        self.snapshot_changed = true;
         if self.phase != Phase::Running {
             return;
         }

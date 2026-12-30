@@ -720,6 +720,7 @@ pub(crate) fn quit_snapshot(language: Language) -> Snapshot {
         health: Default::default(),
         outputs: Vec::new(),
         chosen_output: None,
+        silent_endpoints: Vec::new(),
         output_path: ssr_types::app::OutputPath::Wasapi,
         driver: None,
         platform: None,

@@ -46,6 +46,7 @@ fn blank(language: Language, phase: Phase) -> Snapshot {
         asio: AsioSettings::default(),
         engine: None,
         health: Default::default(),
+        silent_endpoints: Vec::new(),
         outputs: Vec::new(),
         chosen_output: None,
         driver: None,

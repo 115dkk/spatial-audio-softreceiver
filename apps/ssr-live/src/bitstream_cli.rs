@@ -154,7 +154,7 @@ pub fn host_formats() -> Result<(), String> {
             "device_desc":row.device_desc, "friendly_name":row.friendly_name,
             "device_format":row.device_format.map(|f| json!({"tag":f.tag, "subformat":f.subformat,
                 "rate":f.rate, "channels":f.channels, "bits":f.bits, "valid_bits":f.valid_bits, "channel_mask":f.channel_mask})),
-            "device_format_error":row.device_format_error
+            "device_format_error":row.device_format_error, "silent":row.silent
         })).collect();
         println!("{}", json!({"endpoints":endpoints}));
         Ok(())

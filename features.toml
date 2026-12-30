@@ -1057,6 +1057,21 @@ tests = [
 ]
 note = "ADR 0032: ssr-sys::host::WindowsHost implements the ssr-types Host port: platform facts (registry build number, architecture from the environment, NtQuerySystemInformation code integrity for test signing, the Secure Boot registry state), the driver state through cfgmgr32 and the control device probe plus the ADR 0028 exclusive policy read from our endpoints' property stores (ssr_abi::exclusive_policy::policy_state: Applied, Missing or Unknown, so the supervisor asks for a repair after a reboot-required install), render endpoints of every state with our endpoint numbers found through the KS filter reference (ssr_abi::ks_path::map_filter, the rule of tools/ci/endpoints.ps1), the three default roles, IPolicyConfig::SetDefaultEndpoint through a hand-declared vtable slot, the elevated ssr-setup launch with a result file, and the restore point file. Windows code is type-checked by the Windows-target clippy; the pure parts are tested on Linux. driver.yml's test-signed install job runs the adapter on windows-2022 and windows-2025 through `ssr-live host`: tools/ci/host_check.py compares its endpoint numbers and states with endpoints.ps1 both ways and checks the driver state, the policy and the roles, and tools/ci/host_role_check.py switches each default role to our endpoint through IPolicyConfig and back. The elevated launch runs on the already elevated runner; the UAC prompt itself is the test-signed PC's"
 
+[[feature]]
+id = "supervisor.silent_endpoints"
+kind = "app"
+milestone = "M4"
+status = "implemented"
+tests = [
+  "ssr-abi::iec61937_device_formats_require_the_complete_guid_family",
+  "ssr-sys::policy_config_methods_keep_their_vtable_slots",
+  "supervisor::silent_endpoints_are_polled_every_two_seconds_and_only_changes_notify",
+  "supervisor::silent_endpoints_are_not_polled_without_a_driver_or_after_quit",
+  "supervisor::restoring_a_listed_format_refreshes_all_silent_endpoints_immediately",
+  "supervisor::a_failed_format_restore_keeps_the_warning_and_localizes_the_error",
+]
+note = "ADR 0051: report active IEC 61937 endpoints only when Windows confirms spatial audio support but no active format. The supervisor polls even while stopped and resets a listed device format only on request. ssr-live host formats reports the same verdict as silent."
+
 # ---- Upmix and plugin hosting (ADR 0020, 0021, 0022) ----
 # Not bound to the driver freeze. Milestone M4 marks the app they ship in.
 

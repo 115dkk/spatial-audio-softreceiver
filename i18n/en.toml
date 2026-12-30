@@ -60,6 +60,7 @@ exclusive_policy_missing = "The driver is installed, but its exclusive-mode poli
 driver_problem = "The driver is not installed correctly (problem code {code}). Run repair."
 admin_approval_cancelled = "Administrator approval was cancelled."
 driver_install_failed = "Driver installation failed: {detail}"
+restore_format_failed = "The output's format could not be restored: {detail}"
 setup_helper = "Setup helper: {detail}"
 chosen_output_missing = "The selected output device could not be found."
 own_output_chosen = "Spatial SoftReceiver cannot use itself as its output."
@@ -453,6 +454,11 @@ chooseOutput = "Choose output"
 dismiss = "Dismiss"
 errorLabel = "Errors"
 notesLabel = "Notifications"
+
+[screen.silent]
+title = "{name}: no sound arrives"
+detail = "Windows changed this output's format to Dolby Atmos for Home Theater, but did not turn spatial sound on. On Windows 11 26H2, Dolby Access does not allow this output. Restoring the format brings the sound back."
+action = "Restore the format"
 
 [screen.wizard]
 heading = "First-time setup"

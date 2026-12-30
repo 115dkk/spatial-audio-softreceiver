@@ -30,7 +30,7 @@ asio-proto.workspace = true
 streamring.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-windows.workspace = true
+windows = { workspace = true, features = ["Media_Audio"] }
 windows-core.workspace = true
 wasapi.workspace = true
 

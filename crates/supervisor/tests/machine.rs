@@ -45,6 +45,9 @@ struct World {
     platform: Platform,
     driver: DriverState,
     outputs: Vec<OutputDevice>,
+    silent_endpoints: Vec<u16>,
+    format_reads: usize,
+    restore_format_error: Option<HostError>,
     roles: DefaultRoles,
     restore_point: Option<String>,
     app_outputs: Option<String>,
@@ -153,6 +156,22 @@ impl Host for FakeHost {
 
     fn outputs(&mut self) -> Vec<OutputDevice> {
         self.0.get().outputs.clone()
+    }
+
+    fn silent_endpoints(&mut self) -> Vec<u16> {
+        let mut world = self.0.get();
+        world.format_reads += 1;
+        world.silent_endpoints.clone()
+    }
+
+    fn restore_format(&mut self, endpoint: u16) -> Result<(), HostError> {
+        let mut world = self.0.get();
+        world.calls.push(format!("restore format {endpoint}"));
+        if let Some(error) = world.restore_format_error.clone() {
+            return Err(error);
+        }
+        world.silent_endpoints.retain(|&n| n != endpoint);
+        Ok(())
     }
 
     fn default_roles(&mut self) -> DefaultRoles {
@@ -713,6 +732,9 @@ fn ready_pc() -> World {
             secure_boot: SecureBoot::Disabled,
         },
         driver: fine_driver(),
+        silent_endpoints: Vec::new(),
+        format_reads: 0,
+        restore_format_error: None,
         outputs: vec![
             device(OURS, "Spatial SoftReceiver", Some(0)),
             device("{ours-music}", "Spatial SoftReceiver Music", Some(1)),
@@ -1017,6 +1039,92 @@ fn running(world: World) -> (Shared, Machine) {
     assert_eq!(supervisor.snapshot().phase, Phase::Running);
     shared.take_calls();
     (shared, supervisor)
+}
+
+#[test]
+fn silent_endpoints_are_polled_every_two_seconds_and_only_changes_notify() {
+    for (shared, mut supervisor) in [start(ready_pc(), dac_settings()), running(ready_pc())] {
+        let now = Instant::now();
+        supervisor.tick(now);
+        supervisor.take_tick_changes(); // Initial health observation.
+        shared.get().silent_endpoints = vec![0, 2];
+        supervisor.tick(now + Duration::from_millis(1999));
+        assert!(supervisor.snapshot().silent_endpoints.is_empty());
+        assert_eq!(shared.get().format_reads, 1);
+        assert!(!supervisor.take_tick_changes().snapshot);
+
+        supervisor.tick(now + Duration::from_secs(2));
+        assert_eq!(supervisor.snapshot().silent_endpoints, [0, 2]);
+        assert_eq!(shared.get().format_reads, 2);
+        assert!(supervisor.take_tick_changes().snapshot);
+        assert!(!supervisor.take_tick_changes().snapshot);
+        supervisor.tick(now + Duration::from_secs(4));
+        assert_eq!(shared.get().format_reads, 3);
+        assert!(!supervisor.take_tick_changes().snapshot);
+
+        shared.get().silent_endpoints.clear();
+        supervisor.tick(now + Duration::from_secs(6));
+        assert!(supervisor.take_tick_changes().snapshot);
+        assert!(supervisor.snapshot().silent_endpoints.is_empty());
+        assert!(shared.take_calls().is_empty());
+    }
+}
+
+#[test]
+fn silent_endpoints_are_not_polled_without_a_driver_or_after_quit() {
+    let mut world = ready_pc();
+    world.driver = DriverState::NotInstalled;
+    let (shared, mut supervisor) = start(world, dac_settings());
+    let now = Instant::now();
+    supervisor.tick(now);
+    supervisor.tick(now + Duration::from_secs(2));
+    assert_eq!(shared.get().format_reads, 0);
+
+    let (shared, mut supervisor) = start(ready_pc(), dac_settings());
+    supervisor.tick(now);
+    supervisor.handle(Intent::Quit).unwrap();
+    supervisor.tick(now + Duration::from_secs(2));
+    assert_eq!(shared.get().format_reads, 1);
+}
+
+#[test]
+fn restoring_a_listed_format_refreshes_all_silent_endpoints_immediately() {
+    let (shared, mut supervisor) = running(ready_pc());
+    shared.get().silent_endpoints = vec![0, 2];
+    supervisor.tick(Instant::now());
+    supervisor.handle(Intent::RestoreFormat(1)).unwrap();
+    assert!(shared.take_calls().is_empty());
+    assert_eq!(shared.get().format_reads, 1);
+    shared.get().silent_endpoints = vec![1, 2];
+    supervisor.handle(Intent::RestoreFormat(2)).unwrap();
+    assert_eq!(shared.take_calls(), ["restore format 2"]);
+    assert_eq!(supervisor.snapshot().silent_endpoints, [1]);
+    assert_eq!(shared.get().format_reads, 2);
+}
+
+#[test]
+fn a_failed_format_restore_keeps_the_warning_and_localizes_the_error() {
+    let (shared, mut supervisor) = start(ready_pc(), dac_settings());
+    shared.get().silent_endpoints = vec![1];
+    shared.get().restore_format_error = Some(HostError::Failed("scripted".into()));
+    supervisor.tick(Instant::now());
+    let error = supervisor.handle(Intent::RestoreFormat(1)).unwrap_err();
+    let message = Message::RestoreFormatFailed {
+        detail: HostError::Failed("scripted".into()).to_string(),
+    };
+    assert_eq!(error.message, message.render(supervisor.language()));
+    assert_eq!(supervisor.snapshot().error, Some(error));
+    supervisor
+        .handle(Intent::SetLanguage(Some(Language::En)))
+        .unwrap();
+    let snapshot = supervisor.snapshot();
+    assert_eq!(
+        snapshot.error.unwrap().message,
+        message.render(Language::En)
+    );
+    assert_eq!(snapshot.silent_endpoints, [1]);
+    assert_eq!(shared.take_calls(), ["restore format 1"]);
+    assert_eq!(shared.get().format_reads, 1);
 }
 
 #[test]
