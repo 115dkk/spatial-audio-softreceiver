@@ -27,7 +27,7 @@ if ($device.HardwareID -contains $SpatialPackage.HardwareId) {
         $properties = Get-ItemProperty (Join-Path $endpoint.PSPath 'Properties')
         $owner = [string]$properties.'{b3f8fa53-0004-438e-9003-51a46e139bfc},2'
         if ($owner -notmatch $ownerPattern) { continue }
-        $state = [int](Get-ItemProperty $endpoint.PSPath).DeviceState
+        $state = [int]((Get-ItemProperty $endpoint.PSPath).DeviceState -band 0xf)
         Write-Host "$($endpoint.PSChildName) $($states[$state]) '$($properties.'{a45c254e-df1c-4efd-8020-67d146a850e0},2')'"
         if ($state -eq 1) { $active += $endpoint }
     }
