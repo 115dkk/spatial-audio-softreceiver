@@ -379,19 +379,19 @@ Windows가 우리 출력에 "Dolby Atmos for home theater"를 켜 주는지, 켜
 |---|---|
 | Dolby Access의 `Setup` | "Configuration failed" 창이 뜨고 아무것도 바뀌지 않음 |
 | 설정 → 소리 → 출력 → **형식** 목록 | 고른 것으로 표시되지만 소리가 오지 않음 |
-| 옛 소리 제어판(`mmsys.cpl`) → 속성 → 고급 → 기본 형식 | 확인 중 |
+| 옛 소리 제어판(`mmsys.cpl`) → 속성 → 고급 → 기본 형식 | 장치 형식만 바뀌고 소리가 오지 않음 |
 | 공개 API(`spatial-format.ps1 -Set`) | `NotSupportedOnAudioEndpoint` |
 
 막히는 곳은 두 군데입니다.
 
 - **Dolby Access:** Windows가 물으면 Dolby Access는 우리 출력 셋 모두에 홈 시어터 라이선스는 있지만(`Sku: Retail`) 이 출력은 할 수 없다고(`IsAudioRendererCapable: False`) 답합니다. `Setup`을 누르면 로그에 `DolbyAtmosForHomeTheater is not supported on this endpoint`가 남습니다. 무엇을 보고 그렇게 답하는지는 모릅니다.
-- **형식 목록:** 화면이 장치 형식만 MAT 2.1 Profile 4로 바꾸고 공간 형식은 요청하지 않습니다. 오디오 서비스는 공간 음향이 꺼져 있다고 보고(`GetSpatialFormatForAudioFormatDisableInMAT`), 렌더러는 인코더 없이 PCM을 MAT로 바꾸려다 `0x887C0077`로 실패합니다. 드라이버에는 0바이트가 옵니다.
+- **형식 목록:** 설정과 옛 제어판은 둘 다 장치 형식만 MAT 2.1 Profile 4로 바꾸고 홈 시어터 인코더는 요청하지 않습니다. 옛 제어판은 오히려 공간 음향을 끄라는 요청(`SpatialEnabled` 0)을 함께 보냅니다. 오디오 서비스는 공간 음향이 꺼져 있다고 보고(`GetSpatialFormatForAudioFormatDisableInMAT`), 렌더러는 인코더 없이 PCM을 MAT로 바꾸려다 `0x887C0077`로 실패합니다. 드라이버에는 0바이트가 옵니다.
 
 Dolby Access의 답과 별개로 다음도 확인했습니다.
 
 - 공개 API가 성공할 때는 오디오 서비스에 `SetDeviceSpatialSettingsRPCNullFormat`이 `SpatialEnabled` 1과 홈 시어터 인코더로 오고, 장치 형식은 서비스가 인코더에 맞춰 정합니다. 공간 형식과 장치 형식은 따로 정해지고, 인코더는 공간 형식을 골라야 연결됩니다.
 - Dolby Access를 설치한 직후, 그 앱이 처음으로 답하기 전의 API 요청은 받아들여집니다. 그렇게 켜진 상태는 나중에 `False`라고 답한 뒤에도 유지됩니다. 26H2에서 MAT를 받아 본 것은 이렇게 켠 상태입니다. 제품은 이 틈에 기대지 않습니다. 진단에만 씁니다.
-- `windows-11-arm` 러너(26200)에서 API가 `Succeeded`로 답하는 것은 거기서 Dolby Access의 앱 서비스가 실행되지 않아 답 자체가 없기 때문입니다. 26200이 우리 출력을 인정한다는 증거가 아닙니다.
+- `windows-11-arm` 러너(26200)에서 API가 `Succeeded`로 답합니다. 거기서는 Dolby Access의 앱 서비스가 실행된 흔적이 없어, 거절하는 답이 없기 때문으로 보입니다. 26200이 우리 출력을 인정한다는 증거가 아닙니다.
 - Windows Server 2025 러너는 26H2와 같은 답(`NotSupportedOnAudioEndpoint`, `IsAudioRendererCapable: False`)을 합니다. Server 2022 러너는 모든 형식을 `AccessDenied`로 거부합니다.
 - 다음은 거부와 상관이 없었습니다. 독점 모드 정책, 채널 마스크, MAT 2.1 Profile 4와 TrueHD를 알리는지, 지원 형식 캐시(`format-cache.ps1`)의 MAT 항목.
 - 엔드포인트 속성 `{bb8bdb4a-…}`, `{ac7b1dbb-…}`, `{8a845654-…},2`는 공간 음향을 한 번 켜면 Windows가 저장하는 값입니다. 켜지는 원인이 아닙니다.

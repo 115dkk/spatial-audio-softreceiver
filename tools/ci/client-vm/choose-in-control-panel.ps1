@@ -35,7 +35,12 @@ public static class Win {
     static string Read(IntPtr window, uint message, long w) { IntPtr result; var text = new StringBuilder(1024); SendMessageTimeout(window, message, new IntPtr(w), text, 2, 5000, out result); return text.ToString(); }
 }
 '@
-function Save-Picture([string] $name) { $null = (New-Object Net.WebClient).UploadString("http://10.0.2.2:8080/shot/$name", '') }
+# To look at afterwards: the choice does not wait or fail for it.
+function Save-Picture([string] $name) {
+    for ($try = 1; $try -le 3; $try++) {
+        try { $null = (New-Object Net.WebClient).UploadString("http://10.0.2.2:8080/shot/$name", ''); return } catch { Start-Sleep -Milliseconds 300 }
+    }
+}
 function Wait-Dialog([string] $title, [int] $seconds = 20) {
     $limit = (Get-Date).AddSeconds($seconds)
     do {
@@ -78,7 +83,7 @@ try {
     # General, Supported Formats, Levels, Advanced, Spatial sound on build
     # 26300. The pages have no title of their own, so the one with sample
     # rates to choose from is Advanced. Stop there: a page that has been open
-    # is applied with the others, and Spatial sound would then ask for "Off".
+    # is applied with the others, and only this one is in question.
     $advanced = $null
     $last = [IntPtr]::Zero
     for ($index = 0; $index -lt 8; $index++) {

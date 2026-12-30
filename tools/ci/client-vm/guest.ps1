@@ -16,11 +16,14 @@ $env:SSR_LANG = 'en'
 $env:GITHUB_STEP_SUMMARY = ''
 
 # The host closes each connection, and a request that meets the close fails.
-function Tell([scriptblock] $request) {
+# Now and then QEMU's network turns one away as well; a run that had done
+# everything was lost to that when it said so. Tries for about a minute.
+function Ask([scriptblock] $request) {
     for ($try = 1; ; $try++) {
-        try { $null = & $request; return } catch { if ($try -ge 5) { throw }; Start-Sleep -Milliseconds 300 }
+        try { return & $request } catch { if ($try -ge 16) { throw }; Start-Sleep -Milliseconds ([Math]::Min(5000, 300 * $try * $try)) }
     }
 }
+function Tell([scriptblock] $request) { $null = Ask $request }
 function Say([string] $text) { Tell { $web.UploadString("$Url/log", $text) } }
 function Send([string] $path, [string] $name = (Split-Path $path -Leaf)) {
     if (Test-Path -LiteralPath $path) { Tell { $web.UploadData("$Url/out/$name", 'PUT', [IO.File]::ReadAllBytes($path)) } }
@@ -74,7 +77,7 @@ if ($Phase -eq 'start') {
     Say "Windows $($version.EditionID) $($version.DisplayVersion), build $($version.CurrentBuild).$($version.UBR)"
     Step 'Test signing, and guest.ps1 again after the restart' {
         # The scripts run in PowerShell 7 on the runners, so they do here.
-        $web.DownloadFile("$Url/pwsh.zip", "$Root\pwsh.zip")
+        Tell { $web.DownloadFile("$Url/pwsh.zip", "$Root\pwsh.zip") }
         Expand-Archive -LiteralPath "$Root\pwsh.zip" -DestinationPath "$Root\pwsh" -Force
         & bcdedit.exe /set testsigning on
         if ($LASTEXITCODE) { throw "bcdedit exited $LASTEXITCODE" }
@@ -87,7 +90,7 @@ if ($Phase -eq 'start') {
             -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)) `
             -Action (New-ScheduledTaskAction -Execute "$Root\pwsh\pwsh.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File $Root\guest.ps1 -Phase work")
     }
-    if ($script:Failed) { $null = $web.UploadString("$Url/done", 'failed: test signing'); exit 1 }
+    if ($script:Failed) { Tell { $web.UploadString("$Url/done", 'failed: test signing') }; exit 1 }
     Restart-Computer -Force
     exit 0
 }
@@ -100,7 +103,7 @@ $tools = Join-Path $Root 'tools'
 Step 'Fetch the kit, the tools and the scripts' {
     foreach ($name in 'kit', 'tools', 'ci') {
         $zip = Join-Path $Root "$name.zip"
-        $web.DownloadFile("$Url/$name.zip", $zip)
+        Tell { $web.DownloadFile("$Url/$name.zip", $zip) }
         Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $Root $name) -Force
     }
     $script:kit = (Get-ChildItem $kit -Recurse -Filter install.ps1 | Select-Object -First 1).DirectoryName
@@ -177,7 +180,7 @@ Step 'Install Dolby Access (winget, msstore source)' {
 # `early` asks before Dolby Access has answered; `person` does what a person
 # does, later and by hand. They cannot share a machine: home theater stays on
 # once it is, and the app then has nothing left to set up or refuse.
-$mode = $web.DownloadString("$Url/mode.txt").Trim()
+$mode = (Ask { $web.DownloadString("$Url/mode.txt") }).Trim()
 Say "mode: $mode"
 
 # Until Dolby Access has answered for an output, Windows lets home theater
@@ -255,4 +258,4 @@ Step 'What Dolby Access logged' {
     }
 }
 $verdict = if ($script:Failed) { "failed: $($script:Failed -join '; ')" } else { 'ok' }
-$null = $web.UploadString("$Url/done", $verdict)
+Tell { $web.UploadString("$Url/done", $verdict) }

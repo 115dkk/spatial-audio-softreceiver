@@ -81,4 +81,9 @@ function Get-FocusedName {
         try { return $Automation::FocusedElement.Current.Name } catch { Start-Sleep -Milliseconds 200 }
     }
 }
-function Save-Picture([string] $name) { $null = (New-Object Net.WebClient).UploadString("http://10.0.2.2:8080/shot/$name", '') }
+# To look at afterwards: the choice does not wait or fail for it.
+function Save-Picture([string] $name) {
+    for ($try = 1; $try -le 3; $try++) {
+        try { $null = (New-Object Net.WebClient).UploadString("http://10.0.2.2:8080/shot/$name", ''); return } catch { Start-Sleep -Milliseconds 300 }
+    }
+}
