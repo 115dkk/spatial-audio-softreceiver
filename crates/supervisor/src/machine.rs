@@ -412,6 +412,8 @@ pub struct Supervisor<H: Host, L: Launcher> {
     driver: Option<DriverState>,
     silent_endpoints: Vec<u16>,
     last_format_check: Option<Instant>,
+    /// The endpoint that `RestoreFormatFailed` in `error_message` is about.
+    failed_restore: Option<u16>,
     platform: Option<Platform>,
     error: Option<UserError>,
     error_message: Option<LocalizedError>,
@@ -471,6 +473,7 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
             driver: None,
             silent_endpoints: Vec::new(),
             last_format_check: None,
+            failed_restore: None,
             platform: None,
             error: None,
             error_message: None,
@@ -761,6 +764,20 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
         let silent = self.host.get_mut().silent_endpoints();
         self.snapshot_changed |= silent != self.silent_endpoints;
         self.silent_endpoints = silent;
+        // Put right some other way, such as in Windows' settings.
+        if self
+            .failed_restore
+            .take_if(|endpoint| !self.silent_endpoints.contains(endpoint))
+            .is_some()
+            && self
+                .error_message
+                .as_ref()
+                .is_some_and(|error| matches!(error.message, Message::RestoreFormatFailed { .. }))
+        {
+            self.error = None;
+            self.error_message = None;
+            self.snapshot_changed = true;
+        }
     }
 
     fn observe_health(&mut self, now: Instant) {
@@ -1199,6 +1216,7 @@ impl<H: Host, L: Launcher> Supervisor<H, L> {
             },
             Intent::RestoreFormat(endpoint) => {
                 if let Err(error) = self.host.get_mut().restore_format(endpoint) {
+                    self.failed_restore = Some(endpoint);
                     Err(self.message_error(
                         Message::RestoreFormatFailed {
                             detail: error.to_string(),

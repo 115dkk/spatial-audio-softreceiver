@@ -153,7 +153,7 @@ function Test-Silence([string] $label) {
     $state = Get-Content -Raw (Join-Path $Out "spatial-$label.json") | ConvertFrom-Json
     $one = @($state.endpoints | Where-Object { $_.ours -eq 0 })[0]
     $encoded = $row.device_format.subformat -match '0cea-0010-8000-00aa00389b71'
-    $expected = $encoded -and $one.active -eq 'none'
+    $expected = $encoded -and $one.spatial_supported -and $one.active -eq 'none'
     "${label}: our programs say silent $($row.silent); device format encoded $encoded, active spatial format $($one.active), spatial sound supported $($one.spatial_supported)"
     if ($row.silent -ne $expected) { throw "silent is $($row.silent), and should be $expected" }
 }
@@ -219,8 +219,8 @@ Step 'The output that the app plays to' {
     if (-not $script:speaker) { throw 'the machine has no output but ours' }
     $script:speaker | ConvertTo-Json -Compress
 }
-function Use-App([string] $skin, [switch] $look) {
-    $more = if ($look) { @('-Look') } else { @() }
+function Use-App([string] $skin, [switch] $look, [string] $tone) {
+    $more = if ($look) { @('-Look') } elseif ($tone) { @('-Tone', $tone) } else { @() }
     $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ci 'use-app.ps1') -App (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') `
         -OutDir $Out -Skin $skin -OutputId $script:speaker.id -OutputName $script:speaker.name @more
     Get-ChildItem $Out -Filter "app-$skin*.txt" | ForEach-Object { Send $_.FullName }
@@ -358,6 +358,17 @@ if ($mode -eq 'person') {
             if (-not $answer.gone) { throw 'the button was pressed and is still there' }
             if ((Get-Silence).silent) { throw 'the format is still the silent one' }
         }
+    }
+    # The engine holds the driver's ring open while the format changes under it.
+    Step 'The same with the engine on, and a tone reaches it afterwards' {
+        $null = & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
+        $tone = @(Get-ChildItem $Out -Recurse -Filter tone.wav)[0].FullName
+        $answer = Use-App 'standard' -tone $tone
+        $answer | ConvertTo-Json -Compress
+        if (-not $answer.offered) { throw 'the app did not offer to restore the format' }
+        if (-not $answer.gone) { throw 'the button was pressed and is still there' }
+        if (-not $answer.running) { throw 'the engine is no longer on' }
+        if ($answer.before -or -not $answer.heard) { throw 'the tone did not come back to the running engine' }
     }
     Step 'What the app logged' { Get-Content -Tail 60 "$env:LOCALAPPDATA\Spatial SoftReceiver\app.log" }
 }

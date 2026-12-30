@@ -1128,6 +1128,40 @@ fn a_failed_format_restore_keeps_the_warning_and_localizes_the_error() {
 }
 
 #[test]
+fn a_failed_restore_is_forgotten_once_the_format_is_right_and_nothing_else_is() {
+    let (shared, mut supervisor) = start(ready_pc(), dac_settings());
+    let now = Instant::now();
+    let failing = |supervisor: &mut Machine, at| {
+        shared.get().silent_endpoints = vec![0, 1];
+        shared.get().restore_format_error = Some(HostError::Failed("scripted".into()));
+        supervisor.tick(at);
+        supervisor.handle(Intent::RestoreFormat(1)).unwrap_err();
+        supervisor.take_tick_changes();
+    };
+    failing(&mut supervisor, now);
+    // The other output was put right: this one still is not.
+    shared.get().silent_endpoints = vec![1];
+    supervisor.tick(now + Duration::from_secs(2));
+    assert!(supervisor.snapshot().error.is_some());
+    shared.get().silent_endpoints.clear();
+    supervisor.tick(now + Duration::from_secs(4));
+    assert!(supervisor.take_tick_changes().snapshot);
+    assert_eq!(supervisor.snapshot().error, None);
+
+    // An error that came after it stays.
+    failing(&mut supervisor, now + Duration::from_secs(6));
+    shared
+        .get()
+        .outputs
+        .retain(|output| output.endpoint.is_some());
+    supervisor.handle(Intent::Enable).unwrap_err();
+    let later = supervisor.snapshot().error;
+    shared.get().silent_endpoints.clear();
+    supervisor.tick(now + Duration::from_secs(8));
+    assert_eq!(supervisor.snapshot().error, later);
+}
+
+#[test]
 fn running_history_closes_an_underrun_incident_after_the_next_minute() {
     let (shared, mut supervisor) = running(ready_pc());
     let now = Instant::now();

@@ -120,6 +120,7 @@ pub struct WindowsHost {
     setup_exe: PathBuf,
     state_dir: PathBuf,
     defer_removal: bool,
+    formats: crate::silence::Watch,
 }
 
 impl WindowsHost {
@@ -131,6 +132,7 @@ impl WindowsHost {
             setup_exe,
             state_dir,
             defer_removal: false,
+            formats: crate::silence::Watch::new(read_silent_endpoints),
         }
     }
 
@@ -199,20 +201,13 @@ impl Host for WindowsHost {
     }
 
     fn silent_endpoints(&mut self) -> Vec<u16> {
-        // our_render_devices orders the rows by endpoint number.
-        let mut silent: Vec<_> = endpoint_formats()
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|row| row.silent.then_some(row.endpoint))
-            .collect();
-        silent.dedup();
-        silent
+        self.formats.latest()
     }
 
     fn restore_format(&mut self, endpoint: u16) -> Result<(), HostError> {
         let _com = ComGuard::new().map_err(|e| HostError::Failed(e.to_string()))?;
         let device = probe_endpoint(endpoint).map_err(|e| HostError::Failed(e.to_string()))?;
-        let id = wasapi::Device::from_immdevice(device)
+        let id = wasapi::Device::from_immdevice(device.clone())
             .and_then(|device| device.get_id())
             .map_err(|e| HostError::Failed(e.to_string()))?;
         let policy: PolicyConfig = create_instance(&POLICY_CONFIG_CLIENT)
@@ -225,7 +220,19 @@ impl Host for WindowsHost {
             unsafe { (policy.vtable().reset_device_format)(policy.as_raw(), PCWSTR(id.as_ptr())) };
         result
             .ok()
-            .map_err(|e| HostError::Failed(format!("IPolicyConfig::ResetDeviceFormat: {e}")))
+            .map_err(|e| HostError::Failed(format!("IPolicyConfig::ResetDeviceFormat: {e}")))?;
+        for _ in 0..100 {
+            if read_device_format(&device)
+                .is_ok_and(|format| !ssr_abi::wave::is_iec61937_device_format(&format))
+            {
+                self.formats.restored(endpoint);
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Err(HostError::Failed(
+            "device format confirmation timed out".into(),
+        ))
     }
 
     fn audio_apps(&mut self) -> Vec<ssr_types::AudioApp> {
@@ -826,7 +833,18 @@ pub struct EndpointFormat {
     pub silent: bool,
 }
 
-/// A failed or unsupported query is inconclusive (notably over Remote Desktop).
+/// Our endpoints that no sound comes through, by number.
+fn read_silent_endpoints() -> Vec<u16> {
+    // our_render_devices orders the rows by endpoint number.
+    let mut silent: Vec<_> = endpoint_formats()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| row.silent.then_some(row.endpoint))
+        .collect();
+    silent.dedup();
+    silent
+}
+
 fn no_active_spatial_format(id: &str) -> bool {
     use windows::Media::Audio::SpatialAudioDeviceConfiguration;
     use windows::core::HSTRING;
@@ -837,14 +855,11 @@ fn no_active_spatial_format(id: &str) -> bool {
     let Ok(config) = SpatialAudioDeviceConfiguration::GetForDeviceId(&HSTRING::from(path)) else {
         return false;
     };
-    matches!(config.IsSpatialAudioSupported(), Ok(true))
-        && config.ActiveSpatialAudioFormat().is_ok_and(|active| {
-            matches!(
-                active.to_string_lossy().as_str(),
-                "" | "00000000-0000-0000-0000-000000000000"
-                    | "{00000000-0000-0000-0000-000000000000}"
-            )
-        })
+    let active = config.ActiveSpatialAudioFormat().ok();
+    crate::silence::spatial_sound_is_off(
+        config.IsSpatialAudioSupported().ok(),
+        active.map(|active| active.to_string_lossy()).as_deref(),
+    )
 }
 
 /// Reads the actual shared device format, not GetMixFormat or the OEM default.
@@ -863,8 +878,7 @@ pub fn endpoint_formats() -> Result<Vec<EndpointFormat>, String> {
                 wasapi::DeviceState::NotPresent => "not_present",
                 wasapi::DeviceState::Unplugged => "unplugged",
             };
-            // SAFETY: live IMMDevice, read-only property store on this COM thread.
-            let store = unsafe { device.OpenPropertyStore(STGM_READ) };
+            let store = open_store(&device);
             let mut row = EndpointFormat {
                 endpoint,
                 id,
@@ -891,20 +905,13 @@ pub fn endpoint_formats() -> Result<Vec<EndpointFormat>, String> {
                     row.friendly_name = read_property(&store, &name_key(14))
                         .ok()
                         .and_then(|v| v.text());
-                    let parsed = read_property(
-                        &store,
-                        &windows::Win32::Media::Audio::PKEY_AudioEngine_DeviceFormat,
-                    )
-                    .and_then(|value| match value {
-                        PropertyValue::Blob(bytes) => {
-                            let format = ssr_abi::wave::parse_device_format(&bytes)
-                                .map_err(|e| format!("invalid_wave_format:{e:?}"))?;
-                            row.silent = state == "active"
-                                && ssr_abi::wave::is_iec61937_device_format(&bytes)
-                                && no_active_spatial_format(&row.id);
-                            Ok(format)
-                        }
-                        PropertyValue::Text(_) => Err("device_format_not_blob".into()),
+                    let parsed = read_format_blob(&store).and_then(|bytes| {
+                        let format = ssr_abi::wave::parse_device_format(&bytes)
+                            .map_err(|e| format!("invalid_wave_format:{e:?}"))?;
+                        row.silent = state == "active"
+                            && ssr_abi::wave::is_iec61937_device_format(&bytes)
+                            && no_active_spatial_format(&row.id);
+                        Ok(format)
                     });
                     match parsed {
                         Ok(format) => row.device_format = Some(format),
@@ -928,6 +935,24 @@ impl PropertyValue {
             Self::Blob(_) => None,
         }
     }
+}
+
+fn open_store(device: &IMMDevice) -> windows_core::Result<IPropertyStore> {
+    // SAFETY: live IMMDevice, read-only property store on the caller's COM thread.
+    unsafe { device.OpenPropertyStore(STGM_READ) }
+}
+
+fn read_format_blob(store: &IPropertyStore) -> Result<Vec<u8>, String> {
+    let key = &windows::Win32::Media::Audio::PKEY_AudioEngine_DeviceFormat;
+    match read_property(store, key)? {
+        PropertyValue::Blob(bytes) => Ok(bytes),
+        PropertyValue::Text(_) => Err("device_format_not_blob".into()),
+    }
+}
+
+fn read_device_format(device: &IMMDevice) -> Result<Vec<u8>, String> {
+    let store = open_store(device).map_err(|e| e.to_string())?;
+    read_format_blob(&store)
 }
 
 fn read_property(store: &IPropertyStore, key: &PROPERTYKEY) -> Result<PropertyValue, String> {

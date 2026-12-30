@@ -12,12 +12,18 @@ param(
     [Parameter(Mandatory)] [string] $OutputId,
     [Parameter(Mandatory)] [string] $OutputName,
     # Only looks: whether the button is there.
-    [switch] $Look
+    [switch] $Look,
+    # Turns the engine on first, takes the sound away under it, and plays this
+    # WAV file once the format is back.
+    [string] $Tone = ''
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui.ps1')
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-$answer = [ordered]@{ skin = $Skin; said = @(); offered = $false; pressed = $null; gone = $null; error = $null }
+$answer = [ordered]@{ skin = $Skin; said = @(); offered = $false; pressed = $null; gone = $null; before = @(); heard = @(); running = $null; error = $null }
+$as = "$Skin$(if ($Look) { '-look' } elseif ($Tone) { '-engine' })"
+# What an input that receives sound says: "48 kHz, 2 channels".
+function Get-Heard($window) { @(Find-Ui $window 'kHz.*channels' | ForEach-Object { $_.Current.Name } | Select-Object -Unique) }
 $button = '^Restore the format$'
 $state = Join-Path $env:LOCALAPPDATA 'Spatial SoftReceiver'
 try {
@@ -26,11 +32,19 @@ try {
     [IO.File]::WriteAllText((Join-Path $state 'settings.json'), (ConvertTo-Json $settings -Depth 5), (New-Object Text.UTF8Encoding($false)))
     Start-Process $App -WorkingDirectory (Split-Path $App)
     $window = Wait-Window '^Spatial SoftReceiver$' 60
+    if ($Tone) {
+        $on = Wait-Ui $window '^Turn on$' 'Button' 30
+        if (-not $on) { throw 'the app has no button to turn it on' }
+        $null = Use-Ui $on
+        if (-not (Wait-Ui $window '^Turn off$' 'Button' 40)) { throw 'the app did not turn on' }
+        $null = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set mat21
+    }
     # The app asks about the formats every two seconds.
     $restore = Wait-Ui $window $button 'Button' 30
     Start-Sleep -Seconds 1
-    Save-Picture "app-$Skin$(if ($Look) { '-look' })"
-    Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$Skin$(if ($Look) { '-look' }).txt")
+    Save-Picture "app-$as"
+    Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$as.txt")
+    $answer.before = Get-Heard $window
     $answer.said = @(Find-Ui $window 'no sound arrives|Dolby' | ForEach-Object { $_.Current.Name } | Select-Object -Unique)
     $answer.offered = [bool]$restore
     if ($restore -and -not $Look) {
@@ -40,11 +54,23 @@ try {
             Start-Sleep -Milliseconds 500
             $answer.gone = -not @(Find-Ui $window $button 'Button').Count
         } while (-not $answer.gone -and (Get-Date) -lt $limit)
-        Save-Picture "app-$Skin-after"
+        Save-Picture "app-$as-after"
+    }
+    if ($Tone) {
+        $player = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$Tone').PlaySync()"
+        Start-Sleep -Seconds 6
+        $answer.heard = Get-Heard $window
+        Save-Picture "app-$as-tone"
+        Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$as-tone.txt")
+        if (-not $player.WaitForExit(16000)) { $player.Kill() }
+        # Off again, so that the default outputs go back.
+        $off = Wait-Ui $window '^Turn off$' 'Button' 5
+        $answer.running = [bool]$off
+        if ($off) { $null = Use-Ui $off; $null = Wait-Ui $window '^Turn on$' 'Button' 20 }
     }
 } catch {
     $answer.error = $_.Exception.Message
-    Save-Picture "app-$Skin-error"
+    Save-Picture "app-$as-error"
 } finally {
     # The guard first: it starts the app again.
     foreach ($name in 'ssr-guard', 'spatial-softreceiver') {
