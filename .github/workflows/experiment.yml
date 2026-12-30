@@ -3,44 +3,46 @@ on: push
 permissions:
   contents: read
 concurrency:
-  # The control panel run of the commit before stays.
-  group: experiment-${{ github.sha }}
+  group: experiment-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  answers:
-    name: dolby-answers.ps1 on windows-2025
-    runs-on: windows-2025
-    timeout-minutes: 25
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Our driver, which can name a container for each jack
+        shell: pwsh
+        run: |
+          ./tools/build-driver.ps1 -Configuration Release -Platform x64
+          ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/x64 -Version "exp-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch x64
+      - name: Microsoft's sample of a virtual monitor
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/experiment/build-idd.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'idd')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: drivers
+          path: |
+            ${{ runner.temp }}/kit/*.zip
+            ${{ runner.temp }}/idd
+          retention-days: 3
+  ask:
+    name: an HDMI monitor in the output's container
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: drivers
+          path: ${{ runner.temp }}/drivers
       - uses: ./.github/actions/audio-services
-      - name: Driver (the newest release's kit)
-        timeout-minutes: 6
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $kit = Join-Path $env:RUNNER_TEMP 'kit'
-          $tag = gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name'
-          gh release download $tag --pattern '*driver-test-*-x64.zip' --dir $kit
-          Expand-Archive (Get-ChildItem $kit -Filter *.zip | Select-Object -First 1).FullName "$kit/expanded" -Force
-          & (Join-Path (Get-ChildItem "$kit/expanded" -Directory | Select-Object -First 1).FullName 'install.ps1') -AllowWithoutTestSigning
-          if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
-      - name: Before Dolby Access
-        shell: powershell
-        run: ./tools/ci/dolby-answers.ps1
-      - name: Dolby Access
+      - name: Ask
         shell: pwsh
         run: |
-          winget install --id 9N0866FS04W8 --source msstore --accept-source-agreements --accept-package-agreements --silent --disable-interactivity
-          if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
-      - name: After it
-        shell: powershell
-        run: |
-          ./tools/ci/spatial-format.ps1 -Endpoint 0 -Set DolbyAtmosForHomeTheater
-          Start-Sleep -Seconds 40
-          $out = "$env:RUNNER_TEMP\answers.json"
-          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/dolby-answers.ps1 -Out $out
-          Get-Content -Raw -Encoding UTF8 $out
-          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/format-cache.ps1
-          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/spatial-format.ps1 -Endpoint 1
-          powershell -NoProfile -ExecutionPolicy Bypass -File ./tools/ci/spatial-trace.ps1 -Seconds 5 -Out "$env:RUNNER_TEMP\trace.json"
+          $drivers = Join-Path $env:RUNNER_TEMP 'drivers'
+          $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
+          Expand-Archive (Get-ChildItem $drivers -Recurse -Filter *.zip | Select-Object -First 1).FullName $expanded -Force
+          ./tools/ci/experiment/hdmi-monitor.ps1 -Kit (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName -Idd (Join-Path $drivers 'idd') -OutDir (Join-Path $env:RUNNER_TEMP 'out')
