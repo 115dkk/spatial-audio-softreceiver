@@ -12,7 +12,11 @@ if ($LASTEXITCODE) { throw 'the patch failed' }
 . (Join-Path $PSScriptRoot '../../vs-tools.ps1')
 # The sample's own WDK package (28000) wants a newer Visual Studio. The one our
 # driver is built with is already there.
-$packages = (Resolve-Path (Join-Path $PSScriptRoot '../../../driver/packages')).Path
+$driver = (Resolve-Path (Join-Path $PSScriptRoot '../../../driver')).Path
+$packages = Join-Path $driver 'packages'
+$nuget = Get-NuGetExe (Join-Path $env:RUNNER_TEMP 'tools')
+& $nuget restore (Join-Path $driver 'packages.config') -PackagesDirectory $packages -NonInteractive | Select-Object -Last 2 | Write-Host
+if ($LASTEXITCODE) { throw 'nuget restore failed' }
 $version = ([xml](Get-Content -Raw (Join-Path $PSScriptRoot '../../../driver/packages.config'))).packages.package.Where({ $_.id -eq 'Microsoft.Windows.WDK.x64' }).version
 $props = Join-Path $work 'Directory.Build.props'
 $text = (Get-Content -Raw $props) -replace '10\.0\.28000\.\d+', $version -replace "(['""])packages\\", "`$1$packages\"
@@ -21,7 +25,9 @@ Write-Host $text
 # The NuGet WDK has no stampinf.exe where the targets look for it, so the INF
 # is left out of the build and stamped here.
 $project = Join-Path $sample 'IddSampleDriver.vcxproj'
-$text = (Get-Content -Raw $project) -replace '(?s)<Inf\s+(Include|Exclude)=.*?/>', ''
+# Nor has it the analyser's plug-in (drivers.dll), as in our own project.
+$text = (Get-Content -Raw $project) -replace '(?s)<Inf\s+(Include|Exclude)=.*?/>', '' `
+    -replace '<EnablePREfast>true</EnablePREfast>', '<EnablePREfast>false</EnablePREfast><TreatWarningAsError>false</TreatWarningAsError>'
 Set-Content -LiteralPath $project -Value $text
 $msbuild = Join-Path (Get-VsInstallPath @('Microsoft.Component.MSBuild')) 'MSBuild/Current/Bin/MSBuild.exe'
 & $msbuild (Join-Path $sample 'IddSampleDriver.vcxproj') /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /p:EnableInf2Cat=false `

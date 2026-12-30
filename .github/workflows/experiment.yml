@@ -6,7 +6,7 @@ concurrency:
   group: experiment-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
+  kit:
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -16,27 +16,33 @@ jobs:
         run: |
           ./tools/build-driver.ps1 -Configuration Release -Platform x64
           ./tools/ci/driver-test-kit.ps1 -Package target/driver/Release/x64 -Version "exp-$env:GITHUB_RUN_ID" -OutDir (Join-Path $env:RUNNER_TEMP 'kit') -Arch x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kit
+          path: ${{ runner.temp }}/kit/*.zip
+          retention-days: 3
+  monitor:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
       - name: Microsoft's sample of a virtual monitor
-        if: ${{ !cancelled() }}
         shell: pwsh
         run: ./tools/ci/experiment/build-idd.ps1 -OutDir (Join-Path $env:RUNNER_TEMP 'idd')
       - uses: actions/upload-artifact@v7
         with:
-          name: drivers
-          path: |
-            ${{ runner.temp }}/kit/*.zip
-            ${{ runner.temp }}/idd
+          name: idd
+          path: ${{ runner.temp }}/idd
           retention-days: 3
   ask:
     name: an HDMI monitor in the output's container
-    needs: build
+    needs: [kit, monitor]
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
-          name: drivers
           path: ${{ runner.temp }}/drivers
       - uses: ./.github/actions/audio-services
       - name: Ask
