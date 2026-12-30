@@ -77,7 +77,8 @@ try {
     Start-Sleep -Seconds 1
     # General, Supported Formats, Levels, Advanced, Spatial sound on build
     # 26300. The pages have no title of their own, so the one with sample
-    # rates to choose from is Advanced.
+    # rates to choose from is Advanced. Stop there: a page that has been open
+    # is applied with the others, and Spatial sound would then ask for "Off".
     $advanced = $null
     $last = [IntPtr]::Zero
     for ($index = 0; $index -lt 8; $index++) {
@@ -88,7 +89,7 @@ try {
         $last = $page
         $answer.pages["$index"] = @(Get-Boxes $page | ForEach-Object { "[$(Get-Current $_)] of " + ((Get-Items $_) -join '; ') })
         Save-Picture "panel-page-$index"
-        if ("$($answer.pages["$index"])" -match '\d Hz') { $advanced = $index }
+        if ("$($answer.pages["$index"])" -match '\d Hz') { $advanced = $index; break }
     }
     if ($null -eq $advanced) { throw 'the output has no Advanced page' }
     $null = [Win]::Send($dialog, 0x0465, $advanced, 0)
