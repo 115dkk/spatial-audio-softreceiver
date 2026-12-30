@@ -79,6 +79,17 @@ jobs:
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*driver-test-*-x64.zip' --output "$DIR/serve/kit.zip"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*tools-*-windows-x86_64.zip' --output "$DIR/serve/tools.zip"
           curl -fsSL --retry 5 -o "$DIR/serve/pwsh.zip" "https://github.com/PowerShell/PowerShell/releases/download/v$POWERSHELL/PowerShell-$POWERSHELL-win-x64.zip"
+          # The newest winget: the one Windows comes with cannot open the Store.
+          # From here, because in the machine of some runners every connection
+          # to api.github.com is refused, where Microsoft's module asks for it.
+          winget=https://github.com/microsoft/winget-cli/releases/latest/download
+          mkdir "$DIR/winget"
+          for file in Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle DesktopAppInstaller_Dependencies.zip; do
+            curl -fsSL --retry 5 -w '%{url_effective}\n' -o "$DIR/winget/$file" "$winget/$file" | sed 's/?.*//'
+          done
+          unzip -q "$DIR/winget/DesktopAppInstaller_Dependencies.zip" 'x64/*' -d "$DIR/winget"
+          rm "$DIR/winget/DesktopAppInstaller_Dependencies.zip"
+          (cd "$DIR/winget" && zip -q0r "$DIR/serve/winget.zip" . && find . -type f)
           zip -qj "$DIR/serve/ci.zip" tools/ci/*.ps1 tools/ci/client-vm/*.ps1
           cp tools/ci/client-vm/guest.ps1 "$DIR/serve/"
           echo '${{ matrix.mode }}' > "$DIR/serve/mode.txt"

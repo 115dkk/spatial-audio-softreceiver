@@ -101,7 +101,7 @@ $kit = Join-Path $Root 'kit'
 $ci = Join-Path $Root 'ci'
 $tools = Join-Path $Root 'tools'
 Step 'Fetch the kit, the tools and the scripts' {
-    foreach ($name in 'kit', 'tools', 'ci') {
+    foreach ($name in 'kit', 'tools', 'ci', 'winget') {
         $zip = Join-Path $Root "$name.zip"
         Tell { $web.DownloadFile("$Url/$name.zip", $zip) }
         Expand-Archive -LiteralPath $zip -DestinationPath (Join-Path $Root $name) -Force
@@ -144,13 +144,14 @@ Step 'The endpoint as installed' { Save-State 'installed'; Shot 'desktop' }
 # with 0x8A15005E, so it is brought up to date first.
 Step 'winget' {
     "as installed: $(& winget --version)"
-    Install-PSResource -Name Microsoft.WinGet.Client -TrustRepository -Scope CurrentUser
-    # It asks api.github.com which one is the latest, and a new Windows was
-    # once refused there. The winget it came with cannot open the Store.
-    foreach ($wait in 15, 30, 60, 120, 0) {
-        try { Repair-WinGetPackageManager -Latest -Force; break }
-        catch { if (-not $wait) { throw }; "again in $wait s: $($_.Exception.Message)"; Start-Sleep -Seconds $wait }
-    }
+    # In Windows PowerShell, whose own Appx module it is.
+    & powershell.exe -NoProfile -NonInteractive -Command {
+        param($folder)
+        $ErrorActionPreference = 'Stop'
+        $needs = @(Get-ChildItem (Join-Path $folder 'x64') -File | ForEach-Object FullName)
+        Add-AppxPackage -Path (Get-ChildItem $folder -Filter *.msixbundle).FullName -DependencyPath $needs -ForceApplicationShutdown
+    } -args (Join-Path $Root 'winget')
+    if ($LASTEXITCODE) { throw "Add-AppxPackage failed ($LASTEXITCODE)" }
     $env:PATH += ";$env:LOCALAPPDATA\Microsoft\WindowsApps"
     "now: $(& winget --version)"
 }
