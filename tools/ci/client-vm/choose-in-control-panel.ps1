@@ -98,14 +98,23 @@ try {
     $answer.offered = @(Get-Items $box)
     $at = [array]::FindIndex([string[]]$answer.offered, [Predicate[string]] { param($one) $one -match 'home theater' })
     if ($at -lt 0) { throw 'home theater is not in the list' }
-    $null = [Win]::Send($box, 0x014E, $at, 0)                              # CB_SETCURSEL
-    # As the box itself tells the page (CBN_SELCHANGE).
-    $null = [Win]::Send([Win]::GetParent($box), 0x0111, (1 -shl 16) -bor [Win]::GetDlgCtrlID($box), $box.ToInt64())
+    # With the arrow keys, from the one above it: a selection set from outside
+    # does not tell the page that a person has changed something.
+    $null = [Win]::Send($box, 0x014E, $at - 1, 0)                          # CB_SETCURSEL
+    $null = [Win]::PostMessage($dialog, 0x0028, $box, [IntPtr]1)
+    Start-Sleep -Milliseconds 400
+    $null = [Win]::PostMessage($box, 0x0100, [IntPtr]0x28, [IntPtr]1)      # DOWN
+    $null = [Win]::PostMessage($box, 0x0101, [IntPtr]0x28, [IntPtr]1)
+    Start-Sleep -Milliseconds 1000
     $answer.chosen = Get-Current $box
-    Start-Sleep -Milliseconds 500
     Save-Picture 'panel-reached'
     $known = [Win]::Top()
     $apply = [Win]::GetDlgItem($dialog, 12321)
+    if (-not [Win]::IsWindowEnabled($apply)) {
+        # What a list closed by a click says: CBN_SELENDOK, then CBN_SELCHANGE.
+        foreach ($code in 9, 1) { $null = [Win]::Send([Win]::GetParent($box), 0x0111, ($code -shl 16) -bor [Win]::GetDlgCtrlID($box), $box.ToInt64()) }
+        Start-Sleep -Milliseconds 700
+    }
     if (-not [Win]::IsWindowEnabled($apply)) { throw 'Apply is not enabled after the choice' }
     $null = [Win]::PostMessage($apply, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
     Start-Sleep -Seconds 4
