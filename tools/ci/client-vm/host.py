@@ -106,6 +106,9 @@ class Machine:
             "-device", "VGA,edid=on,xres=1600,yres=1000",
             "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
             "-netdev", "user,id=net", "-device", "e1000e,netdev=net",
+            # An output that is not ours, for the app to play to. What it
+            # plays goes nowhere.
+            "-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=sound",
             "-rtc", "base=utc,driftfix=slew",
             "-qmp", f"unix:{monitor},server=on,wait=off",
         ])
