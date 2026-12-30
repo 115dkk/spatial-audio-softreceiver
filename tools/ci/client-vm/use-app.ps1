@@ -27,7 +27,7 @@ try {
     Start-Process $App -WorkingDirectory (Split-Path $App)
     $window = Wait-Window '^Spatial SoftReceiver$' 60
     # The app asks about the formats every two seconds.
-    $restore = Wait-Ui $window $button 'Button' $(if ($Look) { 12 } else { 30 })
+    $restore = Wait-Ui $window $button 'Button' 30
     Start-Sleep -Seconds 1
     Save-Picture "app-$Skin$(if ($Look) { '-look' })"
     Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$Skin$(if ($Look) { '-look' }).txt")

@@ -1069,6 +1069,8 @@ tests = [
   "supervisor::silent_endpoints_are_not_polled_without_a_driver_or_after_quit",
   "supervisor::restoring_a_listed_format_refreshes_all_silent_endpoints_immediately",
   "supervisor::a_failed_format_restore_keeps_the_warning_and_localizes_the_error",
+  "screen::every_skin_tells_why_and_puts_the_format_back_when_asked",
+  "screen::it_is_not_told_while_the_sound_is_taken_from_apps",
 ]
 note = "ADR 0051: report active IEC 61937 endpoints only when Windows confirms spatial audio support but no active format. The supervisor polls even while stopped and resets a listed device format only on request. ssr-live host formats reports the same verdict as silent."
 

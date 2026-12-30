@@ -212,6 +212,39 @@ Step 'Install Dolby Access (winget, msstore source)' {
     Get-AppxPackage *Dolby* | Format-Table Name, Version, Status -AutoSize
 }
 
+# The app, started as a person starts it (use-app.ps1).
+$script:speaker = $null
+Step 'The output that the app plays to' {
+    $script:speaker = @((& $script:live host show | ConvertFrom-Json).outputs | Where-Object { $null -eq $_.endpoint -and $_.state -eq 'active' })[0]
+    if (-not $script:speaker) { throw 'the machine has no output but ours' }
+    $script:speaker | ConvertTo-Json -Compress
+}
+function Use-App([string] $skin, [switch] $look) {
+    $more = if ($look) { @('-Look') } else { @() }
+    $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ci 'use-app.ps1') -App (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') `
+        -OutDir $Out -Skin $skin -OutputId $script:speaker.id -OutputName $script:speaker.name @more
+    Get-ChildItem $Out -Filter "app-$skin*.txt" | ForEach-Object { Send $_.FullName }
+    $answer = $said | ConvertFrom-Json
+    if ($answer.error) { throw "the app in $skin`: $($answer.error)" }
+    $answer
+}
+# What Dolby Access writes to its log while something runs: Windows wakes it to
+# ask about a format. The app looks every two seconds while the format is an
+# encoded one, and that must not wake it each time.
+function Get-DolbyLines {
+    $folder = @(Get-ChildItem "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*" -Directory)[0]
+    if (-not $folder) { return 0 }
+    $lines = 0
+    foreach ($log in Get-ChildItem $folder.FullName -Recurse -Filter *.log) { $lines += @(Get-Content -LiteralPath $log.FullName).Count }
+    $lines
+}
+function Watch-Dolby([string] $label, [scriptblock] $work) {
+    $before = Get-DolbyLines
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    & $work
+    "${label}: Dolby Access logged $((Get-DolbyLines) - $before) lines in $([int]$clock.Elapsed.TotalSeconds) s"
+}
+
 # `early` asks before Dolby Access has answered; `person` does what a person
 # does, later and by hand. They cannot share a machine: home theater stays on
 # once it is, and the app then has nothing left to set up or refuse.
@@ -237,6 +270,15 @@ if ($script:early) {
         $folder = Join-Path $Out 'early'
         & (Join-Path $ci 'format-list-probe.ps1') -SsrLive $script:live -OutDir $folder -Format api -KeepFormat
         Get-ChildItem $folder -Filter *.json | ForEach-Object { Send $_.FullName "early-$($_.Name)" }
+    }
+    Step 'The app says nothing while home theater works' {
+        Start-Sleep -Seconds 20
+        Watch-Dolby 'nothing running' { Start-Sleep -Seconds 40 }
+        Watch-Dolby 'the app' { $script:answer = Use-App 'standard' -look }
+        Watch-Dolby 'twenty readings' { foreach ($i in 1..20) { $null = Get-Silence; Start-Sleep -Seconds 1 } }
+        $script:answer | ConvertTo-Json -Compress
+        if ($script:answer.offered) { throw 'the app offers to restore the format of working home theater' }
+        Test-Silence 'early'
     }
     # The recording stays here: it is the encoder's output (test-signed-pc.md).
     Step 'mat-probe, then mat-analyze' {
@@ -300,21 +342,6 @@ if ($mode -eq 'person') {
         "bytes recorded while a tone plays: $without silent, $with restored"
         # A second of 48 kHz stereo in 16 bits is 192000 bytes.
         if ($with -lt 960000 -or $without -gt $with / 10) { throw 'the tone does not come back with the format' }
-    }
-    $script:speaker = $null
-    Step 'The output that the app plays to' {
-        $script:speaker = @((& $script:live host show | ConvertFrom-Json).outputs | Where-Object { $null -eq $_.endpoint -and $_.state -eq 'active' })[0]
-        if (-not $script:speaker) { throw 'the machine has no output but ours' }
-        $script:speaker | ConvertTo-Json -Compress
-    }
-    function Use-App([string] $skin, [switch] $look) {
-        $more = if ($look) { @('-Look') } else { @() }
-        $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ci 'use-app.ps1') -App (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') `
-            -OutDir $Out -Skin $skin -OutputId $script:speaker.id -OutputName $script:speaker.name @more
-        Get-ChildItem $Out -Filter "app-$skin*.txt" | ForEach-Object { Send $_.FullName }
-        $answer = $said | ConvertFrom-Json
-        if ($answer.error) { throw "the app in $skin`: $($answer.error)" }
-        $answer
     }
     Step 'The app says nothing while the format is right' {
         $answer = Use-App 'standard' -look
