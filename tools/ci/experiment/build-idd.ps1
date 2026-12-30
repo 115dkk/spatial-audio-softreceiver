@@ -18,17 +18,23 @@ $props = Join-Path $work 'Directory.Build.props'
 $text = (Get-Content -Raw $props) -replace '10\.0\.28000\.\d+', $version -replace "(['""])packages\\", "`$1$packages\"
 Set-Content -LiteralPath $props -Value $text
 Write-Host $text
+# The NuGet WDK has no stampinf.exe where the targets look for it, so the INF
+# is left out of the build and stamped here.
+$project = Join-Path $sample 'IddSampleDriver.vcxproj'
+$text = (Get-Content -Raw $project) -replace '(?s)<Inf\s+(Include|Exclude)=.*?/>', ''
+Set-Content -LiteralPath $project -Value $text
 $msbuild = Join-Path (Get-VsInstallPath @('Microsoft.Component.MSBuild')) 'MSBuild/Current/Bin/MSBuild.exe'
 & $msbuild (Join-Path $sample 'IddSampleDriver.vcxproj') /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /p:EnableInf2Cat=false `
     /p:SkipPackageVerification=true /p:ApiValidator_Enable=false /p:RunCodeAnalysis=false "/p:SolutionDir=$work\video\IndirectDisplay\" /verbosity:minimal
 if ($LASTEXITCODE) { throw "MSBuild failed ($LASTEXITCODE)" }
 $null = New-Item -ItemType Directory -Force $OutDir
-foreach ($name in 'IddSampleDriver.dll', 'IddSampleDriver.inf') {
-    $found = Get-ChildItem $work -Recurse -Filter $name | Where-Object FullName -Match '\\Release\\' | Sort-Object LastWriteTime | Select-Object -Last 1
-    if (-not $found) { throw "no $name was built" }
-    Write-Host $found.FullName
-    Copy-Item $found.FullName $OutDir
-}
+$found = Get-ChildItem $work -Recurse -Filter IddSampleDriver.dll | Sort-Object LastWriteTime | Select-Object -Last 1
+if (-not $found) { throw 'no driver was built' }
+Write-Host $found.FullName
+Copy-Item $found.FullName $OutDir
+$inf = (Get-Content -Raw (Join-Path $sample 'IddSampleDriver.inf')) -replace '\$ARCH\$', 'amd64' -replace '\$UMDFVERSION\$', '2.25.0' `
+    -replace '(?m)^DriverVer=.*$', "DriverVer=$((Get-Date).AddDays(-1).ToString('MM/dd/yyyy', [cultureinfo]::InvariantCulture)),1.0.0.1"
+Set-Content -LiteralPath (Join-Path $OutDir 'IddSampleDriver.inf') -Value $inf -Encoding ascii
 Get-Content (Join-Path $OutDir 'IddSampleDriver.inf') | Select-String 'DriverVer|UmdfLibraryVersion|Standard' | Write-Host
 $bin = Get-ChildItem $packages, 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -Include signtool.exe, Inf2Cat.exe -ErrorAction SilentlyContinue
 $signtool = ($bin | Where-Object { $_.Name -eq 'signtool.exe' -and $_.FullName -match '\\x64\\' } | Select-Object -First 1).FullName
