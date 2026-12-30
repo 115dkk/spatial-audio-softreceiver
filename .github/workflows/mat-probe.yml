@@ -86,7 +86,7 @@ jobs:
           $build = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
           $files = @(Get-ChildItem "$env:SystemRoot\System32\*" -Include *.dll, *.exe |
             Where-Object Name -Match 'audio|spatial|mmdev|Windows\.Media\.Devices' | ForEach-Object FullName)
-          $text = @(python tools/ci/trace_events.py --match 'encoder|spatialformat|spatialaudioformat|asar' @files 2>$null)
+          $text = @(python tools/ci/trace_events.py --match 'encoder|spatialformat|spatialaudioformat|asar|spatial\w*settings' @files 2>$null)
           if ($LASTEXITCODE -ne 0) { throw "trace_events.py exited $LASTEXITCODE" }
           # Files without a matching event say nothing here. The metadata does
           # not say which of a file's providers an event is from, so a file
@@ -98,9 +98,13 @@ jobs:
             elseif ($line -notmatch '^Provider ') { $kept += $file; $file = @(); $kept += "  $line" }
           }
           $kept | ForEach-Object { Write-Host $_ }
-          $found = @($kept | Where-Object { $_ -match 'EncoderNotUsable' })
-          $said = if ($found) { $found[0].Trim() } else { 'not declared' }
-          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`nEncoderNotUsable: ``$said```n"
+          # The names issue #150 asked for.
+          $said = foreach ($name in 'EncoderNotUsable', 'SetDeviceSpatialSettingsRPC', 'SetSpatialAudioSettingsFailed') {
+            $found = @($kept | Where-Object { $_ -match "^\s*$name\b" })
+            "- ``$(if ($found) { $found[0].Trim() } else { "$name`: not declared" })``"
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY "## ${{ matrix.os }}, build $($build.CurrentBuild).$($build.UBR)`n`n$($said -join "`n")`n"
+          $said | ForEach-Object { Write-Host "asked for $_" }
 
   # Build 26300 offers home theater in the output's Format list, and choosing
   # it there leaves our endpoint with the MAT device format and a renderer
@@ -169,6 +173,16 @@ jobs:
           & (Join-Path $kit 'install.ps1') -AllowWithoutTestSigning
           if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
 
+      # On a PC with build 26300, the endpoint whose home theater came on had a
+      # MAT entry in this list and ours had none (test-signed-pc.md, 3). Read
+      # before and after, it shows whether the entry is a condition or a trace.
+      - name: Which formats Windows cached, before home theater (tools/ci/format-cache.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 10
+          ./tools/ci/format-cache.ps1
+
       # Whether Dolby Access registers an encoder is part of the question, so
       # the format is set before it is there and once more after.
       - name: The MAT device format before Dolby Access (tools/ci/format-list-probe.ps1)
@@ -194,11 +208,31 @@ jobs:
           if ($LASTEXITCODE) { throw "winget exited $LASTEXITCODE" }
           Get-AppxPackage -AllUsers *Dolby* | Format-Table Name, Version, Status -AutoSize | Out-String | Write-Host
 
+      # Windows asks Dolby Access about our endpoints for the first time while
+      # the format below is set, and windows-2025 hears that the endpoint
+      # cannot do home theater (IsAudioRendererCapable: False). What Dolby
+      # Access read of the endpoint meanwhile is what it judged by.
+      # windows-11-arm never gets an answer: the app does not start there.
+      - name: Start the registry trace for Dolby Access's answer (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() && matrix.os == 'windows-2025' }}
+        shell: pwsh
+        run: ./tools/ci/property-reads.ps1 -Start -Label dolby -MaxMB 256
+
       - name: The MAT device format with Dolby Access (tools/ci/format-list-probe.ps1)
         if: ${{ !cancelled() }}
         timeout-minutes: 6
         shell: pwsh
         run: ./tools/ci/format-list-probe.ps1 -SsrLive target/release/ssr-live.exe -OutDir (Join-Path $env:RUNNER_TEMP 'after')
+
+      - name: What was read of our endpoints while Dolby Access answered (tools/ci/property-reads.ps1)
+        if: ${{ !cancelled() && matrix.os == 'windows-2025' }}
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          ./tools/ci/property-reads.ps1 -End -Label dolby
+          Get-Process | Where-Object { $_.ProcessName -match 'Dolby|TaskHost|RuntimeBroker|dllhost' } | Format-Table Id, ProcessName, StartTime -AutoSize | Out-String | Write-Host
+          ./tools/ci/property-reads.ps1 -Stop -Label dolby -Lines 900
 
       - name: MAT 2.1 Profile 4, which build 26300 prefers
         if: ${{ !cancelled() }}
@@ -235,6 +269,33 @@ jobs:
           $bytes = [long][regex]::Match($said, 'endpoint 0: (\d+) payload bytes', 'RightToLeft').Groups[1].Value
           if ($bytes -lt 25000000) { throw "endpoint 0 got $bytes bytes" }
           Add-Content $env:GITHUB_STEP_SUMMARY "Home theater is on for endpoint 0 and the driver got $bytes bytes of MAT`n"
+
+      - name: Which formats Windows cached, after home theater (tools/ci/format-cache.ps1)
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./tools/ci/format-cache.ps1
+
+      # Windows asks Dolby Access about each output, and Dolby Access logs the
+      # questions and its answers (issue #150). What it says of an endpoint
+      # that home theater accepts is what a refusal is compared with. Long
+      # strings go, in case one is a token.
+      - name: What Dolby Access answered about our endpoints
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: powershell
+        run: |
+          $folder = @(Get-ChildItem "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*" -Directory -ErrorAction SilentlyContinue)[0]
+          if (-not $folder) { Write-Host 'Dolby Access has no folder for this user'; exit 0 }
+          # Its process names, which spatial-trace.ps1 may show as the asker.
+          (Get-AppxPackage *DolbyAccess* | Get-AppxPackageManifest).Package.Applications.Application | Select-Object Id, Executable | Out-String | Write-Host
+          # windows-11-arm had no .log on 2026-12-29.
+          Get-ChildItem $folder.FullName -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($_.Length) $($_.FullName.Substring($folder.FullName.Length))" }
+          foreach ($log in Get-ChildItem $folder.FullName -Recurse -Filter *.log -ErrorAction SilentlyContinue) {
+            $lines = @(Get-Content -LiteralPath $log.FullName -Encoding UTF8 | ForEach-Object { $_ -replace '[A-Za-z0-9+/=_-]{48,}', '(long text)' })
+            Write-Host "::group::$($log.FullName.Substring($folder.FullName.Length)): $($lines.Count) lines"
+            $lines | Select-Object -Last 800 | ForEach-Object { Write-Host $_ }
+            Write-Host '::endgroup::'
+          }
 
       # What this workflow is for: Windows' own encoder at work on signals we
       # know. 80 s cover every isolated sound and the motion.

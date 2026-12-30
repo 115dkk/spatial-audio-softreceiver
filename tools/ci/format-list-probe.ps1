@@ -15,10 +15,18 @@ param(
     [Parameter(Mandatory)] [string] $OutDir,
     # `api` chooses home theater through the public API instead (as
     # spatial-format.ps1 does), to see the two ways side by side.
-    [ValidateSet('mat21', 'mat21-profile4', 'mat20', 'api')] [string] $Format = 'mat21'
+    # `script` runs -Choose for it (client-vm, where the choice is made on
+    # Windows' own screens); it gets -OutDir and prints one line of JSON.
+    [ValidateSet('mat21', 'mat21-profile4', 'mat20', 'api', 'script')] [string] $Format = 'mat21',
+    [string] $Choose = '',
+    # Leaves the format as chosen, for a caller who looks at it and resets it.
+    [switch] $KeepFormat
 )
 $ErrorActionPreference = 'Stop'
 $SsrLive = (Resolve-Path $SsrLive).Path
+if (($Format -eq 'script') -ne [bool]$Choose) { throw '-Format script and -Choose go together' }
+# A person's way through the screens takes longer than a call.
+$seconds = if ($Choose) { 118 } else { 30 }
 $OutDir = (New-Item -ItemType Directory -Force -Path $OutDir).FullName
 . (Join-Path $PSScriptRoot 'endpoints.ps1')
 $ours = @(Get-SpatialEndpoints | Where-Object { $_.endpoint -eq 0 })
@@ -53,7 +61,7 @@ try {
 $recording = Join-Path $OutDir "format-list-$Format.json"
 $said = Join-Path $OutDir 'trace.err'
 $trace = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardError $said -RedirectStandardOutput (Join-Path $OutDir 'trace.out') `
-    -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'spatial-trace.ps1'), '-Seconds', '30', '-Out', $recording
+    -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'spatial-trace.ps1'), '-Seconds', "$seconds", '-Out', $recording
 $null = $trace.Handle
 $limit = (Get-Date).AddSeconds(90)
 while (-not (Select-String -LiteralPath $said -SimpleMatch 'recording for' -Quiet -ErrorAction SilentlyContinue)) {
@@ -66,23 +74,39 @@ while (-not (Select-String -LiteralPath $said -SimpleMatch 'recording for' -Quie
 }
 $dump = Join-Path $OutDir "format-list-$Format.ssrdump"
 $ring = Start-Process $SsrLive -PassThru -NoNewWindow -RedirectStandardError (Join-Path $OutDir 'ring.err') -RedirectStandardOutput (Join-Path $OutDir 'ring.out') `
-    -ArgumentList 'record', '--out', $dump, '--seconds', '24'
+    -ArgumentList 'record', '--out', $dump, '--seconds', "$($seconds - 6)"
 $null = $ring.Handle
 Start-Sleep -Seconds 2
-$set = if ($Format -eq 'api') {
+$broken = @()
+$set = if ($Choose) {
+    # In time for the tone and what follows it, or not at all.
+    $words = Join-Path $OutDir 'choose.out'
+    $choice = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $words `
+        -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Choose, '-OutDir', $OutDir
+    if (-not $choice.WaitForExit(90000)) { $choice.Kill(); $broken += 'the choice took longer than 90 s' }
+    Get-Content -Raw -ErrorAction SilentlyContinue $words
+} elseif ($Format -eq 'api') {
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
 } else {
     & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set $Format
 }
 Write-Host "set ${Format}: $set"
+# What Windows refuses is a finding. A screen that could not be worked is not.
+if ($Choose) {
+    $words = try { "$set" | ConvertFrom-Json } catch { $null }
+    if (-not $words) { $broken += 'the choice said nothing' } elseif ($words.error) { $broken += "the choice: $($words.error)" }
+}
 Start-Sleep -Seconds 3
 # In a process of its own: a stream that never starts must not hold this one.
 $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
 if (-not $player.WaitForExit(16000)) { Write-Host 'the player did not end; stopping it'; $player.Kill() }
-$null = $ring.WaitForExit(30000)
-if (-not $trace.WaitForExit(120000)) { $trace.Kill(); throw 'spatial-trace.ps1 did not end' }
-$reset = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Reset
-Write-Host "device-format: $reset"
+$null = $ring.WaitForExit(1000 * $seconds)
+if (-not $ring.HasExited) { $ring.Kill(); $broken += 'the recorder did not end' } elseif ($ring.ExitCode) { $broken += "the recorder exited $($ring.ExitCode)" }
+if (-not $trace.WaitForExit(1000 * ($seconds + 90))) { $trace.Kill(); throw 'spatial-trace.ps1 did not end' }
+if (-not $KeepFormat) {
+    $reset = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Reset
+    Write-Host "device-format: $reset"
+}
 Write-Host "ring: $((Get-Content -ErrorAction SilentlyContinue (Join-Path $OutDir 'ring.out'), (Join-Path $OutDir 'ring.err') | Select-Object -Last 4) -join ' | ')"
 
 $result = Get-Content -Raw -LiteralPath $recording | ConvertFrom-Json
@@ -100,7 +124,7 @@ Write-Host '::group::What the service and the renderer say about encoders, forma
 $seen = @{}
 foreach ($event in $result.events) {
     $text = "$($event.provider) / $($event.event) $($event.fields | ConvertTo-Json -Compress)"
-    if ($text -notmatch 'Encoder|SpatialFormat|Asar|Format|0x8[0-9a-fA-F]{7}|Fail|-2\d{9}') { continue }
+    if ($text -notmatch 'Encoder|SpatialFormat|Spatial\w*Settings|Asar|Format|0x8[0-9a-fA-F]{7}|Fail|-2\d{9}') { continue }
     $seen[$event.event] = 1 + [int]$seen[$event.event]
     if ($seen[$event.event] -le 12) { Write-Host "$($event.time) $($event.process) $text" }
 }
@@ -110,3 +134,5 @@ if ($env:GITHUB_STEP_SUMMARY) {
     $answer = ($set | ConvertFrom-Json).set
     Add-Content $env:GITHUB_STEP_SUMMARY "## Format list, $Format, build $($result.os_build)`n`nAnswer: $($answer.hresult)$($answer.status); active format after it: $($zero.active)`n"
 }
+# Last, with everything there is already printed.
+if ($broken) { throw ($broken -join '; ') }

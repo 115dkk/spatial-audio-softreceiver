@@ -76,6 +76,7 @@ SHIP = (
     "tools/ci/endpoint_name_check.py",
     "tools/ci/KsProbe.cs",
     "tools/ci/bitstream_check.py",
+    "tools/ci/dolby-answers.ps1",
     "tools/ci/format-cache.ps1",
     "tools/ci/spatial-format.ps1",
     "tools/ci/spatial-trace.ps1",

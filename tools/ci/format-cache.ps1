@@ -1,7 +1,9 @@
 # Prints, as one JSON object, which formats Windows cached as supported for our
-# render endpoints when it built them: the list under the endpoint property
+# render endpoints, when it built them and whenever it tried another one since:
+# a MAT entry comes from trying MAT, taken or not (mat-probe.yml, builds 26100
+# and 26200, 2026-12-29). The list is under the endpoint property
 # {a2a3fff4-353f-407c-9d86-1f9dc7d5a606},2 (one signal processing mode, then
-# 60-byte entries of five period values and a 40-byte WAVEFORMATEXTENSIBLE)
+# entries of five period values and a WAVEFORMATEXTENSIBLE, as long as its cbSize says)
 # and the size of the compact table {74e4357a-7959-47a4-a8b2-feb2ffd48427},2.
 # Neither property is documented; the layout was read off the values.
 #
@@ -25,7 +27,7 @@ $ErrorActionPreference = 'Stop'
 $ListKey = '{a2a3fff4-353f-407c-9d86-1f9dc7d5a606},2'
 $TableKey = '{74e4357a-7959-47a4-a8b2-feb2ffd48427},2'
 # Subformat Data1 of the IEC 61937 family ({xxxxxxxx-0cea-0010-8000-00aa00389b71}).
-$Mat = @{ 0x010c = 'mat20'; 0x030c = 'mat21'; 0x070c = 'mat21' }
+$Mat = @{ 0x010c = 'mat20'; 0x030c = 'mat21'; 0x070c = 'mat21-profile4' }
 $Named = @{ 0x0001 = 'pcm'; 0x0003 = 'float'; 0x0092 = 'ac3'; 0x0008 = 'dts' }
 $Iec = @{ 0x000a = 'eac3'; 0x010a = 'eac3-joc'; 0x000b = 'dts-hd'; 0x010b = 'dtsx-e1'; 0x030b = 'dtsx-e2'; 0x000c = 'truehd' }
 
@@ -34,14 +36,34 @@ function Read-Entries([byte[]] $bytes) {
     $entries = @()
     if ($bytes.Length -lt 36) { return , $entries }
     $count = [BitConverter]::ToUInt32($bytes, 32)
+    $next = 36
     for ($i = 0; $i -lt $count; $i++) {
-        $at = 36 + 60 * $i + 20
-        if ($at + 40 -gt $bytes.Length) { break }
+        $at = $next + 20
+        if ($at + 18 -gt $bytes.Length) { throw "the list says $count entries and ends after $i" }
+        # 22 for PCM; an IEC 61937 format has twelve bytes more.
+        $extra = [BitConverter]::ToUInt16($bytes, $at + 16)
+        $next = $at + 18 + $extra
+        if ($next -gt $bytes.Length) { throw "the list ends inside entry $($i + 1) of $count" }
+        $tag = [BitConverter]::ToUInt16($bytes, $at)
+        if ($tag -ne 0xfffe -or $extra -lt 22) {
+            # A plain WAVEFORMATEX names its format by the tag alone.
+            $entries += [ordered]@{
+                format = 'tag-{0:x4}' -f $tag
+                channels = [BitConverter]::ToUInt16($bytes, $at + 2)
+                rate = [BitConverter]::ToUInt32($bytes, $at + 4)
+                bits = [BitConverter]::ToUInt16($bytes, $at + 14)
+                valid_bits = $null
+                mask = $null
+            }
+            continue
+        }
+        $sub = [guid]::new([byte[]]$bytes[($at + 24)..($at + 39)]).ToString()
         $data1 = [BitConverter]::ToUInt32($bytes, $at + 24)
-        $family = [BitConverter]::ToUInt16($bytes, $at + 28)
-        $name = if ($family -eq 0x0cea) {
+        $name = if ($sub -like '*-0cea-0010-8000-00aa00389b71' -and $data1 -le 0xffff) {
             if ($Mat.ContainsKey([int]$data1)) { $Mat[[int]$data1] } elseif ($Iec.ContainsKey([int]$data1)) { $Iec[[int]$data1] } else { 'iec61937-{0:x4}' -f $data1 }
-        } elseif ($Named.ContainsKey([int]$data1)) { $Named[[int]$data1] } else { 'wave-{0:x4}' -f $data1 }
+        } elseif ($sub -like '*-0000-0010-8000-00aa00389b71' -and $data1 -le 0xffff) {
+            if ($Named.ContainsKey([int]$data1)) { $Named[[int]$data1] } else { 'wave-{0:x4}' -f $data1 }
+        } else { $sub }
         $entries += [ordered]@{
             format = $name
             channels = [BitConverter]::ToUInt16($bytes, $at + 2)

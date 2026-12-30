@@ -1,0 +1,129 @@
+# The current Windows 11 in a virtual machine, because no hosted runner has it.
+# On 26H2 (build 26300, released on 2026-09-29) "Dolby Atmos for home theater"
+# can be chosen for our endpoint and no sound comes (issue #150,
+# docs/testing/test-signed-pc.md, 3), and the runners' builds do not show it:
+# windows-11-arm is 26200 and windows-2025 is a server.
+#
+# Each run installs Microsoft's evaluation of Windows 11 Enterprise from its
+# own ISO into a machine that is thrown away with the job. The repository's
+# owner accepted the evaluation licence for this workflow on 2026-12-29, and
+# the Store's and Dolby Access's on 2026-10-30. Neither the ISO nor the
+# installed system is cached or uploaded; what leaves the job is our scripts'
+# output and pictures of the screen.
+#
+#   tools/ci/client-vm/host.py          the machine, and what it may read and say
+#   tools/ci/client-vm/autounattend.xml setup without questions
+#   tools/ci/client-vm/guest.ps1        what is done in it
+name: Client VM
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/client-vm.yml
+      - tools/ci/client-vm/**
+      # What the guest runs to make and record each choice.
+      - tools/ci/format-list-probe.ps1
+      - tools/ci/device-format.ps1
+      - tools/ci/spatial-format.ps1
+      - tools/ci/spatial-trace.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-vm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  home-theater:
+    name: Home theater on Windows 11 26H2 (${{ matrix.mode }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        # guest.ps1 says what the two do.
+        mode: [person, early]
+    env:
+      # Microsoft's evaluation centre: Windows 11 Enterprise 26H2, x64, en-US.
+      ISO: https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us
+      POWERSHELL: 7.5.4
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: QEMU, firmware, TPM
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends qemu-system-x86 qemu-utils ovmf swtpm swtpm-tools genisoimage
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm /usr/share/OVMF
+          df -h /
+          free -g
+
+      # Under the home folder: Ubuntu's AppArmor profile lets swtpm write there
+      # and in /tmp only. The disk has 85 GB to spare; this takes about 35.
+      - name: Folders
+        run: |
+          dir="$RUNNER_TEMP/vm"
+          mkdir -p "$dir"/{serve,config,work,out}
+          echo "DIR=$dir" >> "$GITHUB_ENV"
+
+      # The released kit and tools, with this branch's scripts beside them.
+      - name: What the guest gets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].tag_name')"
+          echo "release $tag"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*driver-test-*-x64.zip' --output "$DIR/serve/kit.zip"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*tools-*-windows-x86_64.zip' --output "$DIR/serve/tools.zip"
+          curl -fsSL --retry 5 -o "$DIR/serve/pwsh.zip" "https://github.com/PowerShell/PowerShell/releases/download/v$POWERSHELL/PowerShell-$POWERSHELL-win-x64.zip"
+          # The newest winget: the one Windows comes with cannot open the Store.
+          # From here, because in the machine of some runners every connection
+          # to api.github.com is refused, where Microsoft's module asks for it.
+          winget=https://github.com/microsoft/winget-cli/releases/latest/download
+          mkdir "$DIR/winget"
+          for file in Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle DesktopAppInstaller_Dependencies.zip; do
+            curl -fsSL --retry 5 -w '%{url_effective}\n' -o "$DIR/winget/$file" "$winget/$file" | sed 's/?.*//'
+          done
+          unzip -q "$DIR/winget/DesktopAppInstaller_Dependencies.zip" 'x64/*' -d "$DIR/winget"
+          rm "$DIR/winget/DesktopAppInstaller_Dependencies.zip"
+          (cd "$DIR/winget" && zip -q0r "$DIR/serve/winget.zip" . && find . -type f)
+          zip -qj "$DIR/serve/ci.zip" tools/ci/*.ps1 tools/ci/client-vm/*.ps1
+          cp tools/ci/client-vm/guest.ps1 "$DIR/serve/"
+          echo '${{ matrix.mode }}' > "$DIR/serve/mode.txt"
+          cp tools/ci/client-vm/{autounattend.xml,start.ps1} "$DIR/config/"
+          genisoimage -quiet -J -r -V SSRCONFIG -o "$DIR/config.iso" "$DIR/config"
+          ls -l "$DIR/serve"
+
+      - name: Windows 11 Enterprise evaluation (Microsoft's ISO)
+        run: |
+          curl -fL --retry 5 --retry-all-errors -sS -w '%{url_effective}\n%{size_download} bytes in %{time_total} s\n' -o "$DIR/windows.iso" "$ISO"
+          ls -l "$DIR/windows.iso"
+
+      - name: Install it and choose home theater (tools/ci/client-vm)
+        timeout-minutes: 115
+        run: >-
+          python3 tools/ci/client-vm/host.py --iso "$DIR/windows.iso" --config "$DIR/config.iso"
+          --serve "$DIR/serve" --out "$DIR/out" --work "$DIR/work"
+
+      # Pictures of setup are for setup that stopped.
+      - name: Keep the pictures that say something
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$DIR/out"
+          du -sh . ; ls
+          if grep -q 'the desktop is there' guest.log; then
+            for picture in minute-*.png; do
+              n="${picture//[^0-9]/}"; if [ $((10#$n % 5)) -ne 0 ]; then rm -f "$picture"; fi
+            done
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: client-vm-${{ matrix.mode }}
+          path: ${{ env.DIR }}/out
+          if-no-files-found: warn
+          retention-days: 14
