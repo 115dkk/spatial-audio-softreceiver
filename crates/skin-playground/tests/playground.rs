@@ -202,7 +202,7 @@ fn every_intent_is_called_by_its_name_and_only_pro_ones_beg() {
         // The praise goes, so the next one is read alone.
         stage.wait(Duration::from_secs(5));
     }
-    assert_eq!(names.len(), 30, "every intent but the skin's and quitting");
+    assert_eq!(names.len(), 31, "every intent but the skin's and quitting");
     for (at, favour) in turns.iter().enumerate() {
         let expected = ["playground-yesno", "playground-stars"][at % 2];
         assert_eq!(*favour, expected, "a star and a rating take turns");

@@ -3607,6 +3607,8 @@ pub struct OwnFeatures {
     pub recheck: &'static str,
     #[doc = "규칙 지우기"]
     pub remove_app_rule: &'static str,
+    #[doc = "출력 형식 되돌리기"]
+    pub restore_format: &'static str,
     #[doc = "출력 장치 독점"]
     pub set_app_capture_exclusive: &'static str,
     #[doc = "앱별 입력 규칙"]
@@ -3791,6 +3793,7 @@ pub static OWN_KO: Own = Own {
         other: "방금 그 기능",
         recheck: "다시 확인",
         remove_app_rule: "규칙 지우기",
+        restore_format: "출력 형식 되돌리기",
         set_app_capture_exclusive: "출력 장치 독점",
         set_app_rule: "앱별 입력 규칙",
         set_asio_enabled: "ASIO 입력",
@@ -3974,6 +3977,7 @@ pub static OWN_EN: Own = Own {
         other: "that feature just now",
         recheck: "checking again",
         remove_app_rule: "removing a rule",
+        restore_format: "restoring the output format",
         set_app_capture_exclusive: "exclusive output",
         set_app_rule: "a per-app input rule",
         set_asio_enabled: "the ASIO input",

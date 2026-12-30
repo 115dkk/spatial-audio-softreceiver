@@ -68,10 +68,12 @@ fn a_box_that_is_off_needs_no_scroll() {
         for name in screen_fixtures::NAMES {
             let snapshot = fixture(name, language);
             let steps = matches!(snapshot.phase, Phase::Setup(_) | Phase::Quit);
-            // An error's band takes room of its own from the status face.
+            // An error's band takes room of its own from the status face, and
+            // so does an output without sound.
             let off = snapshot.phase == Phase::Ready
                 && snapshot.error.is_none()
-                && snapshot.notes.is_empty();
+                && snapshot.notes.is_empty()
+                && snapshot.silent_endpoints.is_empty();
             if !steps && !off {
                 continue;
             }

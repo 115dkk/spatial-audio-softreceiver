@@ -36,7 +36,7 @@ macro_rules! feature {
 /// `None` for what ends the page or the app: nothing is asked after it.
 pub(crate) fn of_intent(intent: &Intent) -> Option<Feature> {
     Some(match intent {
-        Intent::SetSkin(_) | Intent::Quit | Intent::RestoreFormat(_) => return None,
+        Intent::SetSkin(_) | Intent::Quit => return None,
         Intent::SetLanguage(_) => feature!(set_language),
         Intent::SetOutputPath(_) => feature!(set_output_path),
         Intent::SetRoutingEnabled(_) => feature!(set_routing_enabled),
@@ -49,6 +49,7 @@ pub(crate) fn of_intent(intent: &Intent) -> Option<Feature> {
         Intent::BeginSetup => feature!(begin_setup),
         Intent::InstallDriver => feature!(install_driver),
         Intent::Recheck => feature!(recheck),
+        Intent::RestoreFormat(_) => feature!(restore_format),
         Intent::ChooseOutput(_) => feature!(pro choose_output),
         Intent::SetProfileKind(_) => feature!(pro set_profile_kind),
         Intent::ImportBrir(_) => feature!(import_brir),

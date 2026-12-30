@@ -1877,6 +1877,22 @@ pub mod live {
         }
     }
 
+    #[doc = "우리 엔드포인트 하나를 드라이버가 정한 원래 형식으로 되돌립니다."]
+    pub fn host_restore_format_about(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "우리 엔드포인트 하나를 드라이버가 정한 원래 형식으로 되돌립니다.",
+            Language::En => "Put one of our endpoints back to the format its driver gives it",
+        }
+    }
+
+    #[doc = "우리 엔드포인트 번호(0, 1, 2)입니다."]
+    pub fn host_restore_format_endpoint_help(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "우리 엔드포인트 번호(0, 1, 2)입니다.",
+            Language::En => "Our endpoint number (0, 1 or 2)",
+        }
+    }
+
     #[doc = "기본 장치를 바꿀 역할입니다."]
     pub fn host_role_help(language: Language) -> &'static str {
         match language {
