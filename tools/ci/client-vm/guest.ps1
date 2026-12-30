@@ -234,6 +234,11 @@ foreach ($way in @($ways.Keys)) {
     }
 }
 
+Step 'What Dolby Access answered about each output' {
+    $answers = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1')
+    Save 'dolby-answers.json' ($answers -join "`n")
+    $answers
+}
 Step 'What Dolby Access logged' {
     $folder = @(Get-ChildItem "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*" -Directory)[0]
     if (-not $folder) { throw 'Dolby Access has no folder for this user' }

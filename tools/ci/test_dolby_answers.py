@@ -1,0 +1,57 @@
+"""What Dolby Access said of each output, read from its logs (tools/ci/dolby-answers.ps1)."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("dolby-answers.ps1")
+ID = "{11111111-2222-3333-4444-5555555555aa}"
+OTHER = "{99999999-2222-3333-4444-5555555555bb}"
+
+
+def answer(time, endpoint, codec, capable):
+    return (
+        f"[2026/12/30 {time}.100][INF][RequestProcessor.cs+<ProcessRequest>]::0a:: GetLicenseInfo response details:\n"
+        f"\tAudioRendererId: \\\\?\\SWD#MMDEVAPI#{{0.0.0.00000000}}.{endpoint.upper()}#{{e6327cad-dcec-4949-ae8a-991e976a79d2}}\n"
+        f"\tMediaCodecName: {codec}\n\tSku: Retail\n\tIsTrial: False\n"
+        f"\tExpirationDate: 12/31/9999 11:59:59 PM +00:00\n\tIsAudioRendererCapable: {capable}\n"
+        f"[2026/12/30 {time}.101][INF][SpatialCodecsAppService.cs+<_onRequestReceived>]::0a:: "
+        "Response message : [Status, OK] [IsAudioRendererCapable, True]\n"
+    )
+
+
+class DolbyAnswersTests(unittest.TestCase):
+    def test_the_last_answer_counts_and_the_others_are_not_lost(self):
+        pwsh = os.environ.get("SSR_TEST_PWSH") or shutil.which("pwsh")
+        if not pwsh:
+            self.skipTest("set SSR_TEST_PWSH to run the script")
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "appservice_20261230.log").write_text(
+                answer("01:00:00", ID, "DolbyAtmosForHomeTheater", True)
+                + answer("01:00:01", ID, "DolbyAtmosForHeadphones", True)
+                + answer("01:00:02", OTHER, "DolbyAtmosForHomeTheater", True)
+                + answer("02:00:00", ID, "DolbyAtmosForHomeTheater", False), encoding="utf-8")
+            Path(folder, "DolbyAccess_20261230.log").write_text(
+                "[2026/12/30 01:30:00.671][ERR][AudioEndpointService.cs+<_sendLogFailed>]::[AppCenter] Setting codec failed\n"
+                "\tCodec: DolbyAtmosForHomeTheater\n\tForm Factor: DigitalAudioDisplayDevice\n\tHardware ID: ROOT\\MEDIA\\0000\n"
+                "\tStatus: Invalid request\n"
+                "[2026/12/30 01:30:00.700][INF][AudioEndpointService.cs+<x>]::Device: somebody's headphones\n", encoding="utf-8")
+            run = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "-Logs", folder],
+                                 capture_output=True, text=True, check=True)
+        report = json.loads(run.stdout)
+        outputs = {one["id"]: one["answers"] for one in report["outputs"]}
+        self.assertEqual(outputs[ID]["DolbyAtmosForHomeTheater"], {
+            "capable": False, "sku": "Retail", "last": "2026/12/30 02:00:00", "said_true": 1, "said_false": 1})
+        self.assertTrue(outputs[ID]["DolbyAtmosForHeadphones"]["capable"])
+        self.assertTrue(outputs[OTHER]["DolbyAtmosForHomeTheater"]["capable"])
+        self.assertEqual(report["setup"], [{
+            "time": "2026/12/30 01:30:00", "result": "failed", "codec": "DolbyAtmosForHomeTheater",
+            "form_factor": "DigitalAudioDisplayDevice", "hardware_id": "ROOT\\MEDIA\\0000", "status": "Invalid request"}])
+        self.assertNotIn("headphones\"", run.stdout.replace("Headphones", ""))
+
+
+if __name__ == "__main__":
+    unittest.main()
