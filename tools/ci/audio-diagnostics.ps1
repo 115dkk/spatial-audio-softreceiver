@@ -48,7 +48,7 @@ foreach ($flow in 'Render', 'Capture') {
         # The KS filter the endpoint belongs to; one of the two keys carries it.
         $device = $properties.'{b3f8fa53-0004-438e-9003-51a46e139bfc},2', $properties.'{233164c8-1b2c-4c7d-bc68-b671687a2567},1' |
             Where-Object { $_ } | Select-Object -First 1
-        $label = if ($states.ContainsKey([int]$state)) { $states[[int]$state] } else { "0x{0:X}" -f [int]$state }
+        $label = '{0} (0x{1:X})' -f $states[[int]($state -band 0xf)], [int]$state
         Write-Host "$($endpoint.PSChildName) state=$label name='$friendly' device='$device'"
         if ($InstanceId -and $device -like "*$InstanceId") {
             # Everything the endpoint builder stored for the device's endpoints:

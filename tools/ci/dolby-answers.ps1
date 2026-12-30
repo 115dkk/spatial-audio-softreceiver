@@ -20,7 +20,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-$report = [ordered]@{ os_build = $null; dolby_access = $null; logs = @(); outputs = @(); setup = @(); errors = @() }
+$report = [ordered]@{ os_build = $null; dolby_access = $null; remote_session = $null; logs = @(); outputs = @(); setup = @(); errors = @() }
 
 # The answers in the logs: endpoint GUID -> format -> what was said of it.
 function Read-Answers([string[]] $files) {
@@ -92,6 +92,11 @@ try {
     }
 } catch { Add-Problem 'logs' $_ }
 
+# Over Remote Desktop the spatial sound API said no to every output, home
+# theater on one of them notwithstanding (issue #150, a report): active_format
+# may mean nothing there.
+$report.remote_session = [bool]($env:SESSIONNAME -like 'RDP-*')
+
 $active = @{}
 $home_theater = '{a289735d-fa3e-4e35-9d7d-b6f896acb2e7}'
 try {
@@ -121,6 +126,7 @@ try {
             id = $id
             name = "$($props.'{a45c254e-df1c-4efd-8020-67d146a850e0},2') ($($props.'{b3f8fa53-0004-438e-9003-51a46e139bfc},6'))"
             state = $state
+            state_value = '0x{0:x}' -f $key.GetValue('DeviceState')
             active_format = $active[$id].active
             device_format = $active[$id].device_format
             enumerator = $props.'{a45c254e-df1c-4efd-8020-67d146a850e0},24'

@@ -384,7 +384,7 @@ Windows가 우리 출력에 "Dolby Atmos for home theater"를 켜 주는지, 켜
 
 막히는 곳은 두 군데입니다.
 
-- **Dolby Access:** Windows가 물으면 Dolby Access는 우리 출력 셋 모두에 홈 시어터 라이선스는 있지만(`Sku: Retail`) 이 출력은 할 수 없다고(`IsAudioRendererCapable: False`) 답합니다. `Setup`을 누르면 로그에 `DolbyAtmosForHomeTheater is not supported on this endpoint`가 남습니다. 무엇을 보고 그렇게 답하는지는 모릅니다.
+- **Dolby Access:** Windows가 물으면 Dolby Access는 우리 출력 셋 모두에 홈 시어터 라이선스는 있지만(`Sku: Retail`) 이 출력은 할 수 없다고(`IsAudioRendererCapable: False`) 답합니다. `Setup`을 누르면 로그에 `DolbyAtmosForHomeTheater is not supported on this endpoint`가 남습니다. 정확한 기준은 모르고, 지금까지 확인한 것은 아래에 따로 적었습니다.
 - **형식 목록:** 설정과 옛 제어판은 둘 다 장치 형식만 MAT 2.1 Profile 4로 바꾸고 홈 시어터 인코더는 요청하지 않습니다. 옛 제어판은 오히려 공간 음향을 끄라는 요청(`SpatialEnabled` 0)을 함께 보냅니다. 오디오 서비스는 공간 음향이 꺼져 있다고 보고(`GetSpatialFormatForAudioFormatDisableInMAT`), 렌더러는 인코더 없이 PCM을 MAT로 바꾸려다 `0x887C0077`로 실패합니다. 드라이버에는 0바이트가 옵니다.
 
 Dolby Access의 답과 별개로 다음도 확인했습니다.
@@ -396,10 +396,18 @@ Dolby Access의 답과 별개로 다음도 확인했습니다.
 - 다음은 거부와 상관이 없었습니다. 독점 모드 정책, 채널 마스크, MAT 2.1 Profile 4와 TrueHD를 알리는지, 지원 형식 캐시(`format-cache.ps1`)의 MAT 항목.
 - 엔드포인트 속성 `{bb8bdb4a-…}`, `{ac7b1dbb-…}`, `{8a845654-…},2`는 공간 음향을 한 번 켜면 Windows가 저장하는 값입니다. 켜지는 원인이 아닙니다.
 
+Dolby Access가 무엇을 보고 답하는지는 Windows Server 2025 러너에서 다음까지 확인했습니다(2026-12-30). 우리가 다루는 환경에서는 `True`가 나온 적이 없으므로, 아래는 '이것만으로는 부족하다'는 뜻이고 '상관이 없다'는 뜻이 아닙니다.
+
+- 형태가 HDMI(form factor 9)인 것만으로는 부족합니다. 우리 출력이 모두 그렇습니다.
+- 알리는 압축 형식을 아홉 가지로 바꿔도 `False`입니다.
+- HDMI 모니터와 이어진 것으로 보이게 해도 `False`입니다. Microsoft의 IndirectDisplay 예제로 만든 모니터는 `DisplayMonitor`에 `Hdmi`로 나타났고 EDID에 E-AC-3 JOC와 MAT가 있었으며, 출력과 같은 컨테이너에 있었습니다.
+- 답하는 동안 우리 드라이버에는 요청이 하나도 오지 않습니다. 앱 서비스는 오디오 장치의 하드웨어 ID와, 같은 컨테이너에 있는 모니터의 정보를 읽습니다. 그러니 드라이버의 대답을 고쳐서 바꿀 수 있는 답이 아닙니다. 제보받은 PC에서 `True`인 출력은 모두 그래픽카드의 HDMI였지만, 실제 하드웨어인지가 기준이라고 증명한 것은 아닙니다.
+
 다른 PC에서 온 보고는 다음과 같습니다. 우리가 다시 확인한 것은 아닙니다.
 
 - 빌드 26300 PC에서 우리 것이 아닌 다른 가상 출력 장치에 홈 시어터가 설정됐다는 기록이 있습니다(2026-12-13). 장치 형식은 MAT 2.1, 8채널, 192 kHz, 16비트, 마스크 `0x63f`였습니다. 어떤 장치였는지, 공간 형식까지 켜져 소리가 재생됐는지는 기록에 없고, 2026-12-19에 시험한 PC에는 홈 시어터가 재생되는 장치가 없었습니다. 그러니 가상 장치에서도 켜진다는 근거로 쓸 수 없습니다.
 - 빌드 26300.10253 PC의 AMD 모니터 출력에서는 홈 시어터가 켜져 있고 렌더러에 인코더가 연결됩니다. 장치 형식은 TrueHD(`{0000000c-0cea-…}`)입니다. 이 PC의 Dolby Access는 HDMI 출력에만 `IsAudioRendererCapable: True`라고 답하고, 언제 어떻게 켜졌는지는 알 수 없습니다(이슈 #150, 2026-12-28).
+- 같은 PC의 `dolby-answers.ps1` 결과에서 `True`는 네 출력이고, 그 가운데 정보가 남은 셋은 모두 AMD 그래픽카드의 HDMI(form factor 9)입니다. `False`인 다섯 출력은 USB, S/PDIF, 가상 장치이고 form factor는 1, 2, 8입니다. 답이 바뀐 출력은 없습니다(이슈 #150, 2026-12-30).
 
 ### 도움이 되는 기록
 
@@ -409,7 +417,7 @@ Dolby Access의 답과 별개로 다음도 확인했습니다.
 powershell -ExecutionPolicy Bypass -File .\dolby-answers.ps1 -Out dolby-answers.json
 ```
 
-출력마다 Dolby Access가 Windows에 답한 것(`answers`), 지금 켜진 공간 형식(`active_format`), 드라이버의 종류, 같은 커넥터에 모니터가 있는지(`monitor`)를 적고, Dolby Access에서 형식을 고른 결과(`setup`)를 덧붙입니다. 장치 이름이 들어가니 공개된 곳에 올리기 전에 확인하십시오. 일련번호와 계정 이름은 들어가지 않습니다.
+출력마다 Dolby Access가 Windows에 답한 것(`answers`), 지금 켜진 공간 형식(`active_format`), 드라이버의 종류, 같은 커넥터에 모니터가 있는지(`monitor`)를 적고, Dolby Access에서 형식을 고른 결과(`setup`)를 덧붙입니다. 장치 이름이 들어가니 공개된 곳에 올리기 전에 확인하십시오. 일련번호와 계정 이름은 들어가지 않습니다. 원격 데스크톱으로 접속해 실행하면 공간 음향 API가 모든 출력에 안 된다고 답한다는 제보가 있으니, 되도록 그 PC에서 직접 실행하십시오. `remote_session`이 `true`면 `active_format`은 믿을 수 없습니다.
 
 형식을 고르는 순간의 기록도 도움이 됩니다. 관리자 PowerShell에서 아래를 실행하고, 녹화하는 동안 홈 시어터를 고른 뒤 그 출력으로 아무 소리나 재생하십시오.
 
