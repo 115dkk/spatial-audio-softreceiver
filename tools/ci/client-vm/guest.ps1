@@ -210,14 +210,16 @@ if ($script:early) {
 # and the answer comes later (test-signed-pc.md, 3).
 Step 'The endpoint with Dolby Access' { Save-State 'dolby'; Start-Sleep -Seconds 45; Save-State 'dolby-later' }
 
-# The three ways: the app that owns the format, the list people use on this
-# build, and the public API.
+# The ways a person has: the app that owns the format, the control panel the
+# app sends them to, and the list in Settings; then the public API.
 $ways = [ordered]@{
     'dolby-access' = @{ Format = 'script'; Choose = Join-Path $ci 'choose-in-dolby-access.ps1' }
+    'control-panel' = @{ Format = 'script'; Choose = Join-Path $ci 'choose-in-control-panel.ps1' }
     'settings' = @{ Format = 'script'; Choose = Join-Path $ci 'choose-in-settings.ps1' }
     'api' = @{ Format = 'api' }
 }
-foreach ($way in $ways.Keys) {
+if ($mode -eq 'early') { $ways.Clear() }
+foreach ($way in @($ways.Keys)) {
     $arguments = $ways[$way]
     Step "Choose home theater: $way" {
         $folder = Join-Path $Out $way
