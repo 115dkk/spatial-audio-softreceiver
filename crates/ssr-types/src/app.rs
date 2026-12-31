@@ -249,6 +249,8 @@ pub enum Intent {
     /// step), or leaves the faulted state.
     Recheck,
     ChooseOutput(DeviceId),
+    /// Restores the original device format of a silent endpoint at the user's request (ADR 0051).
+    RestoreFormat(u16),
     /// Switches the output between headphones and speakers (ADR 0034).
     /// Headphones need an imported BRIR set.
     SetProfileKind(ProfileKind),
@@ -850,6 +852,9 @@ pub struct Snapshot {
     /// Outputs the user may choose: active, and never our own endpoints.
     pub outputs: Vec<OutputChoice>,
     pub chosen_output: Option<OutputChoice>,
+    /// Our endpoints with an IEC 61937 device format but no active spatial format.
+    #[serde(default)]
+    pub silent_endpoints: Vec<u16>,
     pub driver: Option<DriverState>,
     pub platform: Option<Platform>,
     /// Why this PC cannot run the driver entrance (ADR 0043): the supervisor's

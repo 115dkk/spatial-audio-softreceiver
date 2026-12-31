@@ -97,6 +97,18 @@ fn presses() -> Vec<(&'static str, Tab, &'static [&'static str], Intent)> {
         ("faulted", STATUS, &["power"], Enable),
         ("faulted", STATUS, &["banner-0"], Recheck),
         (
+            "ready-silent",
+            STATUS,
+            &["silent-restore-0"],
+            RestoreFormat(0),
+        ),
+        (
+            "running-silent",
+            STATUS,
+            &["silent-restore-1"],
+            RestoreFormat(1),
+        ),
+        (
             "ready-apps-no-app",
             STATUS,
             &["capture-app-1", "capture-app-1-game.exe"],

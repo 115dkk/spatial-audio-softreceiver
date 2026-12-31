@@ -431,6 +431,20 @@ pub trait Host {
     /// Every render endpoint, ours included (with `endpoint` set), in any state.
     fn outputs(&mut self) -> Vec<OutputDevice>;
 
+    /// Our active IEC 61937 endpoints with no active spatial format, in
+    /// ascending order. Omit endpoints whose spatial status is unknown.
+    /// Must not wait for Windows: it is the last answer, and the first call
+    /// may find none.
+    fn silent_endpoints(&mut self) -> Vec<u16> {
+        Vec::new()
+    }
+
+    /// Resets one of our endpoints to its original device format (ADR 0051).
+    /// `Ok` once the format has changed.
+    fn restore_format(&mut self, _endpoint: u16) -> Result<(), HostError> {
+        Err(HostError::Unsupported)
+    }
+
     fn default_roles(&mut self) -> DefaultRoles;
 
     fn set_default_role(&mut self, role: Role, device: &DeviceId) -> Result<(), HostError>;

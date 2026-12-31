@@ -101,9 +101,14 @@ Start-Sleep -Seconds 3
 $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
 if (-not $player.WaitForExit(16000)) { Write-Host 'the player did not end; stopping it'; $player.Kill() }
 $null = $ring.WaitForExit(1000 * $seconds)
-if (-not $ring.HasExited) { $ring.Kill(); $broken += 'the recorder did not end' } elseif ($ring.ExitCode) { $broken += "the recorder exited $($ring.ExitCode)" }
+# That nothing reached the driver is a finding too, and the recorder calls it a
+# failure. It happens when the player does not go on to another output.
+$nothing = Select-String -LiteralPath (Join-Path $OutDir 'ring.err') -SimpleMatch 'no data arrived' -Quiet -ErrorAction SilentlyContinue
+if (-not $ring.HasExited) { $ring.Kill(); $broken += 'the recorder did not end' } elseif ($ring.ExitCode -and -not $nothing) { $broken += "the recorder exited $($ring.ExitCode)" }
 if (-not $trace.WaitForExit(1000 * ($seconds + 90))) { $trace.Kill(); throw 'spatial-trace.ps1 did not end' }
-if (-not $KeepFormat) {
+# The public API's choice is not undone: home theater came with the format, and
+# a caller goes on with it (mat-probe.yml).
+if (-not $KeepFormat -and $Format -ne 'api') {
     $reset = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Reset
     Write-Host "device-format: $reset"
 }

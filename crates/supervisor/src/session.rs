@@ -364,6 +364,7 @@ impl Session {
             health: Default::default(),
             outputs: Vec::new(),
             chosen_output: None,
+            silent_endpoints: Vec::new(),
             driver: None,
             platform: None,
             driver_unsupported: None,

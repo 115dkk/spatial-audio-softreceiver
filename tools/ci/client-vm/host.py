@@ -106,6 +106,9 @@ class Machine:
             "-device", "VGA,edid=on,xres=1600,yres=1000",
             "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
             "-netdev", "user,id=net", "-device", "e1000e,netdev=net",
+            # An output that is not ours, for the app to play to. What it
+            # plays goes nowhere.
+            "-audiodev", "none,id=sound", "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=sound",
             "-rtc", "base=utc,driftfix=slew",
             "-qmp", f"unix:{monitor},server=on,wait=off",
         ])
@@ -128,6 +131,18 @@ class Machine:
     def press(self, *keys):
         self.qmp.run("send-key", keys=[{"type": "qcode", "data": key} for key in keys])
 
+    def where_it_stands(self):
+        """What each processor runs, three times: with every one halted the
+        machine waits for an interrupt that does not come, and one that stays
+        in a driver tells which (guest.ps1 has written down where they are)."""
+        listed = self.out / "drivers.txt"
+        drivers = read_drivers(listed.read_text(encoding="utf-8")) if listed.exists() else []
+        self.say(f"QEMU says it is {self.qmp.run('query-status')['status']}")
+        for _ in range(3):
+            registers = self.qmp.run("human-monitor-command", **{"command-line": "info registers -a"})
+            self.say("; ".join(processors(registers, drivers)))
+            time.sleep(1)
+
     def run(self, patience, silence, limit):
         """Minutes: `patience` until the guest first speaks, `silence` between
         its words after that, `limit` in all."""
@@ -137,7 +152,7 @@ class Machine:
             time.sleep(1)
             self.press("ret")
         last = 0
-        frozen = Frozen()
+        setup, work = Frozen(), Frozen()
         while self.verdict is None:
             time.sleep(2)
             minutes = (time.monotonic() - self.started) / 60
@@ -148,9 +163,13 @@ class Machine:
                 last = int(minutes)
                 try:
                     shown = self.picture(f"minute-{last:03}").read_bytes()
-                    if self.heard is None and frozen.see(shown):
+                    if self.heard is None and setup.see(shown):
                         self.say("the picture has not changed for five minutes: restarting the machine")
                         self.qmp.run("system_reset")
+                    # The clock on the taskbar turns every minute.
+                    elif self.heard and work.see(shown):
+                        self.verdict = "failed: Windows froze: the picture has not changed for five minutes"
+                        self.where_it_stands()
                 except RuntimeError as error:
                     self.say(str(error))
                 if last % 5 == 0 and self.heard is None:
@@ -176,10 +195,31 @@ class Machine:
         return self.verdict
 
 
+def read_drivers(text):
+    """`base name` lines, bases in hexadecimal, as pairs in order."""
+    pairs = (line.split(None, 1) for line in text.splitlines() if line.strip())
+    return sorted((int(base, 16), name.strip()) for base, name in pairs)
+
+
+def processors(registers, drivers):
+    """One phrase for each processor in the answer to `info registers -a`."""
+    phrases = []
+    number = "?"
+    for line in registers.splitlines():
+        if head := re.match(r"CPU#(\d+)", line):
+            number = head[1]
+        elif state := re.match(r"[RE]IP=([0-9a-f]+) .*CPL=(\d).*HLT=(\d)", line):
+            address = int(state[1], 16)
+            below = [one for one in drivers if one[0] <= address]
+            place = f"{below[-1][1]}+0x{address - below[-1][0]:x}" if below else f"0x{address:x}"
+            phrases.append(f"processor {number} in {place}, ring {state[2]}{', halted' if state[3] == '1' else ''}")
+    return phrases
+
+
 class Frozen:
-    """Whether setup has stopped, told once. Its spinner turns all the time: a
-    healthy one never showed the same picture two minutes in a row, and one
-    that had stopped on "Sit back and relax" showed it for 32."""
+    """Whether the machine has stopped, told once. In setup a spinner turns all
+    the time: a healthy one never showed the same picture two minutes in a row,
+    and one that had stopped on "Sit back and relax" showed it for 32."""
 
     def __init__(self):
         self.last, self.times, self.told = None, 0, False

@@ -26,6 +26,7 @@ pub mod map;
 pub mod power;
 pub mod profile;
 pub mod settings;
+pub mod silent;
 pub mod status;
 mod tone;
 pub mod upmix;

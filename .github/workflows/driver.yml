@@ -30,7 +30,9 @@ name: Driver
 #              app's Windows host adapter reads the driver, the endpoints
 #              with their KS-mapped numbers and the default roles and
 #              switches the roles through IPolicyConfig (ssr-live host,
-#              tools/ci/host_check.py, host_role_check.py); ssr-guard gives
+#              tools/ci/host_check.py, host_role_check.py), tells an output
+#              whose format was changed and restores it (ADR 0051,
+#              tools/ci/silence_check.ps1); ssr-guard gives
 #              the roles back for a fake app that dies or stalls
 #              (tools/ci/guard_check.py, ADR 0033); the kit's
 #              collect.ps1 runs as a tester would; then ssr-setup, elevated
@@ -442,6 +444,14 @@ jobs:
           python tools/ci/host_role_check.py --ssr-live target/release/ssr-live.exe --summary (Join-Path $env:RUNNER_TEMP 'host-roles.json') --state-dir (Join-Path $env:RUNNER_TEMP 'host-state')
           if ($LASTEXITCODE -ne 0) { throw "host_role_check.py exited $LASTEXITCODE" }
 
+      # Server 2025 takes the format as Windows 11 26H2 does; 2022 refuses it.
+      - name: An output without sound is told and put right (tools/ci/silence_check.ps1)
+        if: ${{ !cancelled() && steps.host-build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          ./tools/ci/silence_check.ps1 -SsrLive target/release/ssr-live.exe -MustTake:('${{ matrix.os }}' -eq 'windows-2025') -Summary (Join-Path $env:RUNNER_TEMP 'silence.json')
+          if ($LASTEXITCODE -ne 0) { throw "silence_check.ps1 exited $LASTEXITCODE" }
+
       # ADR 0037: kernel streaming through the WaveRT transport. VB-CABLE is
       # WaveCyclic (ci.yml checks the standard transport there), so the probe
       # disables our endpoint 1, opens its render pin directly, plays 1 kHz at
@@ -658,6 +668,7 @@ jobs:
             ${{ runner.temp }}/bitstream-*/*
             ${{ runner.temp }}/volume.json
             ${{ runner.temp }}/exclusive-policy.json
+            ${{ runner.temp }}/silence.json
             ${{ runner.temp }}/aeb-trace
             ${{ runner.temp }}/spatialsoftreceiver-ks-*.etl
             ${{ runner.temp }}/spatialsoftreceiver-ks-*.xml

@@ -10,6 +10,10 @@
 #   .\tools\ci\device-format.ps1 -Endpoint 0 -Set mat20
 #   .\tools\ci\device-format.ps1 -Endpoint 0 -Reset
 #
+# -Reset sets the format that Windows keeps as the endpoint's default, as the
+# app does (ADR 0051). IPolicyConfig has a ResetDeviceFormat, which says S_OK
+# and leaves an encoded format as it is.
+#
 # -Plain omits the IEC 61937 extension. Prints one JSON object, including
 # HRESULTs and the readback even on rejection, rather than failing the job.
 param(
@@ -174,7 +178,13 @@ public sealed class SsrDeviceFormat : IDisposable {
             return policy.SetDeviceFormat(id, p, mix);
         } finally { Marshal.FreeCoTaskMem(p); }
     }
-    public int Reset() { return policy.ResetDeviceFormat(id); }
+    public int Reset() {
+        IntPtr p = IntPtr.Zero;
+        try {
+            int hr = policy.GetDeviceFormat(id, true, out p);
+            return hr < 0 ? hr : policy.SetDeviceFormat(id, p, p);
+        } finally { Marshal.FreeCoTaskMem(p); }
+    }
     void FreeMix() {
         Marshal.FreeCoTaskMem(mix);
         mix = IntPtr.Zero;

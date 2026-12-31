@@ -25,9 +25,10 @@
 //!   IUnknown, then GetMixFormat, GetDeviceFormat, ResetDeviceFormat,
 //!   SetDeviceFormat, GetProcessingPeriod, SetProcessingPeriod, GetShareMode,
 //!   SetShareMode, GetPropertyValue, SetPropertyValue, SetDefaultEndpoint
-//!   (`HRESULT (LPCWSTR id, ERole role)`) and SetEndpointVisibility. These two
-//!   slots are callable. The layout is community evidence, not a Microsoft ABI
-//!   guarantee: QueryInterface failure or a visibility confirmation timeout
+//!   (`HRESULT (LPCWSTR id, ERole role)`) and SetEndpointVisibility. Only the
+//!   last two, GetDeviceFormat and SetDeviceFormat (ADR 0051) are callable. The layout is
+//!   community evidence, not a Microsoft ABI guarantee: QueryInterface
+//!   failure or a visibility confirmation timeout
 //!   prevents takeover and retains the restore point (ADR 0032, ADR 0037).
 
 use std::ffi::{OsStr, c_void};
@@ -119,6 +120,7 @@ pub struct WindowsHost {
     setup_exe: PathBuf,
     state_dir: PathBuf,
     defer_removal: bool,
+    formats: crate::silence::Watch,
 }
 
 impl WindowsHost {
@@ -130,6 +132,7 @@ impl WindowsHost {
             setup_exe,
             state_dir,
             defer_removal: false,
+            formats: crate::silence::Watch::new(read_silent_endpoints),
         }
     }
 
@@ -195,6 +198,70 @@ impl Host for WindowsHost {
             .into_iter()
             .filter_map(|device| describe(device, &owners))
             .collect()
+    }
+
+    fn silent_endpoints(&mut self) -> Vec<u16> {
+        self.formats.latest()
+    }
+
+    fn restore_format(&mut self, endpoint: u16) -> Result<(), HostError> {
+        let _com = ComGuard::new().map_err(|e| HostError::Failed(e.to_string()))?;
+        let device = probe_endpoint(endpoint).map_err(|e| HostError::Failed(e.to_string()))?;
+        let id = wasapi::Device::from_immdevice(device.clone())
+            .and_then(|device| device.get_id())
+            .map_err(|e| HostError::Failed(e.to_string()))?;
+        let policy: PolicyConfig = create_instance(&POLICY_CONFIG_CLIENT)
+            .map_err(|e| HostError::Failed(format!("IPolicyConfig: {e}")))?;
+        let id = wide(id);
+        // Not ResetDeviceFormat: it says S_OK and leaves an encoded format as
+        // it is (builds 26100, 26200 and 26300, 2026-12-31).
+        let mut original = FormatMemory(std::ptr::null_mut());
+        // SAFETY: policy is a live IPolicyConfig (Win7+ IID); slot 4 is
+        // GetDeviceFormat(this, LPCWSTR, BOOL default, WAVEFORMATEX**). The
+        // NUL-terminated MMDevice id and the pointer it fills outlive the call.
+        let result = unsafe {
+            (policy.vtable().get_device_format)(
+                policy.as_raw(),
+                PCWSTR(id.as_ptr()),
+                1,
+                &mut original.0,
+            )
+        };
+        result
+            .ok()
+            .map_err(|e| HostError::Failed(format!("IPolicyConfig::GetDeviceFormat: {e}")))?;
+        if original.0.is_null() {
+            return Err(HostError::Failed(
+                "the endpoint has no default format".into(),
+            ));
+        }
+        // The last argument, the mix format, follows from the device format:
+        // Windows works it out whatever is given here.
+        // SAFETY: slot 6 is SetDeviceFormat(this, LPCWSTR, WAVEFORMATEX*,
+        // WAVEFORMATEX*), which reads both; original stays alive until the end.
+        let result = unsafe {
+            (policy.vtable().set_device_format)(
+                policy.as_raw(),
+                PCWSTR(id.as_ptr()),
+                original.0,
+                original.0,
+            )
+        };
+        result
+            .ok()
+            .map_err(|e| HostError::Failed(format!("IPolicyConfig::SetDeviceFormat: {e}")))?;
+        for _ in 0..100 {
+            if read_device_format(&device)
+                .is_ok_and(|format| !ssr_abi::wave::is_iec61937_device_format(&format))
+            {
+                self.formats.restored(endpoint);
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Err(HostError::Failed(
+            "device format confirmation timed out".into(),
+        ))
     }
 
     fn audio_apps(&mut self) -> Vec<ssr_types::AudioApp> {
@@ -792,6 +859,36 @@ pub struct EndpointFormat {
     pub friendly_name: Option<String>,
     pub device_format: Option<ssr_abi::wave::DeviceFormat>,
     pub device_format_error: Option<String>,
+    pub silent: bool,
+}
+
+/// Our endpoints that no sound comes through, by number.
+fn read_silent_endpoints() -> Vec<u16> {
+    // our_render_devices orders the rows by endpoint number.
+    let mut silent: Vec<_> = endpoint_formats()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| row.silent.then_some(row.endpoint))
+        .collect();
+    silent.dedup();
+    silent
+}
+
+fn no_active_spatial_format(id: &str) -> bool {
+    use windows::Media::Audio::SpatialAudioDeviceConfiguration;
+    use windows::core::HSTRING;
+
+    let Ok(path) = crate::app_device_id::wrap(&DeviceId(id.to_owned())) else {
+        return false;
+    };
+    let Ok(config) = SpatialAudioDeviceConfiguration::GetForDeviceId(&HSTRING::from(path)) else {
+        return false;
+    };
+    let active = config.ActiveSpatialAudioFormat().ok();
+    crate::silence::spatial_sound_is_off(
+        config.IsSpatialAudioSupported().ok(),
+        active.map(|active| active.to_string_lossy()).as_deref(),
+    )
 }
 
 /// Reads the actual shared device format, not GetMixFormat or the OEM default.
@@ -810,8 +907,7 @@ pub fn endpoint_formats() -> Result<Vec<EndpointFormat>, String> {
                 wasapi::DeviceState::NotPresent => "not_present",
                 wasapi::DeviceState::Unplugged => "unplugged",
             };
-            // SAFETY: live IMMDevice, read-only property store on this COM thread.
-            let store = unsafe { device.OpenPropertyStore(STGM_READ) };
+            let store = open_store(&device);
             let mut row = EndpointFormat {
                 endpoint,
                 id,
@@ -820,6 +916,7 @@ pub fn endpoint_formats() -> Result<Vec<EndpointFormat>, String> {
                 friendly_name: None,
                 device_format: None,
                 device_format_error: None,
+                silent: false,
             };
             match store {
                 Err(e) => {
@@ -837,14 +934,13 @@ pub fn endpoint_formats() -> Result<Vec<EndpointFormat>, String> {
                     row.friendly_name = read_property(&store, &name_key(14))
                         .ok()
                         .and_then(|v| v.text());
-                    let parsed = read_property(
-                        &store,
-                        &windows::Win32::Media::Audio::PKEY_AudioEngine_DeviceFormat,
-                    )
-                    .and_then(|value| match value {
-                        PropertyValue::Blob(bytes) => ssr_abi::wave::parse_device_format(&bytes)
-                            .map_err(|e| format!("invalid_wave_format:{e:?}")),
-                        PropertyValue::Text(_) => Err("device_format_not_blob".into()),
+                    let parsed = read_format_blob(&store).and_then(|bytes| {
+                        let format = ssr_abi::wave::parse_device_format(&bytes)
+                            .map_err(|e| format!("invalid_wave_format:{e:?}"))?;
+                        row.silent = state == "active"
+                            && ssr_abi::wave::is_iec61937_device_format(&bytes)
+                            && no_active_spatial_format(&row.id);
+                        Ok(format)
                     });
                     match parsed {
                         Ok(format) => row.device_format = Some(format),
@@ -868,6 +964,24 @@ impl PropertyValue {
             Self::Blob(_) => None,
         }
     }
+}
+
+fn open_store(device: &IMMDevice) -> windows_core::Result<IPropertyStore> {
+    // SAFETY: live IMMDevice, read-only property store on the caller's COM thread.
+    unsafe { device.OpenPropertyStore(STGM_READ) }
+}
+
+fn read_format_blob(store: &IPropertyStore) -> Result<Vec<u8>, String> {
+    let key = &windows::Win32::Media::Audio::PKEY_AudioEngine_DeviceFormat;
+    match read_property(store, key)? {
+        PropertyValue::Blob(bytes) => Ok(bytes),
+        PropertyValue::Text(_) => Err("device_format_not_blob".into()),
+    }
+}
+
+fn read_device_format(device: &IMMDevice) -> Result<Vec<u8>, String> {
+    let store = open_store(device).map_err(|e| e.to_string())?;
+    read_format_blob(&store)
 }
 
 fn read_property(store: &IPropertyStore, key: &PROPERTYKEY) -> Result<PropertyValue, String> {
@@ -992,15 +1106,32 @@ const POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63
 #[derive(Clone, Debug)]
 struct PolicyConfig(IUnknown);
 
-/// The start of IPolicyConfig's vtable; only SetDefaultEndpoint is callable.
+/// A WAVEFORMATEX, or none, that IPolicyConfig allocated for the caller.
+struct FormatMemory(*mut c_void);
+
+impl Drop for FormatMemory {
+    fn drop(&mut self) {
+        // SAFETY: null, or allocated with CoTaskMemAlloc for this caller and
+        // freed exactly once, here.
+        unsafe { CoTaskMemFree(Some(self.0.cast_const())) };
+    }
+}
+
+/// The start of IPolicyConfig's vtable (see the module documentation).
 #[repr(C)]
 #[allow(dead_code, reason = "layout only: these slots are never called")]
 struct IPolicyConfigVtbl {
     base: IUnknown_Vtbl,
-    /// GetMixFormat, GetDeviceFormat, ResetDeviceFormat, SetDeviceFormat,
-    /// GetProcessingPeriod, SetProcessingPeriod, GetShareMode, SetShareMode,
-    /// GetPropertyValue, SetPropertyValue.
-    _slots: [usize; 10],
+    _get_mix_format: usize,
+    /// BOOL: the default format instead of the present one. The WAVEFORMATEX
+    /// it hands over is the caller's to free (CoTaskMemFree).
+    get_device_format:
+        unsafe extern "system" fn(*mut c_void, PCWSTR, i32, *mut *mut c_void) -> HRESULT,
+    _reset_device_format: usize,
+    set_device_format:
+        unsafe extern "system" fn(*mut c_void, PCWSTR, *mut c_void, *mut c_void) -> HRESULT,
+    /// Get/SetProcessingPeriod, Get/SetShareMode, Get/SetPropertyValue.
+    _slots: [usize; 6],
     set_default_endpoint: unsafe extern "system" fn(*mut c_void, PCWSTR, i32) -> HRESULT,
     // Win7+ IID f8679f50: IUnknown slots 0..2, ten methods 3..12,
     // SetDefaultEndpoint 13, SetEndpointVisibility 14 (BOOL is 32 bits).
@@ -1011,7 +1142,8 @@ struct IPolicyConfigVtbl {
 // SAFETY: PolicyConfig is a transparent IUnknown (one non-null interface
 // pointer), IID is IPolicyConfig's, so CoCreateInstance returns that
 // interface, and IPolicyConfigVtbl repeats the start of its vtable: IUnknown,
-// ten methods, SetDefaultEndpoint.
+// ten methods with GetDeviceFormat and SetDeviceFormat among them,
+// SetDefaultEndpoint, SetEndpointVisibility.
 unsafe impl Interface for PolicyConfig {
     type Vtable = IPolicyConfigVtbl;
     const IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
@@ -1136,6 +1268,22 @@ fn wait_for_exit(process: HANDLE) -> Result<u32, HostError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_config_methods_keep_their_vtable_slots() {
+        use core::mem::offset_of;
+        const SLOT: usize = size_of::<usize>();
+        assert_eq!(offset_of!(IPolicyConfigVtbl, get_device_format), 4 * SLOT);
+        assert_eq!(offset_of!(IPolicyConfigVtbl, set_device_format), 6 * SLOT);
+        assert_eq!(
+            offset_of!(IPolicyConfigVtbl, set_default_endpoint),
+            13 * SLOT
+        );
+        assert_eq!(
+            offset_of!(IPolicyConfigVtbl, set_endpoint_visibility),
+            14 * SLOT
+        );
+    }
 
     #[test]
     fn architecture_names_map_to_arch() {

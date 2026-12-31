@@ -6527,6 +6527,7 @@ dependencies = [
  "skin-pedal",
  "skin-playground",
  "skin-standard",
+ "ssr-i18n",
  "ssr-types",
 ]
 

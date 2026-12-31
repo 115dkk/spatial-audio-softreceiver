@@ -1,9 +1,11 @@
 # What the installed Windows does in the machine of client-vm.yml: it turns
 # test signing on, installs the driver test kit and Dolby Access, and chooses
 # "Dolby Atmos for home theater" on our endpoint 0 in each way a person can,
-# recording what Windows says meanwhile (format-list-probe.ps1). Everything it
-# finds goes to host.py. A step that fails is reported and the next one runs:
-# the point is to see how far each way gets.
+# recording what Windows says meanwhile (format-list-probe.ps1). After each it
+# asks our own programs whether that output still has sound, and the app tells
+# it and puts it right (ADR 0051). Everything it finds goes to host.py. A step
+# that fails is reported and the next one runs: the point is to see how far
+# each way gets.
 param([ValidateSet('start', 'work')] [string] $Phase = 'start')
 $ErrorActionPreference = 'Stop'
 $Url = 'http://10.0.2.2:8080'
@@ -138,7 +140,68 @@ function Save-State([string] $label) {
     "${label}: active $($one.active), default $($one.default), device format $($one.device_format | ConvertTo-Json -Compress)"
     "formats Windows cached: $(& (Join-Path $ci 'format-cache.ps1') -MmDeviceId $script:zero.id)"
 }
-Step 'The endpoint as installed' { Save-State 'installed'; Shot 'desktop' }
+# Whether our programs say that no sound comes through endpoint 0, against what
+# a script of its own reads (Save-State). The two must agree, in both
+# directions: a warning where home theater works is as wrong as none here.
+function Get-Silence {
+    $rows = @((& $script:live host formats | ConvertFrom-Json).endpoints | Where-Object { $_.endpoint -eq 0 -and $_.state -eq 'active' })
+    if ($LASTEXITCODE -or $rows.Count -ne 1) { throw "ssr-live host formats: $($rows.Count) active endpoint 0, exit $LASTEXITCODE" }
+    $rows[0]
+}
+function Test-Silence([string] $label) {
+    $row = Get-Silence
+    $state = Get-Content -Raw (Join-Path $Out "spatial-$label.json") | ConvertFrom-Json
+    $one = @($state.endpoints | Where-Object { $_.ours -eq 0 })[0]
+    $encoded = $one.device_format.subformat -match '0cea-0010-8000-00aa00389b71'
+    $expected = $encoded -and $one.spatial_supported -and $one.active -eq 'none'
+    "${label}: our programs say silent $($row.silent); device format encoded $encoded, active spatial format $($one.active), spatial sound supported $($one.spatial_supported)"
+    if ($row.silent -ne $expected) { throw "silent is $($row.silent), and should be $expected" }
+}
+# Where each driver was loaded, so that host.py can say what a machine that froze
+# was running. Windows 11 24H2 gives the addresses only with the debug privilege.
+Step 'Where the drivers are' {
+    [Diagnostics.Process]::EnterDebugMode()
+    Add-Type -Namespace Win32 -Name Drivers -MemberDefinition @'
+[DllImport("psapi", SetLastError = true)] public static extern bool EnumDeviceDrivers([Out] IntPtr[] bases, uint bytes, out uint needed);
+[DllImport("psapi", CharSet = CharSet.Unicode)] public static extern uint GetDeviceDriverBaseNameW(IntPtr one, System.Text.StringBuilder name, uint length);
+'@
+    $bases = New-Object IntPtr[] 2048
+    $needed = [uint32]0
+    if (-not [Win32.Drivers]::EnumDeviceDrivers($bases, 8 * $bases.Length, [ref] $needed)) { throw 'Windows does not list its drivers' }
+    $lines = foreach ($base in $bases[0..($needed / 8 - 1)]) {
+        $name = New-Object Text.StringBuilder 260
+        $null = [Win32.Drivers]::GetDeviceDriverBaseNameW($base, $name, 260)
+        '{0:x} {1}' -f $base.ToInt64(), $name
+    }
+    Save 'drivers.txt' ($lines -join "`n")
+    "$($lines.Count) drivers; $(@($lines -match 'spatialsoftreceiver|ntoskrnl') -join ', ')"
+    if (-not ($lines -match '^[1-9a-f][0-9a-f]+ spatialsoftreceiver')) { throw 'our driver is not in the list with an address' }
+}
+# What of a ten-second tone reaches each of our outputs, in bytes by endpoint.
+# By endpoint, because a player that cannot open the default output may go on to
+# another one: with endpoint 0 silent the tone arrived at 1, at 2 or at none
+# of ours, by machine (2026-12-31). The recorder reports every second, so the last one may be missing.
+function Measure-Tone([string] $label) {
+    $dump = Join-Path $Out "tone-$label.ssrdump"
+    $tone = @(Get-ChildItem $Out -Recurse -Filter tone.wav)[0].FullName
+    $ring = Start-Process $script:live -PassThru -NoNewWindow -RedirectStandardError "$dump.err" -RedirectStandardOutput "$dump.out" -ArgumentList 'record', '--out', $dump, '--seconds', '14'
+    $null = $ring.Handle
+    Start-Sleep -Seconds 2
+    # In a process of its own: a stream that never starts must not hold this one.
+    $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
+    if (-not $player.WaitForExit(16000)) { $player.Kill() }
+    if (-not $ring.WaitForExit(30000)) { $ring.Kill(); throw 'the recorder did not end' }
+    # With nothing for any of the endpoints it says so and exits 1.
+    if ($ring.ExitCode -and -not (Select-String -LiteralPath "$dump.err" -SimpleMatch 'no data arrived' -Quiet)) { throw "the recorder exited $($ring.ExitCode): $(Get-Content -Raw "$dump.err")" }
+    Remove-Item $dump
+    $bytes = @{}
+    foreach ($line in Get-Content "$dump.err") {
+        if ($line -match 'endpoint (\d+): (\d+) payload bytes') { $bytes[[int] $Matches[1]] = [long] $Matches[2] }
+    }
+    if (-not $bytes.ContainsKey(0)) { throw "the recorder said nothing about endpoint 0: $(Get-Content -Raw "$dump.err")" }
+    $bytes
+}
+Step 'The endpoint as installed' { Save-State 'installed'; Test-Silence 'installed'; Shot 'desktop' }
 
 # The winget on the ISO (1.6) knows only the Store's old certificate and stops
 # with 0x8A15005E, so it is brought up to date first.
@@ -178,6 +241,115 @@ Step 'Install Dolby Access (winget, msstore source)' {
     Get-AppxPackage *Dolby* | Format-Table Name, Version, Status -AutoSize
 }
 
+# The app, started as a person starts it (use-app.ps1).
+$script:speaker = $null
+Step 'The output that the app plays to' {
+    $script:speaker = @((& $script:live host show | ConvertFrom-Json).outputs | Where-Object { $null -eq $_.endpoint -and $_.state -eq 'active' })[0]
+    if (-not $script:speaker) { throw 'the machine has no output but ours' }
+    $script:speaker | ConvertTo-Json -Compress
+}
+function Use-App([string] $skin, [switch] $look, [string] $tone) {
+    # Typed, or one word would be passed letter by letter.
+    [string[]] $more = if ($look) { '-Look' } elseif ($tone) { '-Tone', $tone }
+    $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ci 'use-app.ps1') -App (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') `
+        -OutDir $Out -Skin $skin -OutputId $script:speaker.id -OutputName $script:speaker.name @more
+    Get-ChildItem $Out -Filter "app-$skin*.txt" | ForEach-Object { Send $_.FullName }
+    if (-not $said) { throw "the app in $skin`: use-app.ps1 said nothing" }
+    $answer = $said | ConvertFrom-Json
+    if ($answer.error) { throw "the app in $skin`: $($answer.error)" }
+    $answer
+}
+# The app looks at the format every two seconds, and while it is an encoded one
+# it asks Windows about spatial sound too, which may ask Dolby Access. What that
+# costs them is counted in processor cycles, because the times of a process move
+# in steps of 15.6 ms. Dolby Access answers in processes that come and go, so
+# they are looked at four times a second, and what one had used when last seen
+# still counts after it ended. Every app's background tasks run in a
+# backgroundTaskHost, so the package says which are Dolby Access's: a new
+# Windows has tasks of its own (1.6 % with nothing running, 2026-12-31).
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices; using System.Text;
+public static class Cpu {
+    [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32")] static extern bool QueryProcessCycleTime(IntPtr handle, out ulong cycles);
+    // -1 when the process is gone. 0x1000 is PROCESS_QUERY_LIMITED_INFORMATION.
+    public static double Cycles(int id) {
+        IntPtr handle = OpenProcess(0x1000, false, id);
+        if (handle == IntPtr.Zero) return -1;
+        ulong cycles;
+        bool ok = QueryProcessCycleTime(handle, out cycles);
+        CloseHandle(handle);
+        return ok ? (double)cycles : -1;
+    }
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int GetPackageFullName(IntPtr handle, ref uint length, StringBuilder name);
+    // Empty for a program that is in no package.
+    public static string Package(int id) {
+        IntPtr handle = OpenProcess(0x1000, false, id);
+        if (handle == IntPtr.Zero) return "";
+        uint length = 256;
+        var name = new StringBuilder((int)length);
+        int error = GetPackageFullName(handle, ref length, name);
+        CloseHandle(handle);
+        return error == 0 ? name.ToString() : "";
+    }
+}
+'@
+$script:lookAtAudio = {
+    param([int] $service, $stop)
+    $first = @{}; $last = @{}; $names = @{}; $start = $true
+    do {
+        foreach ($process in Get-Process) {
+            if ($process.Id -ne $service -and $process.Name -notmatch 'backgroundTaskHost|Dolby|audiodg') { continue }
+            $used = [Cpu]::Cycles($process.Id)
+            if ($used -lt 0) { continue }
+            $key = "$($process.Name) $($process.Id)"
+            if (-not $first.ContainsKey($key)) {
+                $first[$key] = if ($start) { $used } else { 0.0 }
+                $names[$key] = if ($process.Id -eq $service) { 'audio service' } elseif ($process.Name -eq 'audiodg') { 'audiodg' }
+                elseif ("$($process.Name) $([Cpu]::Package($process.Id))" -match 'Dolby') { 'Dolby Access' } else { 'others' }
+            }
+            $last[$key] = $used
+        }
+        $start = $false
+    } until ($stop.WaitOne(250))
+    $sums = @{}
+    foreach ($key in $last.Keys) { $sums[$names[$key]] += $last[$key] - $first[$key] }
+    $sums
+}
+function Watch-Audio([string] $label, [scriptblock] $work) {
+    $service = (Get-CimInstance Win32_Service -Filter "Name='Audiosrv'").ProcessId
+    $hertz = 1e6 * (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed
+    $stop = New-Object Threading.ManualResetEvent $false
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $job = Start-ThreadJob $script:lookAtAudio -ArgumentList $service, $stop
+    try { $null = & $work } finally { $null = $stop.Set() }
+    $seconds = $clock.Elapsed.TotalSeconds
+    $sums = $job | Wait-Job | Receive-Job
+    Remove-Job $job
+    if (-not $sums.ContainsKey('audio service')) { throw 'the processor time of the audio service could not be read' }
+    $parts = foreach ($name in $sums.Keys | Sort-Object) { '{0} {1:N3} %' -f $name, (100 * $sums[$name] / $hertz / $seconds) }
+    $script:load = 100 * ([double]$sums['audio service'] + [double]$sums['audiodg'] + [double]$sums['Dolby Access']) / $hertz / $seconds
+    '{0}: {1:N3} % of one processor over {2:N0} s, without the others ({3})' -f $label, $script:load, $seconds, ($parts -join ', ')
+}
+
+# What stays while the app is open, without its start, which has work of its own.
+# Use-App has written the app's settings.
+function Measure-App {
+    Watch-Audio 'nothing running' { Start-Sleep -Seconds 20 }
+    $idle = $script:load
+    Start-Process (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') -WorkingDirectory (Split-Path $script:live)
+    try {
+        Start-Sleep -Seconds 15
+        Watch-Audio 'the app, settled' { Start-Sleep -Seconds 30 }
+        if (-not (Get-Process spatial-softreceiver -ErrorAction SilentlyContinue)) { throw 'the app was gone while its cost was measured' }
+    } finally {
+        # The guard first: it starts the app again.
+        foreach ($name in 'ssr-guard', 'spatial-softreceiver') { Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force }
+    }
+    if ($script:load - $idle -gt 2) { throw 'looking at the format costs the audio service more than 2 % of a processor' }
+}
+
 # `early` asks before Dolby Access has answered; `person` does what a person
 # does, later and by hand. They cannot share a machine: home theater stays on
 # once it is, and the app then has nothing left to set up or refuse.
@@ -195,12 +367,23 @@ if ($mode -eq 'early') { Step 'Home theater before Dolby Access has answered' {
     $said
     $script:early = ($said | ConvertFrom-Json).active -eq 'DolbyAtmosForHomeTheater'
     Save-State 'early'
+    # It works here, so nothing may be told.
+    Test-Silence 'early'
 } }
 if ($script:early) {
     Step 'What reaches the driver then' {
         $folder = Join-Path $Out 'early'
         & (Join-Path $ci 'format-list-probe.ps1') -SsrLive $script:live -OutDir $folder -Format api -KeepFormat
         Get-ChildItem $folder -Filter *.json | ForEach-Object { Send $_.FullName "early-$($_.Name)" }
+    }
+    Step 'The app says nothing while home theater works' {
+        Start-Sleep -Seconds 20
+        Watch-Audio 'the app from its start' { $script:answer = Use-App 'standard' -look }
+        Watch-Audio 'Dolby Access asked outright' { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1') }
+        Measure-App
+        $script:answer | ConvertTo-Json -Compress
+        if ($script:answer.offered) { throw 'the app offers to restore the format of working home theater' }
+        Test-Silence 'early'
     }
     # The recording stays here: it is the encoder's output (test-signed-pc.md).
     Step 'mat-probe, then mat-analyze' {
@@ -212,6 +395,7 @@ if ($script:early) {
         & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
         Start-Sleep -Seconds 3
         Save-State 'reset'
+        Test-Silence 'reset'
     }
 }
 
@@ -237,10 +421,69 @@ foreach ($way in @($ways.Keys)) {
         } finally {
             Shot "way-$way"
             Get-ChildItem $folder -Include *.json, *.txt -Recurse | ForEach-Object { Send $_.FullName "$way-$($_.Name)" }
-            Save-State $way
-            & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
+            try { Save-State $way; Test-Silence $way }
+            finally { & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset }
         }
     }
+}
+
+# What the app is for here (ADR 0051): it says that nothing comes through, and
+# its button brings the sound back. The state is the one the Format list leaves.
+if ($mode -eq 'person') {
+    Step 'No sound comes through, and restore-format brings it back' {
+        & (Join-Path $ci 'silence.ps1') -SsrLive $script:live -OutDir $Out
+        Save-State 'silent'
+        Test-Silence 'silent'
+        $without = Measure-Tone 'silent'
+        & $script:live host restore-format --endpoint 0
+        if ($LASTEXITCODE) { throw "restore-format exited $LASTEXITCODE" }
+        Start-Sleep -Seconds 3
+        Save-State 'restored'
+        Test-Silence 'restored'
+        $with = Measure-Tone 'restored'
+        foreach ($i in 0..2) { "bytes that arrive at endpoint $i while a tone plays: $($without[$i]) silent, $($with[$i]) restored" }
+        # Endpoint 0 comes back as 48 kHz, 7.1, 32 bits: 1536000 bytes a second.
+        if ($without[0]) { throw 'the tone arrives although the format is the silent one' }
+        if ($with[0] -lt 5 * 1536000) { throw 'the tone does not come back with the format' }
+    }
+    Step 'The app says nothing while the format is right' {
+        $answer = Use-App 'standard' -look
+        $answer | ConvertTo-Json -Compress
+        if ($answer.offered) { throw 'the app offers to restore a format that is right' }
+    }
+    foreach ($skin in 'standard', 'pedal', 'console', 'playground') {
+        Step "The app tells it and puts it right ($skin)" {
+            & (Join-Path $ci 'silence.ps1') -SsrLive $script:live -OutDir $Out
+            $answer = Use-App $skin
+            $answer | ConvertTo-Json -Compress
+            if (-not $answer.offered) { throw 'the app did not offer to restore the format' }
+            if (-not $answer.gone) { throw 'the button was pressed and is still there' }
+            if ((Get-Silence).silent) { throw 'the format is still the silent one' }
+        }
+    }
+    Step 'What the app costs while the format stays the silent one' {
+        & (Join-Path $ci 'silence.ps1') -SsrLive $script:live -OutDir $Out
+        Measure-App
+        if (-not (Get-Silence).silent) { throw 'the format changed while the cost was measured' }
+    }
+    # The engine holds the driver's ring open while the format changes under it.
+    Step 'The same with the engine on, and a tone reaches it afterwards' {
+        $null = & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
+        $tone = @(Get-ChildItem $Out -Recurse -Filter tone.wav)[0].FullName
+        $log = "$env:LOCALAPPDATA\Spatial SoftReceiver\app.log"
+        $known = @(Get-Content $log).Count
+        $answer = Use-App 'standard' -tone $tone
+        $answer | ConvertTo-Json -Compress
+        # The app logs what an input carries when that changes. The tone is the
+        # only thing played.
+        $scenes = @(Get-Content $log | Select-Object -Skip $known | Where-Object { $_ -match 'scene: endpoint 0' })
+        $scenes
+        if (-not $answer.offered) { throw 'the app did not offer to restore the format' }
+        if (-not $answer.gone) { throw 'the button was pressed and is still there' }
+        if (-not $answer.running) { throw 'the engine is no longer on' }
+        if (-not ($scenes -match 'scene: endpoint 0: pcm')) { throw 'the tone did not come back to the running engine' }
+    }
+    Step 'What the app logged' { Get-Content -Tail 60 "$env:LOCALAPPDATA\Spatial SoftReceiver\app.log" }
 }
 
 Step 'What Dolby Access answered about each output' {

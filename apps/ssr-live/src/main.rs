@@ -13,7 +13,8 @@
 //! * `host` drives the supervisor's Windows host adapter
 //!   (`ssr_sys::WindowsHost`) and prints one JSON document per call (shapes
 //!   in `host_json`): `show` the platform, driver, endpoints and default
-//!   roles, `set-default` one role, `setup` one elevated `ssr-setup` task.
+//!   roles, `set-default` one role, `restore-format` the button of ADR 0051,
+//!   `setup` one elevated `ssr-setup` task.
 //!   CI checks the adapter with it (`tools/ci/host_check.py`,
 //!   `tools/ci/host_role_check.py`).
 //!
@@ -581,6 +582,12 @@ enum HostCommand {
     Formats,
     /// Print audio sessions and each app's persisted render endpoint.
     Apps,
+    /// Put one of our endpoints back to the format its driver gives it.
+    RestoreFormat {
+        /// Our endpoint number (0, 1 or 2).
+        #[arg(long, value_parser = clap::value_parser!(u16).range(0..3))]
+        endpoint: u16,
+    },
     /// Set or clear an app's persisted render endpoint without changing communications.
     SetApp {
         /// The process id of the app to route.
@@ -781,6 +788,14 @@ mod host_tests {
     #[test]
     fn app_routing_commands_validate_pid_and_endpoint() {
         assert!(matches!(parse(&["apps"]).unwrap(), HostCommand::Apps));
+        for endpoint in ["0", "1", "2"] {
+            assert!(matches!(
+                parse(&["restore-format", "--endpoint", endpoint]).unwrap(),
+                HostCommand::RestoreFormat { endpoint: parsed } if parsed.to_string() == endpoint
+            ));
+        }
+        assert!(parse(&["restore-format", "--endpoint", "3"]).is_err());
+        assert!(parse(&["restore-format"]).is_err());
         for endpoint in ["0", "1", "2", "none"] {
             let HostCommand::SetApp {
                 pid,
@@ -1150,6 +1165,7 @@ fn localized_command(language: Language) -> clap::Command {
         .mut_subcommand("host", |mut subcommand| {
             for (name, about) in [
                 ("formats", live::host_formats_about(language)),
+                ("restore-format", live::host_restore_format_about(language)),
                 ("apps", live::host_apps_about(language)),
                 ("set-app", live::host_set_app_about(language)),
                 ("show", live::host_show_about(language)),
@@ -1159,6 +1175,11 @@ fn localized_command(language: Language) -> clap::Command {
                 subcommand = subcommand.mut_subcommand(name, |nested| nested.about(about));
             }
             subcommand
+                .mut_subcommand("restore-format", |nested| {
+                    nested.mut_arg("endpoint", |arg| {
+                        arg.help(live::host_restore_format_endpoint_help(language))
+                    })
+                })
                 .mut_subcommand("set-app", |nested| {
                     nested
                         .mut_arg("pid", |arg| arg.help(live::host_app_pid_help(language)))
@@ -1356,6 +1377,7 @@ fn main() -> ExitCode {
         }
         Command::Host { command } => match command {
             HostCommand::Formats => bitstream_cli::host_formats(),
+            HostCommand::RestoreFormat { endpoint } => platform::host_restore_format(endpoint),
             HostCommand::Apps => platform::host_apps(),
             HostCommand::SetApp { pid, endpoint } => platform::host_set_app(pid, &endpoint),
             HostCommand::Show { state_dir } => platform::host_show(state_dir),
@@ -1552,7 +1574,7 @@ mod platform {
         let data = endpoints.values().map(|counts| counts.0).sum::<u64>();
         eprintln!(
             "{}",
-            ssr_i18n::live::record_finished(language, bytes, data, recorder_lost, out.display(),)
+            ssr_i18n::live::record_finished(language, out.display(), bytes, data, recorder_lost)
         );
         if data == 0 {
             return Err(ssr_i18n::live::no_data(language).to_owned());
@@ -2538,6 +2560,13 @@ mod platform {
         Ok(())
     }
 
+    /// What the button of the app does (ADR 0051), then what is so.
+    pub fn host_restore_format(endpoint: u16) -> Result<(), String> {
+        let mut host = windows_host(&sibling_setup_exe()?, None)?;
+        host.restore_format(endpoint).map_err(|e| e.to_string())?;
+        super::bitstream_cli::host_formats()
+    }
+
     pub fn host_set_app(pid: u32, endpoint: &str) -> Result<(), String> {
         let mut host = windows_host(&sibling_setup_exe()?, None)?;
         let document = super::app_routing::set_app(&mut host, pid, endpoint)?;
@@ -2904,6 +2933,10 @@ mod platform {
     }
 
     pub fn host_apps() -> Result<(), String> {
+        Err(ssr_i18n::live::windows_only(ssr_i18n::cli_language()).to_owned())
+    }
+
+    pub fn host_restore_format(_endpoint: u16) -> Result<(), String> {
         Err(ssr_i18n::live::windows_only(ssr_i18n::cli_language()).to_owned())
     }
 
