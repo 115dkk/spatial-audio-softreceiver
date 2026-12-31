@@ -43,6 +43,7 @@ pub fn intents() -> Vec<Intent> {
         Intent::InstallDriver,
         Intent::Recheck,
         Intent::ChooseOutput(outputs(Language::Ko)[1].id.clone()),
+        Intent::RestoreFormat(1),
         Intent::SetProfileKind(ProfileKind::Headphones),
         Intent::SetProfileKind(ProfileKind::Speakers),
         Intent::ImportBrir(PathBuf::from(r"C:\Users\me\BRIR\living-room")),

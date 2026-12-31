@@ -161,7 +161,6 @@ try {
                     $touched[$id] = $true
                     $path = "$($Matches[1]) $($Matches[2].ToLowerInvariant())"
                 }
-                if ($path -match 'SWD\\MMDEVAPI') { $touched[$id] = $true }
                 $line = "read  $path | $value -> $status ($(([string]$data['DataSize']).Trim()) bytes)"
             } elseif ($kinds[$kind] -ne 'open') {
                 # Listing a key's values or subkeys, or asking about the key itself.
@@ -176,7 +175,7 @@ try {
                 if ($marked -eq 1) { $during.Add("$id open  $path -> $status") }
                 if ($status -match '^0x0+$|^0$') { $keys[[string]$data['KeyObject']] = $path }
                 # A key that is not there is as telling as a value that is not.
-                elseif ($path -match $Paths) { $line = "open  $path -> $status"; if ($path -match 'SWD\\MMDEVAPI') { $touched[$id] = $true } }
+                elseif ($path -match $Paths) { $line = "open  $path -> $status" }
             }
             if ($line) {
                 if (-not $byProcess[$id]) { $byProcess[$id] = New-Object System.Collections.Generic.List[string] }

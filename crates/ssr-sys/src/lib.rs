@@ -38,6 +38,8 @@ pub mod ks;
 pub mod loopback_format;
 mod playback_clock;
 pub mod sal_format;
+#[cfg(any(windows, test))]
+mod silence;
 mod stall_guard;
 #[cfg(any(windows, test))]
 mod toast_xml;

@@ -35,14 +35,11 @@ public static class Win {
     static string Read(IntPtr window, uint message, long w) { IntPtr result; var text = new StringBuilder(1024); SendMessageTimeout(window, message, new IntPtr(w), text, 2, 5000, out result); return text.ToString(); }
 }
 '@
-Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+# To look at afterwards: the choice does not wait or fail for it.
 function Save-Picture([string] $name) {
-    try {
-        $size = [Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
-        [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $picture.Size)
-        $picture.Save((Join-Path $OutDir "$name.png"))
-    } catch { [Console]::Error.WriteLine("no picture: $($_.Exception.Message)") }
+    for ($try = 1; $try -le 3; $try++) {
+        try { $null = (New-Object Net.WebClient).UploadString("http://10.0.2.2:8080/shot/$name", ''); return } catch { Start-Sleep -Milliseconds 300 }
+    }
 }
 function Wait-Dialog([string] $title, [int] $seconds = 20) {
     $limit = (Get-Date).AddSeconds($seconds)
@@ -68,8 +65,8 @@ try {
     Start-Sleep -Seconds 2
     $page = Get-Page $sound
     $list = [Win]::GetDlgItem($page, 1000)
-    # Focus on the list, then its first item: endpoint 0 stands first, and the
-    # title of the next dialog says whether it was that one.
+    # Focus on the list, then its first item. The title of the next dialog says
+    # whether it was endpoint 0; if not, the one below it is tried.
     $null = [Win]::PostMessage($sound, 0x0028, $list, [IntPtr]1)          # WM_NEXTDLGCTL
     Start-Sleep -Milliseconds 500
     foreach ($key in 0x23, 0x24) {                                         # END, HOME
@@ -80,13 +77,26 @@ try {
     Save-Picture 'panel-outputs'
     $properties = [Win]::GetDlgItem($page, 1003)
     if (-not [Win]::IsWindowEnabled($properties)) { throw 'no output is selected in the list' }
-    $null = [Win]::PostMessage($properties, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
-    $dialog = Wait-Dialog '^Spatial SoftReceiver Properties$'
+    $dialog = $null
+    for ($down = 0; $down -lt 8; $down++) {
+        $null = [Win]::PostMessage($properties, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
+        $dialog = Wait-Dialog '^.+ Properties$'
+        if ([Win]::Text($dialog) -match '^Spatial SoftReceiver Properties$') { break }
+        $null = [Win]::PostMessage($dialog, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)       # WM_CLOSE
+        $dialog = $null
+        Start-Sleep -Seconds 1
+        $null = [Win]::PostMessage($sound, 0x0028, $list, [IntPtr]1)
+        Start-Sleep -Milliseconds 400
+        $null = [Win]::PostMessage($list, 0x0100, [IntPtr]0x28, [IntPtr]1)                # DOWN
+        $null = [Win]::PostMessage($list, 0x0101, [IntPtr]0x28, [IntPtr]1)
+        Start-Sleep -Milliseconds 400
+    }
+    if (-not $dialog) { throw 'the list has no Spatial SoftReceiver' }
     Start-Sleep -Seconds 1
     # General, Supported Formats, Levels, Advanced, Spatial sound on build
     # 26300. The pages have no title of their own, so the one with sample
     # rates to choose from is Advanced. Stop there: a page that has been open
-    # is applied with the others, and Spatial sound would then ask for "Off".
+    # is applied with the others, and only this one is in question.
     $advanced = $null
     $last = [IntPtr]::Zero
     for ($index = 0; $index -lt 8; $index++) {

@@ -43,6 +43,8 @@ SHIP = (
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
+    # How the programs are linked (ADR 0050).
+    ".cargo/config.toml",
     "LICENSE",
     "licenses/*",
     # The driver test kit (release.yml's driver-kit job): the driver, how it is
@@ -74,6 +76,7 @@ SHIP = (
     "tools/ci/endpoint_name_check.py",
     "tools/ci/KsProbe.cs",
     "tools/ci/bitstream_check.py",
+    "tools/ci/dolby-answers.ps1",
     "tools/ci/format-cache.ps1",
     "tools/ci/spatial-format.ps1",
     "tools/ci/spatial-trace.ps1",

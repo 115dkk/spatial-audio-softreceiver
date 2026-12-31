@@ -50,6 +50,8 @@ const NAMES: &[&str] = &[
     "ready-start-failed",
     "ready-kernel-streaming",
     "ready-routing-unavailable",
+    "ready-silent",
+    "running-silent",
     "running-asio",
     "running-asio-clock-fault",
     "running-asio-fault",
@@ -87,6 +89,7 @@ fn expected(name: &str, output_name: &str) -> Expected {
         | "ready"
         | "ready-kernel-streaming"
         | "ready-routing-unavailable"
+        | "ready-silent"
         | "ready-asio-off"
         | "ready-asio-24-1-10"
         | "quit" => none(),
@@ -183,7 +186,10 @@ fn expected(name: &str, output_name: &str) -> Expected {
             default_profile: false,
             ..none()
         },
-        "running-reconnecting" | "running-asio" | "running-asio-clock-fault" => Expected {
+        "running-reconnecting"
+        | "running-asio"
+        | "running-asio-clock-fault"
+        | "running-silent" => Expected {
             default_profile: false,
             ..none()
         },

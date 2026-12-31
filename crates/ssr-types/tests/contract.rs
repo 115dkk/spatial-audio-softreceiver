@@ -81,7 +81,13 @@ fn old_platform_json_defaults_the_computer_name() {
 fn older_snapshots_and_settings_keep_their_defaults() {
     let mut scene = snapshot("setup-welcome", Language::Ko).unwrap();
     let mut old = serde_json::to_value(&scene).unwrap();
-    for key in ["skin", "entrance", "app_capture", "language_choice"] {
+    for key in [
+        "skin",
+        "entrance",
+        "app_capture",
+        "language_choice",
+        "silent_endpoints",
+    ] {
         old.as_object_mut().unwrap().remove(key).unwrap();
     }
     scene.app_capture = AppCaptureView::default();
@@ -152,6 +158,7 @@ fn all_intents_keep_their_tags_and_payloads() {
             {"kind": "install_driver"},
             {"kind": "recheck"},
             {"kind": "choose_output", "value": "{0.0.0.00000000}.{7c1c3e55-3a8c-4b1f-9d33-5a2a7b0d7e12}"},
+            {"kind": "restore_format", "value": 1},
             {"kind": "set_profile_kind", "value": "headphones"},
             {"kind": "set_profile_kind", "value": "speakers"},
             {"kind": "import_brir", "value": "C:\\Users\\me\\BRIR\\living-room"},
@@ -417,7 +424,7 @@ fn snapshot_and_engine_dump_field_names_are_stable() {
         running,
         "app_capture asio chosen_output driver driver_unsupported engine entrance error health
         language language_choice notes output_path outputs phase platform profile roles_taken
-        routing skin upmix",
+        routing silent_endpoints skin upmix",
     );
     fields(
         &running["profile"],

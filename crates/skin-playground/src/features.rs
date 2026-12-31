@@ -49,6 +49,7 @@ pub(crate) fn of_intent(intent: &Intent) -> Option<Feature> {
         Intent::BeginSetup => feature!(begin_setup),
         Intent::InstallDriver => feature!(install_driver),
         Intent::Recheck => feature!(recheck),
+        Intent::RestoreFormat(_) => feature!(restore_format),
         Intent::ChooseOutput(_) => feature!(pro choose_output),
         Intent::SetProfileKind(_) => feature!(pro set_profile_kind),
         Intent::ImportBrir(_) => feature!(import_brir),

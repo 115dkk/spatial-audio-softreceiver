@@ -24,6 +24,7 @@ pub struct Text {
     pub pedal: Pedal,
     pub profile: Profile,
     pub settings: Settings,
+    pub silent: Silent,
     pub skins: Skins,
     pub status: Status,
     pub unsupported: Unsupported,
@@ -868,6 +869,16 @@ pub struct Settings {
 }
 
 #[derive(Debug)]
+pub struct Silent {
+    #[doc = "원래 형식으로 되돌리기"]
+    pub action: &'static str,
+    #[doc = "Windows에서 이 출력의 형식이 Dolby Atmos for Home Theater로 변경되었지만 공간 음향은 켜지지 않았습니다. Windows 11 26H2에서는 Dolby Access가 이 출력을 허용하지 않습니다. 원래 형식으로 되돌리면 소리가 다시 전달됩니다."]
+    pub detail: &'static str,
+    #[doc = "{name}: 소리가 전달되지 않음"]
+    pub title: fn(&dyn Display) -> String,
+}
+
+#[derive(Debug)]
 pub struct Skins {
     #[doc = "안전한 놀이터"]
     pub console: &'static str,
@@ -1578,6 +1589,11 @@ pub static KO: Text = Text {
         },
         update_unknown: "아직 확인하지 않음",
     },
+    silent: Silent {
+        action: "원래 형식으로 되돌리기",
+        detail: "Windows에서 이 출력의 형식이 Dolby Atmos for Home Theater로 변경되었지만 공간 음향은 켜지지 않았습니다. Windows 11 26H2에서는 Dolby Access가 이 출력을 허용하지 않습니다. 원래 형식으로 되돌리면 소리가 다시 전달됩니다.",
+        title: |name| format!("{name}: 소리가 전달되지 않음"),
+    },
     skins: Skins {
         console: "안전한 놀이터",
         hint: "화면 모양을 바꿔도 기능은 같습니다. 선택하면 바로 적용됩니다.",
@@ -2160,6 +2176,11 @@ pub static EN: Text = Text {
             format!("Version {version} has been downloaded. Restart to apply it.")
         },
         update_unknown: "Not checked yet",
+    },
+    silent: Silent {
+        action: "Restore the format",
+        detail: "Windows changed this output's format to Dolby Atmos for Home Theater, but did not turn spatial sound on. On Windows 11 26H2, Dolby Access does not allow this output. Restoring the format brings the sound back.",
+        title: |name| format!("{name}: no sound arrives"),
     },
     skins: Skins {
         console: "Legit Playground",
@@ -2752,6 +2773,11 @@ pub static PLAYGROUND_KO: Text = Text {
         },
         update_unknown: "아직 확인하지 않음",
     },
+    silent: Silent {
+        action: "원래 형식으로 되돌리기",
+        detail: "Windows에서 이 출력의 형식이 Dolby Atmos for Home Theater로 변경되었지만 공간 음향은 켜지지 않았습니다. Windows 11 26H2에서는 Dolby Access가 이 출력을 허용하지 않습니다. 원래 형식으로 되돌리면 소리가 다시 전달됩니다.",
+        title: |name| format!("{name}: 소리가 전달되지 않음"),
+    },
     skins: Skins {
         console: "안전한 놀이터",
         hint: "화면 모양을 바꿔도 기능은 같습니다. 이 스킨을 떠나시면 팁도, 별점도, 구걸도 함께 사라집니다. 정말 떠나시겠어요? 🥺",
@@ -3341,6 +3367,11 @@ pub static PLAYGROUND_EN: Text = Text {
         },
         update_unknown: "Not checked yet",
     },
+    silent: Silent {
+        action: "Restore the format",
+        detail: "Windows changed this output's format to Dolby Atmos for Home Theater, but did not turn spatial sound on. On Windows 11 26H2, Dolby Access does not allow this output. Restoring the format brings the sound back.",
+        title: |name| format!("{name}: no sound arrives"),
+    },
     skins: Skins {
         console: "Legit Playground",
         hint: "Changing the skin changes the appearance, not the features. Leave this one and the tips, the ratings and the begging leave with it. Are you sure you want to go? 🥺",
@@ -3576,6 +3607,8 @@ pub struct OwnFeatures {
     pub recheck: &'static str,
     #[doc = "규칙 지우기"]
     pub remove_app_rule: &'static str,
+    #[doc = "출력 형식 되돌리기"]
+    pub restore_format: &'static str,
     #[doc = "출력 장치 독점"]
     pub set_app_capture_exclusive: &'static str,
     #[doc = "앱별 입력 규칙"]
@@ -3760,6 +3793,7 @@ pub static OWN_KO: Own = Own {
         other: "방금 그 기능",
         recheck: "다시 확인",
         remove_app_rule: "규칙 지우기",
+        restore_format: "출력 형식 되돌리기",
         set_app_capture_exclusive: "출력 장치 독점",
         set_app_rule: "앱별 입력 규칙",
         set_asio_enabled: "ASIO 입력",
@@ -3943,6 +3977,7 @@ pub static OWN_EN: Own = Own {
         other: "that feature just now",
         recheck: "checking again",
         remove_app_rule: "removing a rule",
+        restore_format: "restoring the output format",
         set_app_capture_exclusive: "exclusive output",
         set_app_rule: "a per-app input rule",
         set_asio_enabled: "the ASIO input",

@@ -77,12 +77,13 @@ $ring = Start-Process $SsrLive -PassThru -NoNewWindow -RedirectStandardError (Jo
     -ArgumentList 'record', '--out', $dump, '--seconds', "$($seconds - 6)"
 $null = $ring.Handle
 Start-Sleep -Seconds 2
+$broken = @()
 $set = if ($Choose) {
     # In time for the tone and what follows it, or not at all.
     $words = Join-Path $OutDir 'choose.out'
     $choice = Start-Process powershell.exe -PassThru -NoNewWindow -RedirectStandardOutput $words `
         -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Choose, '-OutDir', $OutDir
-    if (-not $choice.WaitForExit(90000)) { $choice.Kill(); Write-Host 'the choice took longer than 90 s; stopped it' }
+    if (-not $choice.WaitForExit(90000)) { $choice.Kill(); $broken += 'the choice took longer than 90 s' }
     Get-Content -Raw -ErrorAction SilentlyContinue $words
 } elseif ($Format -eq 'api') {
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'spatial-format.ps1') -Endpoint 0 -Set DolbyAtmosForHomeTheater
@@ -90,13 +91,21 @@ $set = if ($Choose) {
     & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set $Format
 }
 Write-Host "set ${Format}: $set"
+# What Windows refuses is a finding. A screen that could not be worked is not.
+if ($Choose) {
+    $words = try { "$set" | ConvertFrom-Json } catch { $null }
+    if (-not $words) { $broken += 'the choice said nothing' } elseif ($words.error) { $broken += "the choice: $($words.error)" }
+}
 Start-Sleep -Seconds 3
 # In a process of its own: a stream that never starts must not hold this one.
 $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
 if (-not $player.WaitForExit(16000)) { Write-Host 'the player did not end; stopping it'; $player.Kill() }
 $null = $ring.WaitForExit(1000 * $seconds)
+if (-not $ring.HasExited) { $ring.Kill(); $broken += 'the recorder did not end' } elseif ($ring.ExitCode) { $broken += "the recorder exited $($ring.ExitCode)" }
 if (-not $trace.WaitForExit(1000 * ($seconds + 90))) { $trace.Kill(); throw 'spatial-trace.ps1 did not end' }
-if (-not $KeepFormat) {
+# The public API's choice is not undone: home theater came with the format, and
+# a caller goes on with it (mat-probe.yml).
+if (-not $KeepFormat -and $Format -ne 'api') {
     $reset = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Reset
     Write-Host "device-format: $reset"
 }
@@ -127,3 +136,5 @@ if ($env:GITHUB_STEP_SUMMARY) {
     $answer = ($set | ConvertFrom-Json).set
     Add-Content $env:GITHUB_STEP_SUMMARY "## Format list, $Format, build $($result.os_build)`n`nAnswer: $($answer.hresult)$($answer.status); active format after it: $($zero.active)`n"
 }
+# Last, with everything there is already printed.
+if ($broken) { throw ($broken -join '; ') }

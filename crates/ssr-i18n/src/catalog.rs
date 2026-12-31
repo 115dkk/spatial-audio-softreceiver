@@ -814,6 +814,14 @@ pub mod supervisor {
         }
     }
 
+    #[doc = "출력 형식을 되돌리지 못했습니다: {detail}"]
+    pub fn restore_format_failed(language: Language, detail: impl core::fmt::Display) -> String {
+        match language {
+            Language::Ko => format!("출력 형식을 되돌리지 못했습니다: {detail}"),
+            Language::En => format!("The output's format could not be restored: {detail}"),
+        }
+    }
+
     #[doc = "이전 기본 장치({role})를 찾을 수 없어 Windows가 선택하게 둡니다."]
     pub fn restore_left_to_windows(language: Language, role: impl core::fmt::Display) -> String {
         match language {
@@ -1866,6 +1874,22 @@ pub mod live {
             Language::En => {
                 "The driver package directory (spatialsoftreceiver.inf, its catalog and driver, the test certificate, and ssr-setup.exe)"
             }
+        }
+    }
+
+    #[doc = "우리 엔드포인트 하나를 드라이버가 정한 원래 형식으로 되돌립니다."]
+    pub fn host_restore_format_about(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "우리 엔드포인트 하나를 드라이버가 정한 원래 형식으로 되돌립니다.",
+            Language::En => "Put one of our endpoints back to the format its driver gives it",
+        }
+    }
+
+    #[doc = "우리 엔드포인트 번호(0, 1, 2)입니다."]
+    pub fn host_restore_format_endpoint_help(language: Language) -> &'static str {
+        match language {
+            Language::Ko => "우리 엔드포인트 번호(0, 1, 2)입니다.",
+            Language::En => "Our endpoint number (0, 1 or 2)",
         }
     }
 

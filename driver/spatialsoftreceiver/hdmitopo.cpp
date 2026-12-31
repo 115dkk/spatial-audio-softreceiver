@@ -84,16 +84,6 @@ NTSTATUS CMiniportTopologyHdmi::Property(PPCPROPERTY_REQUEST request) {
         RtlCopyMemory(sink->SinkDescription, name, (characters + 1) * sizeof(WCHAR));
         return STATUS_SUCCESS;
     }
-    if (id == KSPROPERTY_JACK_CONTAINERID) {
-        auto miniport = static_cast<CMiniportTopologyHdmi*>(reinterpret_cast<IMiniportTopology*>(request->MajorTarget));
-        if (miniport->endpoint_ >= SSR_MAX_ENDPOINTS) return STATUS_INVALID_PARAMETER;
-        const GUID& container = miniport->adapter_->Settings().JackContainer[miniport->endpoint_];
-        if (IsEqualGUIDAligned(container, GUID_NULL)) return STATUS_NOT_FOUND;
-        NTSTATUS status = SsrPropertySize(request, sizeof(GUID));
-        if (!NT_SUCCESS(status)) return status;
-        *static_cast<GUID*>(request->Value) = container;
-        return STATUS_SUCCESS;
-    }
     ULONG itemBytes;
     if (id == KSPROPERTY_JACK_DESCRIPTION) itemBytes = sizeof(KSJACK_DESCRIPTION);
     else if (id == KSPROPERTY_JACK_DESCRIPTION2) itemBytes = sizeof(KSJACK_DESCRIPTION2);

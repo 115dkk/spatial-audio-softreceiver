@@ -1,8 +1,9 @@
 //! Errors and notes on the face (법칙 5): a printed warning field with a red
 //! LED, amber for a warning while running, the sentence from Rust and its
 //! action as a momentary key. The snapshot's error stands near the top of
-//! the face, a refused intent's at its foot. Notes are printed lines, an
-//! amber LED by each.
+//! the face, a refused intent's at its foot. An output no sound comes through
+//! stands under the first, with the key that puts its format back (ADR 0051).
+//! Notes are printed lines, an amber LED by each.
 
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::prelude::*;
@@ -11,6 +12,7 @@ use screen_kit::model::Band;
 use screen_kit::{Announce, px};
 use screen_model::Tone as Meaning;
 use screen_model::banner::{BannerAction, band};
+use screen_model::silent::{Silent, silent};
 use ssr_types::app::Phase;
 
 use crate::parts::{Cap as _, FINE, Glow, LedSize, MKey, SMALL, VALUE, led, tell};
@@ -29,6 +31,11 @@ pub(crate) fn bands(scope: &Scope) -> (Option<Div>, Option<Div>) {
         let field = field(scope, entry, if entry.kept { 0 } else { second });
         if entry.kept { &mut top } else { &mut refused }.push(field);
     }
+    top.extend(
+        silent(scope.t, &scope.snapshot)
+            .iter()
+            .map(|it| silent_field(scope, it)),
+    );
     if !scope.snapshot.notes.is_empty() {
         top.push(notes(scope));
     }
@@ -120,6 +127,53 @@ fn field(scope: &Scope, entry: &Band, index: usize) -> AnyElement {
                 ),
         )
         .children(control)
+        .into_any_element()
+}
+
+fn silent_field(scope: &Scope, it: &Silent) -> AnyElement {
+    let intent = it.intent();
+    let busy = scope.is_sending(|sent| *sent == intent);
+    div()
+        .id(ElementId::Name(format!("silent-{}", it.endpoint).into()))
+        .test_support()
+        .role(Role::Alert)
+        .aria_label(it.title.clone())
+        .flex()
+        .items_center()
+        .gap(scope.px(14.))
+        .pl(scope.px(16.))
+        .pr(scope.px(14.))
+        .py(scope.px(10.))
+        .border(px(1.))
+        .border_color(scope.palette.rule)
+        .rounded(scope.px(10.))
+        .child(led(scope, Tone::Wait, Glow::On, LedSize::Md))
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap(scope.px(2.))
+                .child(tell(
+                    scope,
+                    VALUE.leading(1.5),
+                    "message",
+                    it.title.clone(),
+                    Announce::Assertive,
+                ))
+                .children(
+                    it.detail
+                        .map(|detail| tell(scope, FINE, "hint", detail, Announce::Polite)),
+                ),
+        )
+        .child(
+            MKey::new(scope, format!("silent-restore-{}", it.endpoint), it.action)
+                .beside()
+                .locked(scope.busy())
+                .busy(busy)
+                .press(scope.sends(intent)),
+        )
         .into_any_element()
 }
 

@@ -37,6 +37,9 @@ fn every_message_renders_nonempty_and_distinct_in_both_languages() {
         Message::DriverInstallFailed {
             detail: "detail".into(),
         },
+        Message::RestoreFormatFailed {
+            detail: "detail".into(),
+        },
         Message::SetupHelper {
             detail: "detail".into(),
         },

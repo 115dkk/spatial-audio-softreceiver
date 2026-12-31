@@ -362,6 +362,14 @@ pub static SCENES: &[Scenario] = &[
     scene("running-upmix-fallback-status", "upmix", "상태 화면의 업믹스 줄, 원래 스테레오", "running-upmix-fallback", Some(Status)),
     scene("running-upmix-native-surround-status", "upmix", "상태 화면의 업믹스 줄, 모노·스테레오가 아니라 업믹스하지 않음", "running-upmix-native-surround", Some(Status)),
 
+    scene("ready-silent-status", "status", "Windows에서 홈 시어터를 선택해 출력 하나에 소리가 오지 않음, 꺼짐", "ready-silent", Some(Status)),
+    scene("running-silent-status", "status", "Windows에서 홈 시어터를 선택해 출력 둘에 소리가 오지 않음, 켜짐", "running-silent", Some(Status)),
+    Scenario {
+        size: (720, 480),
+        schemes: &[Scheme::Light],
+        ..scene("running-silent-720x480", "status", "출력 둘에 소리가 오지 않음, 720×480", "running-silent", Some(Status))
+    },
+
     scene("running-asio-status", "asio", "상태 화면의 ASIO 줄, DAW가 7.1.4로 연결됨", "running-asio", Some(Status)),
     scene("running-asio-clock-fault-status", "asio", "출력 장치 클럭이 멈춰 대체 클럭이 DAW를 구동함", "running-asio-clock-fault", Some(Status)),
     scene("running-asio-fault-status", "asio", "ASIO 입구를 시작하지 못함(이유는 엔진 문장 그대로)", "running-asio-fault", Some(Status)),

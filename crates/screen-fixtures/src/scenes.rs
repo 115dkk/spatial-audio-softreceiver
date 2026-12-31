@@ -46,6 +46,7 @@ fn blank(language: Language, phase: Phase) -> Snapshot {
         asio: AsioSettings::default(),
         engine: None,
         health: Default::default(),
+        silent_endpoints: Vec::new(),
         outputs: Vec::new(),
         chosen_output: None,
         driver: None,
@@ -441,6 +442,17 @@ pub(crate) fn build(name: &str, language: Language) -> Option<Snapshot> {
                 asio: Some(asio_client(AsioLayout::Surround714, 256)),
                 ..engine_status(language)
             }),
+            ..running(language)
+        },
+        // Home theater chosen in Windows' format list, which turned nothing
+        // on: no sound comes through that output (ADR 0051).
+        "ready-silent" => Snapshot {
+            silent_endpoints: vec![0],
+            ..ready(language)
+        },
+        // On two outputs, one after the other put right.
+        "running-silent" => Snapshot {
+            silent_endpoints: vec![0, 1],
             ..running(language)
         },
         // The output clock stopped under a 5.1 DAW: the stand-in clock
