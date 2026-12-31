@@ -20,7 +20,22 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui.ps1')
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-$answer = [ordered]@{ skin = $Skin; said = @(); offered = $false; pressed = $null; gone = $null; silenced = $null; running = $null; error = $null }
+$answer = [ordered]@{ skin = $Skin; said = @(); offered = $false; pressed = $null; gone = $null; silenced = $null; running = $null; windows = 0; error = $null }
+# A control of the app, and the window it is in, looked for from the top each
+# time: once (2026-12-31) a window found as the app started had no controls for
+# 30 s, while the screen showed them all. `windows` counts what it took.
+function Wait-App([string] $pattern, [int] $seconds) {
+    $limit = (Get-Date).AddSeconds($seconds)
+    $last = $null
+    do {
+        $script:window = Wait-Window '^Spatial SoftReceiver$' 60
+        $handle = $script:window.Current.NativeWindowHandle
+        if ($handle -ne $last) { $last = $handle; $answer.windows++ }
+        $found = @(Find-Ui $script:window $pattern 'Button')
+        if ($found) { return $found[0] }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $limit)
+}
 $as = "$Skin$(if ($Look) { '-look' } elseif ($Tone) { '-engine' })"
 $button = '^Restore the format$'
 $state = Join-Path $env:LOCALAPPDATA 'Spatial SoftReceiver'
@@ -29,16 +44,16 @@ try {
     $settings = @{ version = 1; settings = @{ language = 'en'; skin = $Skin; output = @{ id = $OutputId; name = $OutputName } } }
     [IO.File]::WriteAllText((Join-Path $state 'settings.json'), (ConvertTo-Json $settings -Depth 5), (New-Object Text.UTF8Encoding($false)))
     Start-Process $App -WorkingDirectory (Split-Path $App)
-    $window = Wait-Window '^Spatial SoftReceiver$' 60
+    $window = $null
     if ($Tone) {
-        $on = Wait-Ui $window '^Turn on$' 'Button' 30
+        $on = Wait-App '^Turn on$' 30
         if (-not $on) { throw 'the app has no button to turn it on' }
         $null = Use-Ui $on
-        if (-not (Wait-Ui $window '^Turn off$' 'Button' 40)) { throw 'the app did not turn on' }
+        if (-not (Wait-App '^Turn off$' 40)) { throw 'the app did not turn on' }
         $answer.silenced = & (Join-Path $PSScriptRoot 'silence.ps1') -SsrLive (Join-Path (Split-Path $App) 'ssr-live.exe') -OutDir $OutDir
     }
     # The app asks about the formats every two seconds.
-    $restore = Wait-Ui $window $button 'Button' 30
+    $restore = Wait-App $button 30
     Start-Sleep -Seconds 1
     Save-Picture "app-$as"
     Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$as.txt")
@@ -67,6 +82,7 @@ try {
 } catch {
     $answer.error = $_.Exception.Message
     Save-Picture "app-$as-error"
+    if ($window) { Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$as-error.txt") }
 } finally {
     # The guard first: it starts the app again.
     foreach ($name in 'ssr-guard', 'spatial-softreceiver') {

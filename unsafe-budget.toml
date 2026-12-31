@@ -27,8 +27,9 @@
 # lifetime, the capture client's initialize, event, start and stop, packet reads
 # and the event wait. The CI tone helper's session experiment is included too.
 # Session-end window, message loop and synchronous callback (ADR 0048, +10).
-# IPolicyConfig::ResetDeviceFormat adds a vtable slot and its call (ADR 0051, +2).
-ssr-sys = 221
+# IPolicyConfig::GetDeviceFormat and SetDeviceFormat add two vtable slots, their
+# calls and the freeing of the format (ADR 0051, +5).
+ssr-sys = 224
 # The administrator tasks of ssr-setup (ADR 0032): COM endpoint enumeration
 # and the exclusive-mode property store, cfgmgr32 device nodes, SetupAPI root
 # device install and removal, the local machine certificate stores, and the

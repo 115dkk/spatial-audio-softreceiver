@@ -1076,7 +1076,7 @@ tests = [
   "screen::every_skin_tells_why_and_puts_the_format_back_when_asked",
   "screen::it_is_not_told_while_the_sound_is_taken_from_apps",
 ]
-note = "ADR 0051: report active IEC 61937 endpoints only when Windows confirms spatial audio support but no active format. The supervisor polls even while stopped and resets a listed device format only on request. ssr-live host formats reports the same verdict as silent."
+note = "ADR 0051: report active IEC 61937 endpoints only when Windows confirms spatial audio support but no active format. The supervisor polls even while stopped and resets a listed device format only on request. ssr-live host formats reports the same verdict as silent. tools/ci/silence_check.ps1 checks both on Server 2025, client-vm.yml with the app on Windows 11 26H2."
 
 # ---- Upmix and plugin hosting (ADR 0020, 0021, 0022) ----
 # Not bound to the driver freeze. Milestone M4 marks the app they ship in.

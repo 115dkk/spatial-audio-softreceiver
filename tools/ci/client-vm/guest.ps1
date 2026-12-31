@@ -231,24 +231,25 @@ function Use-App([string] $skin, [switch] $look, [string] $tone) {
     $answer
 }
 # The app looks at the format every two seconds while it is an encoded one, and
-# that must not wake Dolby Access each time. Its programs that start meanwhile
-# are counted; asking it outright (dolby-answers.ps1) shows that they are seen.
-function Watch-Dolby([string] $label, [scriptblock] $work) {
-    $null = Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier ssr-starts
-    try {
-        Start-Sleep -Seconds 1
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        & $work
-        $seconds = [int]$clock.Elapsed.TotalSeconds
-        Start-Sleep -Seconds 2
-        $started = @(Get-Event -SourceIdentifier ssr-starts -ErrorAction SilentlyContinue | ForEach-Object { $_.SourceEventArgs.NewEvent.ProcessName })
-        $woken = @($started -match 'backgroundTaskHost|Dolby').Count
-        $script:woken = $woken
-        "${label}: $woken starts of Dolby Access or a background task in $seconds s ($($started.Count) programs in all)"
-    } finally {
-        Unregister-Event -SourceIdentifier ssr-starts
-        Remove-Event -SourceIdentifier ssr-starts -ErrorAction SilentlyContinue
+# Windows may ask Dolby Access each time. What that costs the audio service and
+# Dolby Access is measured as processor time, against nothing running and
+# against asking Dolby Access outright (dolby-answers.ps1).
+function Get-AudioCpu {
+    $service = (Get-CimInstance Win32_Service -Filter "Name='Audiosrv'").ProcessId
+    $seconds = 0.0
+    foreach ($process in Get-Process) {
+        if ($process.Id -ne $service -and $process.Name -notmatch 'backgroundTaskHost|Dolby|audiodg') { continue }
+        $time = try { $process.TotalProcessorTime } catch { $null }
+        if ($time) { $seconds += $time.TotalSeconds }
     }
+    $seconds
+}
+function Watch-Audio([string] $label, [scriptblock] $work) {
+    $before = Get-AudioCpu
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $null = & $work
+    $script:load = 100 * ((Get-AudioCpu) - $before) / $clock.Elapsed.TotalSeconds
+    '{0}: {1:N2} % of one processor for the audio service and Dolby Access, over {2:N0} s' -f $label, $script:load, $clock.Elapsed.TotalSeconds
 }
 
 # `early` asks before Dolby Access has answered; `person` does what a person
@@ -279,12 +280,12 @@ if ($script:early) {
     }
     Step 'The app says nothing while home theater works' {
         Start-Sleep -Seconds 20
-        Watch-Dolby 'nothing running' { Start-Sleep -Seconds 40 }
-        Watch-Dolby 'the app' { $script:answer = Use-App 'standard' -look }
-        Watch-Dolby 'twenty readings' { foreach ($i in 1..20) { $null = Get-Silence; Start-Sleep -Seconds 1 } }
-        $byReading = $script:woken
-        Watch-Dolby 'asked outright' { $null = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1') }
-        if ($script:woken -and $byReading -ge 10) { throw 'looking at the format wakes Dolby Access every time' }
+        Watch-Audio 'nothing running' { Start-Sleep -Seconds 40 }
+        $idle = $script:load
+        Watch-Audio 'the app' { $script:answer = Use-App 'standard' -look }
+        $app = $script:load
+        Watch-Audio 'asked outright' { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1') }
+        if ($app - $idle -gt 2) { throw 'looking at the format costs the audio service more than 2 % of a processor' }
         $script:answer | ConvertTo-Json -Compress
         if ($script:answer.offered) { throw 'the app offers to restore the format of working home theater' }
         Test-Silence 'early'

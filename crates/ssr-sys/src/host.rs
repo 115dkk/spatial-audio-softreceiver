@@ -26,7 +26,7 @@
 //!   SetDeviceFormat, GetProcessingPeriod, SetProcessingPeriod, GetShareMode,
 //!   SetShareMode, GetPropertyValue, SetPropertyValue, SetDefaultEndpoint
 //!   (`HRESULT (LPCWSTR id, ERole role)`) and SetEndpointVisibility. Only the
-//!   last two and ResetDeviceFormat (ADR 0051) are callable. The layout is
+//!   last two, GetDeviceFormat and SetDeviceFormat (ADR 0051) are callable. The layout is
 //!   community evidence, not a Microsoft ABI guarantee: QueryInterface
 //!   failure or a visibility confirmation timeout
 //!   prevents takeover and retains the restore point (ADR 0032, ADR 0037).
@@ -213,14 +213,43 @@ impl Host for WindowsHost {
         let policy: PolicyConfig = create_instance(&POLICY_CONFIG_CLIENT)
             .map_err(|e| HostError::Failed(format!("IPolicyConfig: {e}")))?;
         let id = wide(id);
-        // SAFETY: policy is a live IPolicyConfig (Win7+ IID); slot 5 is
-        // ResetDeviceFormat(this, LPCWSTR). The NUL-terminated MMDevice id
-        // from our unique KS endpoint stays alive throughout the call.
-        let result =
-            unsafe { (policy.vtable().reset_device_format)(policy.as_raw(), PCWSTR(id.as_ptr())) };
+        // Not ResetDeviceFormat: it says S_OK and leaves an encoded format as
+        // it is (builds 26100, 26200 and 26300, 2026-12-31).
+        let mut original = FormatMemory(std::ptr::null_mut());
+        // SAFETY: policy is a live IPolicyConfig (Win7+ IID); slot 4 is
+        // GetDeviceFormat(this, LPCWSTR, BOOL default, WAVEFORMATEX**). The
+        // NUL-terminated MMDevice id and the pointer it fills outlive the call.
+        let result = unsafe {
+            (policy.vtable().get_device_format)(
+                policy.as_raw(),
+                PCWSTR(id.as_ptr()),
+                1,
+                &mut original.0,
+            )
+        };
         result
             .ok()
-            .map_err(|e| HostError::Failed(format!("IPolicyConfig::ResetDeviceFormat: {e}")))?;
+            .map_err(|e| HostError::Failed(format!("IPolicyConfig::GetDeviceFormat: {e}")))?;
+        if original.0.is_null() {
+            return Err(HostError::Failed(
+                "the endpoint has no default format".into(),
+            ));
+        }
+        // The last argument, the mix format, follows from the device format:
+        // Windows works it out whatever is given here.
+        // SAFETY: slot 6 is SetDeviceFormat(this, LPCWSTR, WAVEFORMATEX*,
+        // WAVEFORMATEX*), which reads both; original stays alive until the end.
+        let result = unsafe {
+            (policy.vtable().set_device_format)(
+                policy.as_raw(),
+                PCWSTR(id.as_ptr()),
+                original.0,
+                original.0,
+            )
+        };
+        result
+            .ok()
+            .map_err(|e| HostError::Failed(format!("IPolicyConfig::SetDeviceFormat: {e}")))?;
         for _ in 0..100 {
             if read_device_format(&device)
                 .is_ok_and(|format| !ssr_abi::wave::is_iec61937_device_format(&format))
@@ -1077,16 +1106,32 @@ const POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63
 #[derive(Clone, Debug)]
 struct PolicyConfig(IUnknown);
 
+/// A WAVEFORMATEX, or none, that IPolicyConfig allocated for the caller.
+struct FormatMemory(*mut c_void);
+
+impl Drop for FormatMemory {
+    fn drop(&mut self) {
+        // SAFETY: null, or allocated with CoTaskMemAlloc for this caller and
+        // freed exactly once, here.
+        unsafe { CoTaskMemFree(Some(self.0.cast_const())) };
+    }
+}
+
 /// The start of IPolicyConfig's vtable (see the module documentation).
 #[repr(C)]
 #[allow(dead_code, reason = "layout only: these slots are never called")]
 struct IPolicyConfigVtbl {
     base: IUnknown_Vtbl,
-    /// GetMixFormat, GetDeviceFormat.
-    _formats: [usize; 2],
-    reset_device_format: unsafe extern "system" fn(*mut c_void, PCWSTR) -> HRESULT,
-    /// SetDeviceFormat, Get/SetProcessingPeriod, Get/SetShareMode, Get/SetPropertyValue.
-    _slots: [usize; 7],
+    _get_mix_format: usize,
+    /// BOOL: the default format instead of the present one. The WAVEFORMATEX
+    /// it hands over is the caller's to free (CoTaskMemFree).
+    get_device_format:
+        unsafe extern "system" fn(*mut c_void, PCWSTR, i32, *mut *mut c_void) -> HRESULT,
+    _reset_device_format: usize,
+    set_device_format:
+        unsafe extern "system" fn(*mut c_void, PCWSTR, *mut c_void, *mut c_void) -> HRESULT,
+    /// Get/SetProcessingPeriod, Get/SetShareMode, Get/SetPropertyValue.
+    _slots: [usize; 6],
     set_default_endpoint: unsafe extern "system" fn(*mut c_void, PCWSTR, i32) -> HRESULT,
     // Win7+ IID f8679f50: IUnknown slots 0..2, ten methods 3..12,
     // SetDefaultEndpoint 13, SetEndpointVisibility 14 (BOOL is 32 bits).
@@ -1097,7 +1142,8 @@ struct IPolicyConfigVtbl {
 // SAFETY: PolicyConfig is a transparent IUnknown (one non-null interface
 // pointer), IID is IPolicyConfig's, so CoCreateInstance returns that
 // interface, and IPolicyConfigVtbl repeats the start of its vtable: IUnknown,
-// ten methods including ResetDeviceFormat, SetDefaultEndpoint, SetEndpointVisibility.
+// ten methods with GetDeviceFormat and SetDeviceFormat among them,
+// SetDefaultEndpoint, SetEndpointVisibility.
 unsafe impl Interface for PolicyConfig {
     type Vtable = IPolicyConfigVtbl;
     const IID: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
@@ -1227,7 +1273,8 @@ mod tests {
     fn policy_config_methods_keep_their_vtable_slots() {
         use core::mem::offset_of;
         const SLOT: usize = size_of::<usize>();
-        assert_eq!(offset_of!(IPolicyConfigVtbl, reset_device_format), 5 * SLOT);
+        assert_eq!(offset_of!(IPolicyConfigVtbl, get_device_format), 4 * SLOT);
+        assert_eq!(offset_of!(IPolicyConfigVtbl, set_device_format), 6 * SLOT);
         assert_eq!(
             offset_of!(IPolicyConfigVtbl, set_default_endpoint),
             13 * SLOT
