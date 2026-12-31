@@ -1574,7 +1574,7 @@ mod platform {
         let data = endpoints.values().map(|counts| counts.0).sum::<u64>();
         eprintln!(
             "{}",
-            ssr_i18n::live::record_finished(language, bytes, data, recorder_lost, out.display(),)
+            ssr_i18n::live::record_finished(language, out.display(), bytes, data, recorder_lost)
         );
         if data == 0 {
             return Err(ssr_i18n::live::no_data(language).to_owned());

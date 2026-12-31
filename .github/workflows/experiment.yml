@@ -1,0 +1,46 @@
+name: Experiment (never merged)
+on:
+  push:
+    branches: [claude/experiment-capable-179858100126356]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stress:
+    name: To MAT and back 200 times (${{ matrix.os }} ${{ matrix.copy }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-11-arm, windows-2025]
+        copy: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: mat-probe-kit-${{ matrix.os == 'windows-2025' && 'x64' || 'ARM64' }}
+          path: ${{ runner.temp }}/kit
+          run-id: 52901585917
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: programs
+          path: ${{ runner.temp }}/programs
+          run-id: 52901585891
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/audio-services
+      - name: Install the test-signed driver
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem (Join-Path $env:RUNNER_TEMP 'kit') -Filter *.zip | Select-Object -First 1
+          $expanded = Join-Path $env:RUNNER_TEMP 'expanded'
+          Expand-Archive -Path $zip.FullName -DestinationPath $expanded -Force
+          $kit = (Get-ChildItem $expanded -Directory | Select-Object -First 1).FullName
+          & (Join-Path $kit 'install.ps1') -AllowWithoutTestSigning
+          if ($LASTEXITCODE) { throw "install.ps1 exited $LASTEXITCODE" }
+          Start-Sleep -Seconds 5
+      - name: To MAT and back
+        timeout-minutes: 30
+        shell: pwsh
+        run: ./tools/ci/experiment/stress.ps1 -SsrLive (Join-Path $env:RUNNER_TEMP 'programs/ssr-live.exe')

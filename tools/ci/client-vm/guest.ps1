@@ -179,8 +179,8 @@ Step 'Where the drivers are' {
 }
 # What of a ten-second tone reaches each of our outputs, in bytes by endpoint.
 # By endpoint, because a player that cannot open the default output may go on to
-# another one: with endpoint 0 silent the tone arrived at endpoint 2
-# (2026-12-31). The recorder reports every second, so the last one may be missing.
+# another one: with endpoint 0 silent the tone arrived at 1, at 2 or at none
+# of ours, by machine (2026-12-31). The recorder reports every second, so the last one may be missing.
 function Measure-Tone([string] $label) {
     $dump = Join-Path $Out "tone-$label.ssrdump"
     $tone = @(Get-ChildItem $Out -Recurse -Filter tone.wav)[0].FullName
@@ -191,7 +191,8 @@ function Measure-Tone([string] $label) {
     $player = Start-Process powershell.exe -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$tone').PlaySync()"
     if (-not $player.WaitForExit(16000)) { $player.Kill() }
     if (-not $ring.WaitForExit(30000)) { $ring.Kill(); throw 'the recorder did not end' }
-    if ($ring.ExitCode) { throw "the recorder exited $($ring.ExitCode): $(Get-Content -Raw "$dump.err")" }
+    # With nothing for any of the endpoints it says so and exits 1.
+    if ($ring.ExitCode -and -not (Select-String -LiteralPath "$dump.err" -SimpleMatch 'no data arrived' -Quiet)) { throw "the recorder exited $($ring.ExitCode): $(Get-Content -Raw "$dump.err")" }
     Remove-Item $dump
     $bytes = @{}
     foreach ($line in Get-Content "$dump.err") {

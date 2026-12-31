@@ -1477,3 +1477,92 @@ fn test_detector_ignores_comments_and_strings() {
     "##;
     assert!(!source_has_test_fn(source, "imaginary"));
 }
+
+/// The arguments between a call's parentheses, from just after the opening one.
+fn call_arguments(code: &str) -> Vec<&str> {
+    let (mut depth, mut start, mut arguments) = (0_usize, 0, Vec::new());
+    for (at, character) in code.char_indices() {
+        match character {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth > 0 => depth -= 1,
+            ')' | ',' if depth == 0 => {
+                let argument = code[start..at].trim();
+                if !argument.is_empty() {
+                    arguments.push(argument);
+                }
+                if character == ')' {
+                    break;
+                }
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    arguments
+}
+
+/// Calls of a text that pass a value named as one of its other parameters.
+/// The generated functions take their values in the order of the Korean
+/// sentence, and any value fits any of them, so the compiler sees nothing.
+fn values_out_of_place(catalog: &str, source: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for function in catalog.split("pub fn ").skip(1) {
+        let Some((name, rest)) = function.split_once('(') else {
+            continue;
+        };
+        let parameters: Vec<_> = call_arguments(rest)
+            .into_iter()
+            .filter_map(|parameter| parameter.split(':').next().map(str::trim))
+            .collect();
+        for (at, _) in source.match_indices(&format!("::{name}(")) {
+            let arguments = call_arguments(&source[at + "::(".len() + name.len()..]);
+            if arguments.len() != parameters.len() {
+                continue;
+            }
+            for (argument, own) in arguments.iter().zip(&parameters) {
+                let argument = argument.trim_start_matches(['&', '*']);
+                if argument != *own && parameters.contains(&argument) {
+                    found.push(format!("{name}: `{argument}` is passed as `{own}`"));
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_text_gets_its_values_in_their_places() {
+    let catalog_path = repo_root().join("crates/ssr-i18n/src/catalog.rs");
+    let catalog = strip_comments_and_literals(&fs::read_to_string(&catalog_path).unwrap());
+    let mut found = Vec::new();
+    for krate in first_party_crates() {
+        for file in rust_files(&krate.dir) {
+            if file == catalog_path {
+                continue;
+            }
+            let source = strip_comments_and_literals(&fs::read_to_string(&file).unwrap());
+            for problem in values_out_of_place(&catalog, &source) {
+                found.push(format!("{}: {problem}", relative_path(&file)));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn values_out_of_place_are_found() {
+    let catalog = "pub fn wrote(\n language: Language,\n path: impl core::fmt::Display,\n \
+                   bytes: impl core::fmt::Display,\n) -> String {}\npub fn done(language: Language) {}";
+    assert_eq!(
+        values_out_of_place(catalog, "text::wrote(language, bytes, out.display())"),
+        ["wrote: `bytes` is passed as `path`"]
+    );
+    for right in [
+        "text::wrote(language, out.display(), bytes)",
+        "text::wrote(\n language,\n path,\n size(a, bytes),\n)",
+        "text::done(language)",
+        "other::wrote(bytes)",
+    ] {
+        assert!(values_out_of_place(catalog, right).is_empty(), "{right}");
+    }
+}
