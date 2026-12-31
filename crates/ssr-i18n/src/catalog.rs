@@ -2236,14 +2236,14 @@ pub mod live {
         }
     }
 
-    #[doc = "데이터가 오지 않았습니다. 기록하는 동안 홈시어터용 Dolby Atmos 게임이나 Apple Music을 SAL 엔드포인트로 재생하십시오"]
+    #[doc = "데이터가 오지 않았습니다. 기록하는 동안 홈시어터용 Dolby Atmos 게임이나 Apple Music을 기록 대상 엔드포인트로 재생하십시오"]
     pub fn no_data(language: Language) -> &'static str {
         match language {
             Language::Ko => {
-                "데이터가 오지 않았습니다. 기록하는 동안 홈시어터용 Dolby Atmos 게임이나 Apple Music을 SAL 엔드포인트로 재생하십시오"
+                "데이터가 오지 않았습니다. 기록하는 동안 홈시어터용 Dolby Atmos 게임이나 Apple Music을 기록 대상 엔드포인트로 재생하십시오"
             }
             Language::En => {
-                "no data arrived: play a game with Dolby Atmos for home theater, or Apple Music, to the SAL endpoint while recording"
+                "no data arrived: play a game with Dolby Atmos for home theater, or Apple Music, to the endpoint being recorded"
             }
         }
     }
