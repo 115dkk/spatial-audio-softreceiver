@@ -157,6 +157,26 @@ function Test-Silence([string] $label) {
     "${label}: our programs say silent $($row.silent); device format encoded $encoded, active spatial format $($one.active), spatial sound supported $($one.spatial_supported)"
     if ($row.silent -ne $expected) { throw "silent is $($row.silent), and should be $expected" }
 }
+# Where each driver was loaded, so that host.py can say what a machine that froze
+# was running. Windows 11 24H2 gives the addresses only with the debug privilege.
+Step 'Where the drivers are' {
+    [Diagnostics.Process]::EnterDebugMode()
+    Add-Type -Namespace Win32 -Name Drivers -MemberDefinition @'
+[DllImport("psapi", SetLastError = true)] public static extern bool EnumDeviceDrivers([Out] IntPtr[] bases, uint bytes, out uint needed);
+[DllImport("psapi", CharSet = CharSet.Unicode)] public static extern uint GetDeviceDriverBaseNameW(IntPtr one, System.Text.StringBuilder name, uint length);
+'@
+    $bases = New-Object IntPtr[] 2048
+    $needed = [uint32]0
+    if (-not [Win32.Drivers]::EnumDeviceDrivers($bases, 8 * $bases.Length, [ref] $needed)) { throw 'Windows does not list its drivers' }
+    $lines = foreach ($base in $bases[0..($needed / 8 - 1)]) {
+        $name = New-Object Text.StringBuilder 260
+        $null = [Win32.Drivers]::GetDeviceDriverBaseNameW($base, $name, 260)
+        '{0:x} {1}' -f $base.ToInt64(), $name
+    }
+    Save 'drivers.txt' ($lines -join "`n")
+    "$($lines.Count) drivers; $(@($lines -match 'spatialsoftreceiver|ntoskrnl') -join ', ')"
+    if (-not ($lines -match '^[1-9a-f][0-9a-f]+ spatialsoftreceiver')) { throw 'our driver is not in the list with an address' }
+}
 # What of a ten-second tone reaches each of our outputs, in bytes by endpoint.
 # By endpoint, because a player that cannot open the default output may go on to
 # another one: with endpoint 0 silent the tone arrived at endpoint 2
