@@ -16,6 +16,7 @@ pub(super) struct TimingMarker {
 
 pub(super) struct CrossingProducer {
     audio: Producer<f32>,
+    capacity_frames: usize,
     timing: Producer<TimingMarker>,
     pub(super) stream_frame: u64,
 }
@@ -39,6 +40,7 @@ pub(super) fn channel(
     (
         CrossingProducer {
             audio: audio_producer,
+            capacity_frames,
             timing: timing_producer,
             stream_frame: 0,
         },
@@ -54,8 +56,12 @@ pub(super) fn channel(
 }
 
 impl CrossingProducer {
-    pub(super) fn audio_slots(&self) -> usize {
-        self.audio.slots()
+    pub(super) fn frame_slots(&self, channels: usize) -> usize {
+        let channels = channels.max(1);
+        let samples = self.audio.buffer().capacity();
+        let free = self.audio.slots();
+        let queued = (samples - free) / channels;
+        self.capacity_frames.min(samples / channels).saturating_sub(queued).min(free / channels)
     }
     pub(super) fn timing_slots(&self) -> usize {
         self.timing.slots()
@@ -74,8 +80,7 @@ impl CrossingProducer {
             return;
         }
         debug_assert_eq!(block.rate, crate::MIX_RATE);
-        let samples = frames.saturating_mul(block.channels);
-        if self.audio.slots() < samples || self.timing.slots() == 0 {
+        if self.frame_slots(block.channels) < frames || self.timing.slots() == 0 {
             if !(block.idle && block.silent) {
                 shared
                     .output_overflow_frames
@@ -148,8 +153,7 @@ impl CrossingConsumer {
             .min(self.audio.buffer().capacity() / channels.max(1))
     }
     pub(super) fn refresh_markers(&mut self) {
-        while let Ok(marker) = self.timing.pop() {
-            debug_assert!(self.marker_queue.len() < TIMING_QUEUE_CAPACITY);
+        while self.marker_queue.len() < TIMING_QUEUE_CAPACITY && let Ok(marker) = self.timing.pop() {
             self.marker_queue.push_back(marker);
         }
     }
@@ -158,40 +162,36 @@ impl CrossingConsumer {
             .pop_front()
             .or_else(|| self.timing.pop().ok())
     }
-    fn unconsumed_frames(&self, marker: TimingMarker) -> usize {
-        marker
-            .stream_frame
-            .saturating_add(u64::from(marker.frames))
-            .saturating_sub(marker.stream_frame.max(self.stream_frame)) as usize
-    }
-    pub(super) fn queued_frames(&self, channels: usize) -> usize {
-        if self.pending_marker.is_none() && self.marker_queue.is_empty() {
-            return self.audio.slots() / channels;
+    /// Count the whole queue and its leading layout from the same snapshot.
+    /// A full deque leaves the newest markers in the timing ring. Inspect
+    /// them in place without committing the read: latency still needs them.
+    pub(super) fn frame_counts(&mut self, channels: usize, layout: Option<OutputLayout>) -> (usize, usize) {
+        let waiting = self.timing.slots();
+        if self.pending_marker.is_none() && self.marker_queue.is_empty() && waiting == 0 {
+            let frames = self.audio.slots() / channels;
+            return (frames, frames);
         }
-        self.pending_marker
-            .iter()
-            .chain(self.marker_queue.iter())
-            .map(|m| self.unconsumed_frames(*m))
-            .sum()
-    }
-    pub(super) fn current_layout_frames(&self, layout: OutputLayout, channels: usize) -> usize {
-        if self.pending_marker.is_none() && self.marker_queue.is_empty() {
-            return self.audio.slots() / channels;
-        }
-        let pending = self.pending_marker.map_or(0, |m| {
-            if m.layout == layout {
-                self.unconsumed_frames(m)
-            } else {
-                0
+        let chunk = self.timing.read_chunk(waiting).expect("only this consumer removes markers");
+        let (first, second) = chunk.as_slices();
+        let mut queued = 0;
+        let mut leading = 0;
+        let mut same = true;
+        for marker in self.pending_marker.iter().chain(&self.marker_queue).chain(first).chain(second) {
+            let frames = marker.stream_frame.saturating_add(u64::from(marker.frames))
+                .saturating_sub(marker.stream_frame.max(self.stream_frame)) as usize;
+            queued += frames;
+            same &= layout == Some(marker.layout);
+            if same {
+                leading += frames;
             }
-        });
-        pending.saturating_add(
-            self.marker_queue
-                .iter()
-                .take_while(|m| m.layout == layout)
-                .map(|m| self.unconsumed_frames(*m))
-                .sum::<usize>(),
-        )
+        }
+        (queued, leading)
+    }
+    pub(super) fn queued_frames(&mut self, channels: usize) -> usize {
+        self.frame_counts(channels, None).0
+    }
+    pub(super) fn current_layout_frames(&mut self, layout: OutputLayout, channels: usize) -> usize {
+        self.frame_counts(channels, Some(layout)).1
     }
     pub(super) fn layout_at_boundary(&mut self) -> Option<OutputLayout> {
         self.refresh_markers();
@@ -210,13 +210,13 @@ impl CrossingConsumer {
         let mut sample_budget = self.audio.slots();
         self.refresh_markers();
         if self.pending_marker.is_none() {
-            self.pending_marker = self.marker_queue.pop_front();
+            self.pending_marker = self.next_marker();
         }
         let mut frames = 0;
         while let Some(m) = self.pending_marker {
             let end = m.stream_frame.saturating_add(u64::from(m.frames));
             if end <= self.stream_frame {
-                self.pending_marker = self.marker_queue.pop_front();
+                self.pending_marker = self.next_marker();
                 continue;
             }
             if m.stream_frame > self.stream_frame || !accept(m) {
@@ -241,7 +241,7 @@ impl CrossingConsumer {
             if self.stream_frame != end {
                 break;
             }
-            self.pending_marker = self.marker_queue.pop_front();
+            self.pending_marker = self.next_marker();
         }
         frames
     }

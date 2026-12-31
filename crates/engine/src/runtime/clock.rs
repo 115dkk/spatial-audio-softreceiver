@@ -468,6 +468,8 @@ pub(super) struct TroughController {
     /// Where the trough of the window being measured should end, in ms;
     /// `None` until the first window after (re)priming.
     pub(super) reference_ms: Option<f64>,
+    /// Reference used by the last completed window, before the next slew.
+    pub(super) last_reference_ms: f64,
     /// The setpoints of the last [`SETPOINT_SETTLE_WINDOWS`] windows, in ms
     /// (infinite until seen), and where the next one goes.
     pub(super) recent_setpoints_ms: [f64; SETPOINT_SETTLE_WINDOWS],
@@ -481,6 +483,7 @@ impl TroughController {
             trough_ms: f64::INFINITY,
             seconds: 0.0,
             reference_ms: None,
+            last_reference_ms: 0.0,
             recent_setpoints_ms: [f64::INFINITY; SETPOINT_SETTLE_WINDOWS],
             next_setpoint: 0,
         }
@@ -530,6 +533,7 @@ impl TroughController {
         let slew_ms = REFERENCE_SLEW_MS_PER_SECOND * seconds;
         let next_ms = reference_ms + (goal_ms - reference_ms).clamp(-slew_ms, slew_ms);
         let drain_ppm = (reference_ms - next_ms) / seconds * 1_000.0;
+        self.last_reference_ms = reference_ms;
         self.reference_ms = Some(next_ms);
         let (error_ms, feedforward_ppm) = match mode {
             ClockMode::Trim => (reference_ms - trough_ms, -drain_ppm),
@@ -539,6 +543,48 @@ impl TroughController {
         self.trough_ms = f64::INFINITY;
         self.seconds = 0.0;
         Some((trough_ms, ppm))
+    }
+}
+
+/// How far above its reference the trough may stay, and for how long,
+/// before the output counts as not keeping up (ADR 0012, 2026-12-31).
+const LAG_LIMIT_MS: f64 = 40.0;
+const LAG_SECONDS: f64 = 5.0;
+/// A second lag this soon after the last one asks for a longer period.
+const LAG_REPEAT_SECONDS: f64 = 60.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Lag {
+    DropBacklog,
+    GrowPeriod,
+}
+
+#[derive(Default)]
+pub(super) struct LagGuard {
+    run_seconds: f64,
+    since_lag: Option<f64>,
+}
+
+impl LagGuard {
+    pub(super) fn reset_run(&mut self) {
+        self.run_seconds = 0.0;
+    }
+
+    pub(super) fn observe(&mut self, trough_ms: f64, reference_ms: f64, seconds: f64) -> Option<Lag> {
+        if let Some(age) = &mut self.since_lag {
+            *age += seconds;
+        }
+        if trough_ms - reference_ms <= LAG_LIMIT_MS {
+            self.run_seconds = 0.0;
+            return None;
+        }
+        self.run_seconds += seconds;
+        if self.run_seconds < LAG_SECONDS {
+            return None;
+        }
+        self.run_seconds = 0.0;
+        let repeated = self.since_lag.replace(0.0).is_some_and(|age| age <= LAG_REPEAT_SECONDS);
+        Some(if repeated { Lag::GrowPeriod } else { Lag::DropBacklog })
     }
 }
 

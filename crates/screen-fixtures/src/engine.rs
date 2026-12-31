@@ -224,6 +224,7 @@ pub(crate) fn engine_status(language: Language) -> EngineStatus {
         capture_reads: 6_789,
         output_restarts: 0,
         output_late_resyncs: 0,
+        output_backlog_drops: 0,
         output_rate: 48_000,
         output_period_frames: 480,
         trim_available: true,

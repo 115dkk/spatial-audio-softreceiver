@@ -3288,6 +3288,70 @@ fn drive_until_period(
 }
 
 #[test]
+fn a_second_lag_grows_only_an_exclusive_period_without_a_cadence_fault() {
+    use ssr_types::OutputMode;
+    for (mode, accepts) in [(OutputMode::Exclusive, true), (OutputMode::Shared, true), (OutputMode::Exclusive, false)] {
+        let lockstep = Arc::new(Lockstep::default());
+        let state = SinkState::lockstep(0, Arc::clone(&lockstep));
+        state.played_follows_qpc.store(true, Ordering::Release);
+        state.played_numerator.store(977, Ordering::Release);
+        state.played_denominator.store(1000, Ordering::Release);
+        state.played_full_speed_at_period_frames.store(960, Ordering::Release);
+        state.accept_period_change.store(accepts, Ordering::Release);
+        let mut sink = opener(Arc::clone(&state), RATE);
+        sink.format.mode = mode;
+        let mut records = vec![format_record(RATE), stream_start_record(ENDPOINT_PRIMARY)];
+        records.extend((0..4000_u64).map(|n| data_record(n * BLOCK as u64, 0.25)));
+        let capture = RecordsCapture {
+            records, next: 0, trim_supported: false, trims: None, gate: None,
+            paced_by: None, lockstep: Some(Arc::clone(&lockstep)), stay_open: true,
+        };
+        let engine = start_with(
+            EngineConfig {capacity_ms: 320.0, ..lockstep_config(ClockPreference::Asrc, Arc::clone(&lockstep))}, capture, sink,
+            StartOptions {qpc_frequency: QPC_FREQUENCY, prepared: Some(prepared(RATE))},
+        ).unwrap();
+        lockstep.step_read(2);
+        let mut phase = 0;
+        let mut first = None;
+        for _ in 0..2000 {
+            // Capture advances by one block per 0.977 periods, then two
+            // blocks per period once the device holds a 20 ms period.
+            let blocks = if state.opened_formats.lock().unwrap().len() == 1 {
+                phase += 1000;
+                let blocks = phase / 977;
+                phase %= 977;
+                blocks
+            } else { 2 };
+            lockstep.step_read(blocks);
+            lockstep.step_period(1);
+            if first.is_none() && state.periods.load(Ordering::Acquire) == 1000 {
+                first = Some(engine.status());
+            }
+        }
+        let status = engine.status();
+        let requests = state.requested_periods.lock().unwrap().clone();
+        lockstep.release();
+        let report = engine.stop();
+        let first = first.unwrap();
+        assert_eq!((first.output_backlog_drops, first.output_reopens), (1, 0));
+        assert_eq!(status.output_cadence_faults, 0);
+        if mode == OutputMode::Exclusive {
+            assert_eq!(requests, [Duration::from_millis(20)]);
+        } else {
+            assert!(requests.is_empty());
+        }
+        if mode == OutputMode::Exclusive && accepts {
+            assert_eq!(report.output_reopens, 1);
+            assert_eq!(status.output_period_frames, 960);
+            assert_eq!(status.output_backlog_drops, 1);
+        } else {
+            assert_eq!(report.output_reopens, 0);
+            assert_eq!(status.output_backlog_drops, 2);
+        }
+    }
+}
+
+#[test]
 fn slow_cadence_keeps_growing_the_period_until_it_holds() {
     for (full_speed_at, final_period, expected_periods, expected_faults) in [
         (

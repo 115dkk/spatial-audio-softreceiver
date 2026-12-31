@@ -313,6 +313,9 @@ pub struct EngineStatus {
     /// Times the sink realigned its write position after a late period
     /// (kernel streaming), summed over every sink this engine opened.
     pub output_late_resyncs: u64,
+    /// Times the output shed late audio in place to catch up with the source.
+    #[serde(default)]
+    pub output_backlog_drops: u64,
     /// Sample rate of the currently open output sink, or zero before open.
     pub output_rate: u32,
     /// Frames in one period of the currently open output sink, or zero before open.

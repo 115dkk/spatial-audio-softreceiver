@@ -172,6 +172,7 @@ impl SessionReport {
             "last_underrun": last_underrun,
             "output_restarts": status.output_restarts,
             "output_late_resyncs": status.output_late_resyncs,
+            "output_backlog_drops": status.output_backlog_drops,
             "output_reopens": status.output_reopens,
             "output_reconnects": status.output_reconnects,
             "output_reconnect_attempts": status.output_reconnect_attempts,
