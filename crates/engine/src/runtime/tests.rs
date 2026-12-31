@@ -812,6 +812,25 @@ fn a_healthy_clock_never_drops_its_backlog() {
     eprintln!("healthy peak {peak} ms");
 }
 
+/// The resampler's takes differ from the direct clock's, and it is what a
+/// source without a trim or a device at another rate gets.
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "drives the real resampler for minutes of audio; run with --release (CI's release test jobs do)"
+)]
+fn a_healthy_resampled_clock_never_drops_its_backlog() {
+    for (skew, period, block, backlog, late) in [
+        (300.0, 480, 480, 0, 0.02),
+        (-300.0, 480, 480, 200, 0.0),
+        (300.0, 144, 1536, 200, 0.02),
+        (1000.0, 960, 480, 200, 0.02),
+    ] {
+        let run = simulate_lag(ClockMode::Asrc, skew, 0, period, block, backlog, late, 180);
+        assert_eq!((run.drops, run.overflow), (0, 0), "{run:?}");
+    }
+}
+
 #[test]
 fn dropping_a_backlog_leaves_no_step() {
     let run = simulate_lag(ClockMode::Asrc, 23_000.0, 0, 480, 480, 0, 0.0, 15);
@@ -826,6 +845,8 @@ fn dropping_a_backlog_leaves_no_step() {
 
 #[derive(Debug)]
 struct StallRun {
+    /// Times the output counted as falling behind.
+    lags: usize,
     underruns: u64,
     underruns_after_second_stall: u64,
     late_min_level_ms: f64,
@@ -838,6 +859,7 @@ struct StallRun {
 
 fn simulate_stalling_source(seconds: f64, stalls_until_seconds: f64) -> StallRun {
     let period = crate::MIX_FRAMES;
+    let mut lags = 0;
     let layout = OutputLayout {
         channels: 1,
         channel_mask: 1,
@@ -916,6 +938,7 @@ fn simulate_stalling_source(seconds: f64, stalls_until_seconds: f64) -> StallRun
         let playback_qpc =
             ((index + 1) as f64 * period_seconds * DEFAULT_QPC_FREQUENCY as f64).round() as u64;
         let completed = output.finish_period(playback_qpc, None);
+        lags += usize::from(output.lag.take().is_some());
         if index == 400 {
             underruns_after_second_stall = shared.underruns.load(Ordering::Acquire);
         }
@@ -938,6 +961,7 @@ fn simulate_stalling_source(seconds: f64, stalls_until_seconds: f64) -> StallRun
     }
     let underruns = shared.underruns.load(Ordering::Acquire);
     StallRun {
+        lags,
         underruns,
         underruns_after_second_stall: underruns.saturating_sub(underruns_after_second_stall),
         late_min_level_ms,
@@ -957,6 +981,7 @@ fn simulate_stalling_source(seconds: f64, stalls_until_seconds: f64) -> StallRun
 fn a_source_that_stalls_and_catches_up_stops_underrunning() {
     let run = simulate_stalling_source(120.0, 120.0);
     println!("stall simulation: {run:?}");
+    assert_eq!(run.lags, 0, "{run:?}");
     assert!(run.underruns <= 2, "{run:?}");
     assert_eq!(run.underruns_after_second_stall, 0, "{run:?}");
     assert!(run.late_min_level_ms > 0.0, "{run:?}");
@@ -976,6 +1001,8 @@ fn the_stall_reserve_expires_after_the_source_recovers() {
     let run = simulate_stalling_source(100.0, 60.0);
     println!("stall recovery simulation: {run:?}");
     assert_eq!(run.final_reserve_frames, 0, "{run:?}");
+    // The reserve let go is latency the controller drains, not a lag.
+    assert_eq!(run.lags, 0, "{run:?}");
     assert!(run.final_level_ms < run.first_reserve_level_ms, "{run:?}");
 }
 

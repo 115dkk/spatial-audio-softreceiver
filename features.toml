@@ -732,6 +732,7 @@ tests = [
   "engine::a_device_two_percent_slow_keeps_its_latency_bounded",
   "engine::missed_deadlines_do_not_pile_up_latency",
   "engine::a_healthy_clock_never_drops_its_backlog",
+  "engine::a_healthy_resampled_clock_never_drops_its_backlog",
   "engine::a_deadline_missed_now_and_then_is_left_to_the_clock",
   "engine::dropping_a_backlog_leaves_no_step",
   "engine::lag_needs_five_unbroken_seconds_above_the_moving_reference",
