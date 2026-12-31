@@ -238,38 +238,78 @@ function Use-App([string] $skin, [switch] $look, [string] $tone) {
     if ($answer.error) { throw "the app in $skin`: $($answer.error)" }
     $answer
 }
-# The app looks at the format every two seconds while it is an encoded one, and
-# Windows may ask Dolby Access each time. What that costs the audio service and
-# Dolby Access is measured as processor time, against nothing running and
-# against asking Dolby Access outright (dolby-answers.ps1).
-# Dolby Access answers in processes that come and go, so they are looked at twice
-# a second and what one had used when last seen still counts after it ended.
+# The app looks at the format every two seconds, and while it is an encoded one
+# it asks Windows about spatial sound too, which may ask Dolby Access. What that
+# costs them is counted in processor cycles, because the times of a process move
+# in steps of 15.6 ms. Dolby Access answers in processes that come and go, so
+# they are looked at four times a second, and what one had used when last seen
+# still counts after it ended.
+Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class Cpu {
+    [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32")] static extern bool QueryProcessCycleTime(IntPtr handle, out ulong cycles);
+    // -1 when the process is gone. 0x1000 is PROCESS_QUERY_LIMITED_INFORMATION.
+    public static double Cycles(int id) {
+        IntPtr handle = OpenProcess(0x1000, false, id);
+        if (handle == IntPtr.Zero) return -1;
+        ulong cycles;
+        bool ok = QueryProcessCycleTime(handle, out cycles);
+        CloseHandle(handle);
+        return ok ? (double)cycles : -1;
+    }
+}
+'@
 $script:lookAtAudio = {
     param([int] $service, $stop)
     $first = @{}; $last = @{}; $start = $true
     do {
         foreach ($process in Get-Process) {
             if ($process.Id -ne $service -and $process.Name -notmatch 'backgroundTaskHost|Dolby|audiodg') { continue }
-            try { $key = "$($process.Name) $($process.Id) $($process.StartTime.Ticks)"; $used = $process.TotalProcessorTime.TotalSeconds } catch { continue }
+            $used = [Cpu]::Cycles($process.Id)
+            if ($used -lt 0) { continue }
+            $key = "$($process.Name) $($process.Id)"
             if (-not $first.ContainsKey($key)) { $first[$key] = if ($start) { $used } else { 0.0 } }
             $last[$key] = $used
         }
         $start = $false
-    } until ($stop.WaitOne(500))
-    $seconds = 0.0
-    foreach ($key in $last.Keys) { $seconds += $last[$key] - $first[$key] }
-    [pscustomobject]@{ seconds = $seconds; processes = @($last.Keys | ForEach-Object { ($_ -split ' ')[0] } | Sort-Object -Unique) }
+    } until ($stop.WaitOne(250))
+    $sums = @{}
+    foreach ($key in $last.Keys) { $sums[($key -split ' ')[0]] += $last[$key] - $first[$key] }
+    $sums
 }
 function Watch-Audio([string] $label, [scriptblock] $work) {
     $service = (Get-CimInstance Win32_Service -Filter "Name='Audiosrv'").ProcessId
+    $hertz = 1e6 * (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed
     $stop = New-Object Threading.ManualResetEvent $false
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $job = Start-ThreadJob $script:lookAtAudio -ArgumentList $service, $stop
     try { $null = & $work } finally { $null = $stop.Set() }
-    $seen = $job | Receive-Job -Wait -AutoRemoveJob
-    if ($seen.processes -notcontains 'svchost') { throw 'the processor time of the audio service could not be read' }
-    $script:load = 100 * $seen.seconds / $clock.Elapsed.TotalSeconds
-    '{0}: {1:N2} % of one processor for the audio service and Dolby Access, over {2:N0} s ({3})' -f $label, $script:load, $clock.Elapsed.TotalSeconds, ($seen.processes -join ', ')
+    $seconds = $clock.Elapsed.TotalSeconds
+    $sums = $job | Wait-Job | Receive-Job
+    Remove-Job $job
+    if (-not $sums.ContainsKey('svchost')) { throw 'the processor time of the audio service could not be read' }
+    $parts = foreach ($name in $sums.Keys | Sort-Object) { '{0} {1:N3} %' -f $name, (100 * $sums[$name] / $hertz / $seconds) }
+    $script:load = 100 * ($sums.Values | Measure-Object -Sum).Sum / $hertz / $seconds
+    '{0}: {1:N3} % of one processor over {2:N0} s ({3})' -f $label, $script:load, $seconds, ($parts -join ', ')
+}
+
+# What stays while the app is open, without its start, which has work of its own.
+# Use-App has written the app's settings.
+function Measure-App {
+    Watch-Audio 'nothing running' { Start-Sleep -Seconds 20 }
+    $idle = $script:load
+    Start-Process (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') -WorkingDirectory (Split-Path $script:live)
+    try {
+        Start-Sleep -Seconds 15
+        Watch-Audio 'the app, settled' { Start-Sleep -Seconds 30 }
+        if (-not (Get-Process spatial-softreceiver -ErrorAction SilentlyContinue)) { throw 'the app was gone while its cost was measured' }
+    } finally {
+        # The guard first: it starts the app again.
+        foreach ($name in 'ssr-guard', 'spatial-softreceiver') { Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force }
+    }
+    if ($script:load - $idle -gt 2) { throw 'looking at the format costs the audio service more than 2 % of a processor' }
 }
 
 # `early` asks before Dolby Access has answered; `person` does what a person
@@ -300,12 +340,9 @@ if ($script:early) {
     }
     Step 'The app says nothing while home theater works' {
         Start-Sleep -Seconds 20
-        Watch-Audio 'nothing running' { Start-Sleep -Seconds 40 }
-        $idle = $script:load
-        Watch-Audio 'the app' { $script:answer = Use-App 'standard' -look }
-        $app = $script:load
-        Watch-Audio 'asked outright' { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1') }
-        if ($app - $idle -gt 2) { throw 'looking at the format costs the audio service more than 2 % of a processor' }
+        Watch-Audio 'the app from its start' { $script:answer = Use-App 'standard' -look }
+        Watch-Audio 'Dolby Access asked outright' { powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1') }
+        Measure-App
         $script:answer | ConvertTo-Json -Compress
         if ($script:answer.offered) { throw 'the app offers to restore the format of working home theater' }
         Test-Silence 'early'
@@ -385,6 +422,11 @@ if ($mode -eq 'person') {
             if (-not $answer.gone) { throw 'the button was pressed and is still there' }
             if ((Get-Silence).silent) { throw 'the format is still the silent one' }
         }
+    }
+    Step 'What the app costs while the format stays the silent one' {
+        & (Join-Path $ci 'silence.ps1') -SsrLive $script:live -OutDir $Out
+        Measure-App
+        if (-not (Get-Silence).silent) { throw 'the format changed while the cost was measured' }
     }
     # The engine holds the driver's ring open while the format changes under it.
     Step 'The same with the engine on, and a tone reaches it afterwards' {
