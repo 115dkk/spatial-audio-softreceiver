@@ -49,7 +49,7 @@ try {
     [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
     if ($Reset -and $Set) { throw 'use either -Set or -Reset' }
     if ($Plain -and -not $Set) { throw '-Plain requires -Set' }
-    if ($Set -and $Set -notin 'mat21', 'mat21-profile4', 'mat20') { throw 'unknown MAT format' }
+    if ($Set -and $Set -notin 'mat21', 'mat21-profile4', 'mat20', 'default0', 'default1', 'default2') { throw 'unknown MAT format' }
     . (Join-Path $PSScriptRoot 'endpoints.ps1')
     $ours = @(Get-SpatialEndpoints | Where-Object { $_.endpoint -eq $Endpoint })
     if ($ours.Count -ne 1) { throw "expected one endpoint $Endpoint of our driver, found $($ours.Count)" }
@@ -175,6 +175,15 @@ public sealed class SsrDeviceFormat : IDisposable {
         } finally { Marshal.FreeCoTaskMem(p); }
     }
     public int Reset() { return policy.ResetDeviceFormat(id); }
+    // mixture: 0 the mix format as it is, 1 the default itself, 2 none
+    public int SetDefault(int mixture) {
+        IntPtr p = IntPtr.Zero;
+        try {
+            int hr = policy.GetDeviceFormat(id, true, out p);
+            if (hr < 0) return hr;
+            return policy.SetDeviceFormat(id, p, mixture == 0 ? mix : mixture == 1 ? p : IntPtr.Zero);
+        } finally { Marshal.FreeCoTaskMem(p); }
+    }
     void FreeMix() {
         Marshal.FreeCoTaskMem(mix);
         mix = IntPtr.Zero;
@@ -192,7 +201,7 @@ public sealed class SsrDeviceFormat : IDisposable {
         $name = if ($Reset) { 'reset' } else { $Set.ToLowerInvariant() }
         $result.set = [ordered]@{ format = $name; hresult = $null; message = $null }
         try {
-            $hr = if ($Reset) { $policy.Reset() } else { $policy.Set($name, $Plain.IsPresent) }
+            $hr = if ($Reset) { $policy.Reset() } elseif ($name -match '^default(\d)$') { $policy.SetDefault([int]$Matches[1]) } else { $policy.Set($name, $Plain.IsPresent) }
             $result.set.hresult = '0x{0:X8}' -f $hr
             if ($hr -lt 0) {
                 $result.set.message = [Runtime.InteropServices.Marshal]::GetExceptionForHR($hr, [IntPtr]::new(-1)).Message
