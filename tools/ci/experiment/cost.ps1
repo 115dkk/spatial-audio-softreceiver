@@ -43,7 +43,9 @@ function Measure-Cycles([scriptblock] $work) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $job = Start-ThreadJob $look -ArgumentList $service, $stop
     try { $null = & $work } finally { $null = $stop.Set() }
-    [pscustomobject]@{ sums = ($job | Receive-Job -Wait -AutoRemoveJob); seconds = $clock.Elapsed.TotalSeconds }
+    $sums = $job | Wait-Job | Receive-Job
+    Remove-Job $job
+    [pscustomobject]@{ sums = $sums; seconds = $clock.Elapsed.TotalSeconds }
 }
 function Show([string] $label, $seen, [double] $calls) {
     $parts = foreach ($name in 'svchost', 'audiodg', 'backgroundTaskHost', 'caller') {
