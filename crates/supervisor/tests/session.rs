@@ -91,6 +91,7 @@ fn dump_session_report_keeps_the_live_cli_key_contract() {
         "last_underrun",
         "output_restarts",
         "output_late_resyncs",
+        "output_backlog_drops",
         "output_reopens",
         "output_reconnects",
         "output_reconnect_attempts",

@@ -719,7 +719,27 @@ tests = [
   "engine::ended_input_drains_a_sixty_four_channel_ring_below_the_priming_threshold",
   "engine::zero_budget_finish_completes_an_already_quiet_chain",
 ]
-note = "capture/DSP and output threads joined by an output-width rtrb ring; lock-free control queues; retired BRIR sets are freed on the control thread. The output primes with exact-zero frames only and never discards a nonzero sample, and waits for target + the largest recent capture delivery (a whole DD+ sync frame arrives as several mixer blocks in one step) + one period; startup can install the first Prepared before capture begins. Full idle-silent blocks are omitted, while any other crossing overflow is counted exactly and reported as events: a burst's first block at once, then at most one event a second, then the rest when a block fits again, so a stalled output cannot flood the event queue. Lockstep tests use a virtual QPC rather than wall time. After warmup, allocation guards wrap each complete capture iteration (changes, trim, read, record processing, idle and EOF draining) and output iteration (fill, device period, period accounting, cadence and latency); reconnect waits, device opens, layout/format recovery and ASRC reconfiguration are structurally outside those scopes. Status carries four endpoint-local format/epoch/unsupported slots; each parsed format atomically publishes its support result independently of duplicate diagnostic suppression"
+note = "capture/DSP and output threads joined by an output-width rtrb ring; lock-free control queues; retired BRIR sets are freed on the control thread. Ordinary priming discards only exact-zero frames; after period growth or a backlog fade it also discards late audible excess. The output waits for target + the largest recent capture delivery (a whole DD+ sync frame arrives as several mixer blocks in one step) + one period; startup can install the first Prepared before capture begins. Full idle-silent blocks are omitted, while any other crossing overflow is counted exactly and reported as events: a burst's first block at once, then at most one event a second, then the rest when a block fits again, so a stalled output cannot flood the event queue. Lockstep tests use a virtual QPC rather than wall time. After warmup, allocation guards wrap each complete capture iteration (changes, trim, read, record processing, idle and EOF draining) and output iteration (fill, device period, period accounting, cadence and latency); reconnect waits, device opens, layout/format recovery and ASRC reconfiguration are structurally outside those scopes. Status carries four endpoint-local format/epoch/unsupported slots; each parsed format atomically publishes its support result independently of duplicate diagnostic suppression"
+
+[[feature]]
+id = "engine.clock_lag"
+kind = "pipeline"
+milestone = "M2"
+status = "implemented"
+tests = [
+  "engine::a_stereo_ring_holds_no_more_than_its_capacity",
+  "engine::the_marker_queue_never_grows_past_its_capacity",
+  "engine::a_device_two_percent_slow_keeps_its_latency_bounded",
+  "engine::missed_deadlines_do_not_pile_up_latency",
+  "engine::a_healthy_clock_never_drops_its_backlog",
+  "engine::a_healthy_resampled_clock_never_drops_its_backlog",
+  "engine::a_deadline_missed_now_and_then_is_left_to_the_clock",
+  "engine::dropping_a_backlog_leaves_no_step",
+  "engine::lag_needs_five_unbroken_seconds_above_the_moving_reference",
+  "engine::only_a_lag_repeated_within_a_minute_grows_the_period",
+  "engine::a_second_lag_grows_only_an_exclusive_period_without_a_cadence_fault",
+]
+note = "The crossing ring admits at most its configured duration at any output width. A trough more than 40 ms above its moving reference for five seconds fades out the system sound, drops the oldest late frames and fades back in. A repeat within 60 seconds asks an exclusive sink for a longer period instead, up to 20 ms; shared, capped and declined periods keep dropping in place (ADR 0012)."
 
 [[feature]]
 id = "engine.clock_asrc"

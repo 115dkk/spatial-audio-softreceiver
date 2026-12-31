@@ -140,7 +140,9 @@ pub(super) fn apply_fade_in(
 ///
 /// `Started` establishes the initial priming and fade. `SceneStarted` and
 /// `ClockChanged` also restart the controller, ASRC, tail, and latency state.
-/// `Underrun` restarts only priming and its fade. `SinkRestarted` additionally
+/// `Underrun` restarts only priming and its fade. `Backlog` does the same
+/// after fading out, but drops late excess when priming ends. Both keep
+/// the last lag so a repeat can ask for a longer period. `SinkRestarted` additionally
 /// clears latency and cadence measurements. `CrossingDiscarded` replaces the
 /// ASRC, clears its tail, accounts for the discarded frames, and clears latency
 /// and cadence measurements. `Reconfigured` resets all output-format-dependent
@@ -158,6 +160,7 @@ pub(super) enum Reprime {
     SceneStarted,
     ClockChanged,
     Underrun,
+    Backlog,
     SinkRestarted,
     CrossingDiscarded { overflow_frames: u64 },
     Reconfigured,
@@ -185,9 +188,12 @@ pub(super) struct OutputState {
     /// target + one delivery + one period, then drop the exact-zero frames
     /// beyond that, so the trough starts at the target instead of at zero.
     pub(super) priming: bool,
-    /// Armed after reopening a device at a longer period and consumed once
-    /// that reopen's priming finishes. The backlog from the slow period is
-    /// already late, so its excess is dropped even when it is audible.
+    lag_guard: LagGuard,
+    pub(super) lag: Option<Lag>,
+    /// Fade the next full period, then shed the backlog in the following one.
+    pub(super) backlog: bool,
+    /// The excess after a period growth or a backlog fade is already late.
+    /// Only that priming may discard audible frames.
     pub(super) drop_late_excess: bool,
     pub(super) period_stream_start: u64,
     pub(super) period_source_frames: usize,
@@ -246,6 +252,9 @@ impl OutputState {
             period_ring_level_frames: 0,
             period_trough_frames: 0,
             priming: false,
+            lag_guard: LagGuard::default(),
+            lag: None,
+            backlog: false,
             drop_late_excess: false,
             period_stream_start: 0,
             period_source_frames: 0,
@@ -284,6 +293,18 @@ impl OutputState {
     }
 
     pub(super) fn reprime(&mut self, why: Reprime) {
+        self.lag = None;
+        if !matches!(why, Reprime::Backlog) && self.backlog {
+            self.backlog = false;
+            self.drop_late_excess = false;
+        }
+        match why {
+            Reprime::Reconfigured
+            | Reprime::SceneStarted
+            | Reprime::ClockChanged
+            | Reprime::CrossingDiscarded { .. } => self.lag_guard = LagGuard::default(),
+            _ => self.lag_guard.reset_run(),
+        }
         match why {
             Reprime::Started => {
                 self.priming = true;
@@ -297,7 +318,8 @@ impl OutputState {
                 self.fade_in_remaining = boundary_fade_frames(self.device_rate);
                 self.latency.reset(&self.shared);
             }
-            Reprime::Underrun => {
+            Reprime::Underrun | Reprime::Backlog => {
+                self.drop_late_excess = matches!(why, Reprime::Backlog);
                 self.priming = true;
                 self.fade_in_remaining = boundary_fade_frames(self.device_rate);
             }
@@ -403,16 +425,15 @@ impl OutputState {
                 }
             }
             self.priming = false;
+            self.backlog = false;
             self.drop_late_excess = false;
             // What priming kept above the setpoint (a burst, a backlog, a
             // delivery larger than a period) is latency, not clock skew.
             self.controller.restart_reference();
         }
         let frames = buffer.len() / self.channels;
-        let layout_frames = self
-            .crossing
-            .current_layout_frames(self.layout, self.channels);
-        let marker_frames = self.crossing.queued_frames(self.channels);
+        let (marker_frames, layout_frames) =
+            self.crossing.frame_counts(self.channels, Some(self.layout));
         let at_layout_boundary = layout_frames < marker_frames;
         self.asrc.input_limit = layout_frames;
         let seen = UnderrunSnapshot {
@@ -511,10 +532,26 @@ impl OutputState {
         }
         self.crossing.refresh_markers();
         self.period_trough_frames = self.crossing.queued_frames(self.channels);
+        if self.backlog {
+            if produced.output_frames == frames && !at_layout_boundary && self.can_catch_up() {
+                self.apply_fade_out(buffer, frames);
+                self.reprime(Reprime::Backlog);
+            } else {
+                self.backlog = false;
+            }
+        }
         if let Some(frame) = buffer.chunks_exact(self.channels).last() {
             self.last_output[..self.channels].copy_from_slice(frame);
             self.have_last_output = frame.iter().any(|sample| *sample != 0.0);
         }
+    }
+
+    fn can_catch_up(&self) -> bool {
+        !self.priming
+            && !self.drain_fade_prepared
+            && self.tail_periods == 0
+            && !self.shared.capture_input_ended.load(Ordering::Acquire)
+            && !self.shared.capture_done.load(Ordering::Acquire)
     }
 
     fn prepare_asrc_drain_fade(&mut self, rendered: Option<(usize, usize)>) {
@@ -580,8 +617,8 @@ impl OutputState {
     /// delivery and the take. The next delivery is the larger of the head
     /// block and the largest recent capture step: a decoder hands over a
     /// whole sync frame (32 ms of E-AC-3) as several mixer blocks at once, and
-    /// the ring must last until the next one. Only exact-zero frames may actually be discarded;
-    /// audible excess remains as latency for the PI controller to reduce.
+    /// the ring must last until the next one. Ordinary priming discards only exact-zero
+    /// frames, leaving audible excess for the PI controller to reduce.
     /// The take is in scene frames and, for the ASRC, includes the filter's
     /// lookahead before its first render.
     fn priming_excess(&self, scene_rate: u32, take: usize) -> Option<usize> {
@@ -635,11 +672,16 @@ impl OutputState {
         }
     }
 
-    /// Drops `frames` from the head of the ring whatever they hold (a period
-    /// reopen's late backlog) and counts them as overflow.
+    /// Drops `frames` from the head of the ring whatever they hold
+    /// and counts them as overflow.
     fn drop_late_frames(&mut self, frames: usize) {
         let dropped = self.crossing.drop_head(frames, self.layout, self.channels) as u64;
         if dropped != 0 {
+            if self.backlog {
+                self.shared
+                    .output_backlog_drops
+                    .fetch_add(1, Ordering::Relaxed);
+            }
             self.period_stream_start = self.crossing.stream_frame;
             self.shared
                 .output_overflow_frames
@@ -749,13 +791,22 @@ impl OutputState {
         }
         let setpoint_ms =
             self.trough_setpoint_ms(scene_rate, period_seconds * f64::from(scene_rate));
+        let window_seconds = self.controller.seconds + period_seconds;
         let completed = self.controller.observe(
             to_ms(self.period_trough_frames),
             period_seconds,
             setpoint_ms,
             self.strategy_mode,
         );
+        self.consume_markers(playback_qpc, handoff_qpc);
         if let Some((trough_ms, ppm)) = completed {
+            if self.can_catch_up() && self.pending_layout_change().is_none() {
+                self.lag = self.lag_guard.observe(
+                    trough_ms,
+                    self.controller.last_reference_ms,
+                    window_seconds,
+                );
+            }
             self.shared
                 .ring_level_bits
                 .store((trough_ms as f32).to_bits(), Ordering::Release);
@@ -779,7 +830,6 @@ impl OutputState {
                 }
             }
         }
-        self.consume_markers(playback_qpc, handoff_qpc);
         completed
     }
 

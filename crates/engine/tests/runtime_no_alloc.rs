@@ -447,8 +447,85 @@ fn volume_record_and_ramp_do_not_allocate() {
     run_no_alloc(ClockPreference::Trim, RATE, BLOCK, 2, false);
 }
 
+/// Pace capture just ahead of output, then leave ten extra blocks in the
+/// crossing. The test clock ignores trim, so the guard must shed them.
+fn backlog_drop_does_not_allocate() {
+    let periods = Arc::new(AtomicU64::new(0));
+    let reads = Arc::new(AtomicU64::new(0));
+    let running = Arc::new(AtomicBool::new(true));
+    let output = Arc::clone(&periods);
+    let capture = Arc::clone(&reads);
+    let pacing = Arc::clone(&running);
+    let config = EngineConfig {
+        clock: ClockPreference::Trim,
+        capacity_ms: 320.0,
+        read_wait: Duration::ZERO,
+        rt_scope: Some(Arc::new(move |section, work| {
+            while pacing.load(Ordering::Acquire) {
+                let n = output.load(Ordering::Acquire);
+                let wanted = n + if n < 100 { 6 } else { 16 };
+                let ready = capture.load(Ordering::Acquire) >= wanted;
+                if !matches!(
+                    (section, ready),
+                    (RtSection::Capture, true) | (RtSection::Output, false)
+                ) {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            if output.load(Ordering::Acquire) >= WARMUP {
+                assert_no_alloc::assert_no_alloc(work);
+            } else {
+                work();
+            }
+            if matches!(section, RtSection::Capture) {
+                capture.fetch_add(1, Ordering::Release);
+            }
+        })),
+        ..EngineConfig::default()
+    };
+    let capture = Capture {
+        records: records(850),
+        next: 0,
+        gate: Arc::new(AtomicBool::new(true)),
+        periods: Arc::clone(&periods),
+        now_qpc: 0,
+        processed: Arc::new(AtomicU64::new(0)),
+        fail_once_at: None,
+        failed: false,
+        reconnects: Arc::new(AtomicU64::new(0)),
+        end_after_records: false,
+        end_gate: None,
+        limit: None,
+    };
+    let engine = engine::start_with(
+        config,
+        capture,
+        Opener {
+            periods: Arc::clone(&periods),
+            rate: RATE,
+            period_frames: BLOCK,
+            emitted: Arc::new(AtomicU64::new(0)),
+            fail_drain: Arc::new(AtomicBool::new(false)),
+        },
+        engine::StartOptions {
+            qpc_frequency: RATE as u64,
+            prepared: Some(prepared(2)),
+        },
+    )
+    .unwrap();
+    let start = Instant::now();
+    while periods.load(Ordering::Acquire) < 750 && start.elapsed() < Duration::from_secs(15) {
+        std::thread::yield_now();
+    }
+    running.store(false, Ordering::Release);
+    let report = engine.stop();
+    assert_eq!(report.final_status.output_backlog_drops, 1);
+}
+
 #[test]
 fn capture_and_output_steady_state_do_not_allocate() {
+    backlog_drop_does_not_allocate();
     run_no_alloc(ClockPreference::Trim, RATE, BLOCK, 2, false);
     run_no_alloc(ClockPreference::Asrc, 44_100, 441, 2, false);
 }

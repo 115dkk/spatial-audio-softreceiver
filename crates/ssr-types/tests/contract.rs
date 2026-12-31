@@ -469,7 +469,7 @@ fn snapshot_and_engine_dump_field_names_are_stable() {
         engine,
         "asio capture_reads clock clock_ppm decode_refused device_latency directions
         dropped_events dropped_frames endpoints fault handoff_latency idle_blocks
-        lane_underrun_frames last_underrun latency lost_bytes output_cadence_faults
+        lane_underrun_frames last_underrun latency lost_bytes output_backlog_drops output_cadence_faults
         output_cadence_ratio output_channel_mask output_channels output_fell_back
         output_ks_fallback output_ks_fallback_code output_ks_fallback_reason
         output_late_resyncs output_mix_channels output_mode output_overflow_frames

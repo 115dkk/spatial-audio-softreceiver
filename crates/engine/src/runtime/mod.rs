@@ -1111,6 +1111,7 @@ struct Shared {
     underrun_fields: [AtomicU32; 6],
     output_restarts: AtomicU64,
     output_late_resyncs: AtomicU64,
+    output_backlog_drops: AtomicU64,
     output_channels: AtomicU32,
     output_channel_mask: AtomicU32,
     output_reopens: AtomicU64,
@@ -1485,6 +1486,7 @@ impl Shared {
             underrun_fields: std::array::from_fn(|_| AtomicU32::new(0)),
             output_restarts: AtomicU64::new(0),
             output_late_resyncs: AtomicU64::new(0),
+            output_backlog_drops: AtomicU64::new(0),
             output_channels: AtomicU32::new(0),
             output_channel_mask: AtomicU32::new(0),
             output_reopens: AtomicU64::new(0),
@@ -1760,6 +1762,7 @@ impl Shared {
             capture_reads: self.capture_reads.load(Ordering::Acquire),
             output_restarts: self.output_restarts.load(Ordering::Acquire),
             output_late_resyncs: self.output_late_resyncs.load(Ordering::Acquire),
+            output_backlog_drops: self.output_backlog_drops.load(Ordering::Acquire),
             output_rate: self.device_rate.load(Ordering::Acquire),
             output_period_frames: self.output_period_frames.load(Ordering::Acquire),
             trim_available: self.trim_available.load(Ordering::Acquire),
@@ -2007,15 +2010,9 @@ fn capture_rt_step<C: CaptureSource>(
     drain_changes(changes, chain, retired, pending_retired, shared);
     apply_requested_trim(capture, trim_supported, shared, applied_trim);
     if *finishing {
-        let block_samples = chain
-            .output_channels()
-            .unwrap_or(MAX_OUTPUT_CHANNELS)
-            .saturating_mul(MIX_FRAMES);
-        let block_budget = crossing
-            .audio_slots()
-            .checked_div(block_samples)
-            .unwrap_or(0)
-            .min(crossing.timing_slots());
+        let channels = chain.output_channels().unwrap_or(MAX_OUTPUT_CHANNELS);
+        let block_budget =
+            (crossing.frame_slots(channels) / MIX_FRAMES).min(crossing.timing_slots());
         let finished = chain.finish_step(block_budget, &mut |event| {
             handle_chain_event(event, crossing, events, shared);
         });
@@ -2560,6 +2557,17 @@ fn output_rt_step<S: OutputSink>(
         && let Some(period) = grown_period(output.period_frames, output.device_rate)
     {
         return OutputStep::GrowPeriod { period };
+    }
+    if let Some(lag) = output.lag.take() {
+        // A successful reopen reconfigures the output before its next fill.
+        // If the opener declines, the fade stays armed on the current sink.
+        output.backlog = true;
+        if lag == Lag::GrowPeriod
+            && sink.format().mode == OutputMode::Exclusive
+            && let Some(period) = grown_period(output.period_frames, output.device_rate)
+        {
+            return OutputStep::GrowPeriod { period };
+        }
     }
     OutputStep::Continue
 }

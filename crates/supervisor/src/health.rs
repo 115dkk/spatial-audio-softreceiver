@@ -31,6 +31,7 @@ struct Counters {
     output_restarts: u64,
     output_reconnects: u64,
     output_late_resyncs: u64,
+    output_backlog_drops: u64,
     output_cadence_faults: u64,
     dropped_frames: u64,
     lane_underrun_frames: u64,
@@ -44,6 +45,7 @@ impl From<&EngineStatus> for Counters {
             output_restarts: status.output_restarts,
             output_reconnects: status.output_reconnects,
             output_late_resyncs: status.output_late_resyncs,
+            output_backlog_drops: status.output_backlog_drops,
             output_cadence_faults: status.output_cadence_faults,
             dropped_frames: status.dropped_frames,
             lane_underrun_frames: status.lane_underrun_frames,
@@ -67,6 +69,10 @@ impl Counters {
             output_restarts: increase(self.output_restarts, previous.output_restarts),
             output_reconnects: increase(self.output_reconnects, previous.output_reconnects),
             output_late_resyncs: increase(self.output_late_resyncs, previous.output_late_resyncs),
+            output_backlog_drops: increase(
+                self.output_backlog_drops,
+                previous.output_backlog_drops,
+            ),
             output_cadence_faults: increase(
                 self.output_cadence_faults,
                 previous.output_cadence_faults,
@@ -91,6 +97,7 @@ impl Counters {
         self.output_restarts != 0
             || self.output_reconnects != 0
             || self.output_late_resyncs != 0
+            || self.output_backlog_drops != 0
             || self.output_cadence_faults != 0
     }
 }
