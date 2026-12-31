@@ -609,7 +609,11 @@ struct LagSink {
 
 impl OutputSink for LagSink {
     fn format(&self) -> OutputFormat {
-        OutputFormat { mode: OutputMode::Shared, period_frames: self.buffer.len() / 2, ..output_format(crate::MIX_RATE) }
+        OutputFormat {
+            mode: OutputMode::Shared,
+            period_frames: self.buffer.len() / 2,
+            ..output_format(crate::MIX_RATE)
+        }
     }
 
     fn next_period(&mut self, fill: &mut dyn FnMut(&mut [f32])) -> Result<u64, OutputError> {
@@ -629,17 +633,37 @@ struct LagRun {
 }
 
 /// Run both ends of the stereo crossing on a virtual device clock. Count
-/// source frames taken by the resampler, not device frames written.
-fn simulate_lag(skew_ppm: f64, miss_seconds: usize, period: usize, block: usize, backlog_ms: usize, late: f64, seconds: usize) -> LagRun {
+/// source frames taken by the resampler, not device frames written. With
+/// trim, the requested correction moves the source clock instead.
+#[allow(clippy::too_many_arguments)]
+fn simulate_lag(
+    mode: ClockMode,
+    skew_ppm: f64,
+    miss_seconds: usize,
+    period: usize,
+    block: usize,
+    backlog_ms: usize,
+    late: f64,
+    seconds: usize,
+) -> LagRun {
     let rate = crate::MIX_RATE as usize;
     let capacity = capacity_frames(320.0, crate::MIX_RATE);
     let shared = Arc::new(Shared::new());
-    let mode = if skew_ppm == 23_000.0 { ClockMode::Asrc } else { ClockMode::Trim };
     shared.clock_mode.store(mode.as_u32(), Ordering::Release);
     shared.capture_started.store(true, Ordering::Release);
     let (mut producer, consumer) = crossing::channel(capacity, CROSSING_RING_CHANNELS);
     let (events, _out) = RingBuffer::new(EVENT_QUEUE_CAPACITY);
-    let mut output = OutputState::new(consumer, crate::MIX_RATE, period, 10.0, rate as u64, events, Arc::clone(&shared), OutputLayout::STEREO, capacity);
+    let mut output = OutputState::new(
+        consumer,
+        crate::MIX_RATE,
+        period,
+        10.0,
+        rate as u64,
+        events,
+        Arc::clone(&shared),
+        OutputLayout::STEREO,
+        capacity,
+    );
     let (events, _capture_out) = RingBuffer::new(EVENT_QUEUE_CAPACITY);
     let mut events = EventWriter::new(events, Arc::clone(&shared));
     let mut arrivals = Arrivals::new(&shared);
@@ -659,7 +683,10 @@ fn simulate_lag(skew_ppm: f64, miss_seconds: usize, period: usize, block: usize,
         }
     };
     deliver((backlog_ms * rate / 1000).div_ceil(block) * block);
-    let mut sink = LagSink {buffer: vec![0.0; 2 * period], played: 0};
+    let mut sink = LagSink {
+        buffer: vec![0.0; 2 * period],
+        played: 0,
+    };
     let mut baseline = SinkBaseline::of(&sink);
     let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
     let mut phase = 0.0;
@@ -690,8 +717,20 @@ fn simulate_lag(skew_ppm: f64, miss_seconds: usize, period: usize, block: usize,
         if index * period > 10 * rate {
             peak = peak.max(output.crossing.audio.slots() / 2);
         }
-        assert!(matches!(output_rt_step(&mut output, None, &mut sink, &shared, rate as u64, &mut baseline), OutputStep::Continue));
-        if played != 0 && (output.priming || shared.output_backlog_drops.load(Ordering::Acquire) != run.drops) {
+        assert!(matches!(
+            output_rt_step(
+                &mut output,
+                None,
+                &mut sink,
+                &shared,
+                rate as u64,
+                &mut baseline
+            ),
+            OutputStep::Continue
+        ));
+        if played != 0
+            && (output.priming || shared.output_backlog_drops.load(Ordering::Acquire) != run.drops)
+        {
             let mut silent = true;
             for &sample in sink.buffer.iter().step_by(2) {
                 silent &= sample == 0.0;
@@ -711,32 +750,37 @@ fn simulate_lag(skew_ppm: f64, miss_seconds: usize, period: usize, block: usize,
     let queued = (output.crossing.audio.slots() / 2) as u64;
     assert!(played > (seconds * rate * 9 / 10) as u64);
     assert_eq!(played + run.overflow + queued, pushed);
-    eprintln!("{skew_ppm} ppm miss {miss_seconds} period {period} block {block} backlog {backlog_ms} late {late}: {run:?}");
+    eprintln!(
+        "{skew_ppm} ppm miss {miss_seconds} period {period} block {block} backlog {backlog_ms} late {late}: {run:?}"
+    );
     run
 }
 
 #[test]
 fn a_device_two_percent_slow_keeps_its_latency_bounded() {
-    let run = simulate_lag(23_000.0, 0, 480, 480, 0, 0.0, 600);
+    let run = simulate_lag(ClockMode::Asrc, 23_000.0, 0, 480, 480, 0, 0.0, 600);
     assert!(run.peak_ms <= 250.0 && run.drops > 0, "{run:?}");
 }
 
 #[test]
 fn missed_deadlines_do_not_pile_up_latency() {
     for every in [3, 1] {
-        let run = simulate_lag(0.0, every, 480, 480, 0, 0.0, 600);
+        let run = simulate_lag(ClockMode::Trim, 0.0, every, 480, 480, 0, 0.0, 600);
         assert!(run.peak_ms <= 250.0 && run.drops > 0, "{run:?}");
     }
 }
 
 #[test]
 fn a_deadline_missed_now_and_then_is_left_to_the_clock() {
-    let run = simulate_lag(0.0, 10, 480, 480, 0, 0.0, 600);
+    let run = simulate_lag(ClockMode::Trim, 0.0, 10, 480, 480, 0, 0.0, 600);
     assert_eq!((run.drops, run.overflow), (0, 0));
 }
 
 #[test]
-#[cfg_attr(debug_assertions, ignore = "drives twelve hours of stereo through the crossing; run with --release")]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "drives twelve hours of stereo through the crossing; run with --release"
+)]
 fn a_healthy_clock_never_drops_its_backlog() {
     let mut peak = 0.0_f64;
     for skew in [0.0, -100.0, 100.0, -300.0, 300.0, 1000.0] {
@@ -744,9 +788,22 @@ fn a_healthy_clock_never_drops_its_backlog() {
             for block in [480, 1536] {
                 for backlog in [0, 200] {
                     for late in [0.0, 0.02] {
-                        let run = simulate_lag(skew, 0, period, block, backlog, late, 300);
+                        let run = simulate_lag(
+                            ClockMode::Trim,
+                            skew,
+                            0,
+                            period,
+                            block,
+                            backlog,
+                            late,
+                            300,
+                        );
                         peak = peak.max(run.peak_ms);
-                        assert_eq!((run.drops, run.overflow), (0, 0), "{skew} ppm period {period} block {block} backlog {backlog} late {late}");
+                        assert_eq!(
+                            (run.drops, run.overflow),
+                            (0, 0),
+                            "{skew} ppm period {period} block {block} backlog {backlog} late {late}"
+                        );
                     }
                 }
             }
@@ -757,11 +814,14 @@ fn a_healthy_clock_never_drops_its_backlog() {
 
 #[test]
 fn dropping_a_backlog_leaves_no_step() {
-    let run = simulate_lag(23_000.0, 0, 480, 480, 0, 0.0, 15);
+    let run = simulate_lag(ClockMode::Asrc, 23_000.0, 0, 480, 480, 0, 0.0, 15);
     assert!(run.drops > 0);
     assert_eq!(run.silent_periods, 0);
     let limit = 0.25 / (boundary_fade_frames(crate::MIX_RATE) - 1) as f32;
-    assert!(run.max_step > 0.0 && run.max_step <= limit + 1e-6, "{run:?}");
+    assert!(
+        run.max_step > 0.0 && run.max_step <= limit + 1e-6,
+        "{run:?}"
+    );
 }
 
 #[derive(Debug)]
@@ -1560,7 +1620,10 @@ fn a_stereo_ring_holds_no_more_than_its_capacity() {
     }
     consumer.refresh_markers();
     assert_eq!(consumer.queued_frames(2), 15_360);
-    assert_eq!(shared.output_overflow_frames.load(Ordering::Acquire), 32_640);
+    assert_eq!(
+        shared.output_overflow_frames.load(Ordering::Acquire),
+        32_640
+    );
 }
 
 #[test]
@@ -1568,7 +1631,10 @@ fn the_marker_queue_never_grows_past_its_capacity() {
     let shared = Arc::new(Shared::new());
     let (events, _out) = RingBuffer::new(EVENT_QUEUE_CAPACITY);
     let mut events = EventWriter::new(events, Arc::clone(&shared));
-    let (mut producer, mut consumer) = crossing::channel(capacity_frames(320.0, crate::MIX_RATE), CROSSING_RING_CHANNELS);
+    let (mut producer, mut consumer) = crossing::channel(
+        capacity_frames(320.0, crate::MIX_RATE),
+        CROSSING_RING_CHANNELS,
+    );
     // Small blocks fill both queues before the audio ring fills.
     for _ in 0..2 {
         for _ in 0..TIMING_QUEUE_CAPACITY {
@@ -1578,7 +1644,10 @@ fn the_marker_queue_never_grows_past_its_capacity() {
     }
     assert_eq!(producer.timing_slots(), 0);
     assert_eq!(consumer.queued_frames(2), 8192);
-    assert_eq!(consumer.current_layout_frames(OutputLayout::STEREO, 2), 8192);
+    assert_eq!(
+        consumer.current_layout_frames(OutputLayout::STEREO, 2),
+        8192
+    );
     assert_eq!(consumer.discard_buffered_audio(|_| true), 8192);
     assert!(consumer.drained());
 }

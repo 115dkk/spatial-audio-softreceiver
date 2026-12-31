@@ -570,7 +570,12 @@ impl LagGuard {
         self.run_seconds = 0.0;
     }
 
-    pub(super) fn observe(&mut self, trough_ms: f64, reference_ms: f64, seconds: f64) -> Option<Lag> {
+    pub(super) fn observe(
+        &mut self,
+        trough_ms: f64,
+        reference_ms: f64,
+        seconds: f64,
+    ) -> Option<Lag> {
         if let Some(age) = &mut self.since_lag {
             *age += seconds;
         }
@@ -583,8 +588,15 @@ impl LagGuard {
             return None;
         }
         self.run_seconds = 0.0;
-        let repeated = self.since_lag.replace(0.0).is_some_and(|age| age <= LAG_REPEAT_SECONDS);
-        Some(if repeated { Lag::GrowPeriod } else { Lag::DropBacklog })
+        let repeated = self
+            .since_lag
+            .replace(0.0)
+            .is_some_and(|age| age <= LAG_REPEAT_SECONDS);
+        Some(if repeated {
+            Lag::GrowPeriod
+        } else {
+            Lag::DropBacklog
+        })
     }
 }
 

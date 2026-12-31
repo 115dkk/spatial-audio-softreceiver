@@ -61,7 +61,10 @@ impl CrossingProducer {
         let samples = self.audio.buffer().capacity();
         let free = self.audio.slots();
         let queued = (samples - free) / channels;
-        self.capacity_frames.min(samples / channels).saturating_sub(queued).min(free / channels)
+        self.capacity_frames
+            .min(samples / channels)
+            .saturating_sub(queued)
+            .min(free / channels)
     }
     pub(super) fn timing_slots(&self) -> usize {
         self.timing.slots()
@@ -153,7 +156,9 @@ impl CrossingConsumer {
             .min(self.audio.buffer().capacity() / channels.max(1))
     }
     pub(super) fn refresh_markers(&mut self) {
-        while self.marker_queue.len() < TIMING_QUEUE_CAPACITY && let Ok(marker) = self.timing.pop() {
+        while self.marker_queue.len() < TIMING_QUEUE_CAPACITY
+            && let Ok(marker) = self.timing.pop()
+        {
             self.marker_queue.push_back(marker);
         }
     }
@@ -165,20 +170,36 @@ impl CrossingConsumer {
     /// Count the whole queue and its leading layout from the same snapshot.
     /// A full deque leaves the newest markers in the timing ring. Inspect
     /// them in place without committing the read: latency still needs them.
-    pub(super) fn frame_counts(&mut self, channels: usize, layout: Option<OutputLayout>) -> (usize, usize) {
+    pub(super) fn frame_counts(
+        &mut self,
+        channels: usize,
+        layout: Option<OutputLayout>,
+    ) -> (usize, usize) {
         let waiting = self.timing.slots();
         if self.pending_marker.is_none() && self.marker_queue.is_empty() && waiting == 0 {
             let frames = self.audio.slots() / channels;
             return (frames, frames);
         }
-        let chunk = self.timing.read_chunk(waiting).expect("only this consumer removes markers");
+        let chunk = self
+            .timing
+            .read_chunk(waiting)
+            .expect("only this consumer removes markers");
         let (first, second) = chunk.as_slices();
         let mut queued = 0;
         let mut leading = 0;
         let mut same = true;
-        for marker in self.pending_marker.iter().chain(&self.marker_queue).chain(first).chain(second) {
-            let frames = marker.stream_frame.saturating_add(u64::from(marker.frames))
-                .saturating_sub(marker.stream_frame.max(self.stream_frame)) as usize;
+        for marker in self
+            .pending_marker
+            .iter()
+            .chain(&self.marker_queue)
+            .chain(first)
+            .chain(second)
+        {
+            let frames = marker
+                .stream_frame
+                .saturating_add(u64::from(marker.frames))
+                .saturating_sub(marker.stream_frame.max(self.stream_frame))
+                as usize;
             queued += frames;
             same &= layout == Some(marker.layout);
             if same {

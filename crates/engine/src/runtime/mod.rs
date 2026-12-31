@@ -2011,7 +2011,8 @@ fn capture_rt_step<C: CaptureSource>(
     apply_requested_trim(capture, trim_supported, shared, applied_trim);
     if *finishing {
         let channels = chain.output_channels().unwrap_or(MAX_OUTPUT_CHANNELS);
-        let block_budget = (crossing.frame_slots(channels) / MIX_FRAMES).min(crossing.timing_slots());
+        let block_budget =
+            (crossing.frame_slots(channels) / MIX_FRAMES).min(crossing.timing_slots());
         let finished = chain.finish_step(block_budget, &mut |event| {
             handle_chain_event(event, crossing, events, shared);
         });
@@ -2557,8 +2558,16 @@ fn output_rt_step<S: OutputSink>(
     {
         return OutputStep::GrowPeriod { period };
     }
-    if output.lag.take().is_some() {
+    if let Some(lag) = output.lag.take() {
+        // A successful reopen reconfigures the output before its next fill.
+        // If the opener declines, the fade stays armed on the current sink.
         output.backlog = true;
+        if lag == Lag::GrowPeriod
+            && sink.format().mode == OutputMode::Exclusive
+            && let Some(period) = grown_period(output.period_frames, output.device_rate)
+        {
+            return OutputStep::GrowPeriod { period };
+        }
     }
     OutputStep::Continue
 }

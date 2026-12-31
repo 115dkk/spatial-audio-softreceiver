@@ -299,7 +299,10 @@ impl OutputState {
             self.drop_late_excess = false;
         }
         match why {
-            Reprime::Reconfigured | Reprime::SceneStarted | Reprime::ClockChanged | Reprime::CrossingDiscarded { .. } => self.lag_guard = LagGuard::default(),
+            Reprime::Reconfigured
+            | Reprime::SceneStarted
+            | Reprime::ClockChanged
+            | Reprime::CrossingDiscarded { .. } => self.lag_guard = LagGuard::default(),
             _ => self.lag_guard.reset_run(),
         }
         match why {
@@ -429,7 +432,8 @@ impl OutputState {
             self.controller.restart_reference();
         }
         let frames = buffer.len() / self.channels;
-        let (marker_frames, layout_frames) = self.crossing.frame_counts(self.channels, Some(self.layout));
+        let (marker_frames, layout_frames) =
+            self.crossing.frame_counts(self.channels, Some(self.layout));
         let at_layout_boundary = layout_frames < marker_frames;
         self.asrc.input_limit = layout_frames;
         let seen = UnderrunSnapshot {
@@ -543,7 +547,9 @@ impl OutputState {
     }
 
     fn can_catch_up(&self) -> bool {
-        !self.priming && !self.drain_fade_prepared && self.tail_periods == 0
+        !self.priming
+            && !self.drain_fade_prepared
+            && self.tail_periods == 0
             && !self.shared.capture_input_ended.load(Ordering::Acquire)
             && !self.shared.capture_done.load(Ordering::Acquire)
     }
@@ -672,7 +678,9 @@ impl OutputState {
         let dropped = self.crossing.drop_head(frames, self.layout, self.channels) as u64;
         if dropped != 0 {
             if self.backlog {
-                self.shared.output_backlog_drops.fetch_add(1, Ordering::Relaxed);
+                self.shared
+                    .output_backlog_drops
+                    .fetch_add(1, Ordering::Relaxed);
             }
             self.period_stream_start = self.crossing.stream_frame;
             self.shared
@@ -793,7 +801,11 @@ impl OutputState {
         self.consume_markers(playback_qpc, handoff_qpc);
         if let Some((trough_ms, ppm)) = completed {
             if self.can_catch_up() && self.pending_layout_change().is_none() {
-                self.lag = self.lag_guard.observe(trough_ms, self.controller.last_reference_ms, window_seconds);
+                self.lag = self.lag_guard.observe(
+                    trough_ms,
+                    self.controller.last_reference_ms,
+                    window_seconds,
+                );
             }
             self.shared
                 .ring_level_bits

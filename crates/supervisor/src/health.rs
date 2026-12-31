@@ -69,7 +69,10 @@ impl Counters {
             output_restarts: increase(self.output_restarts, previous.output_restarts),
             output_reconnects: increase(self.output_reconnects, previous.output_reconnects),
             output_late_resyncs: increase(self.output_late_resyncs, previous.output_late_resyncs),
-            output_backlog_drops: increase(self.output_backlog_drops, previous.output_backlog_drops),
+            output_backlog_drops: increase(
+                self.output_backlog_drops,
+                previous.output_backlog_drops,
+            ),
             output_cadence_faults: increase(
                 self.output_cadence_faults,
                 previous.output_cadence_faults,
