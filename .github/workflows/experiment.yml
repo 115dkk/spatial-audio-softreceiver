@@ -16,7 +16,6 @@ jobs:
         include:
           - { os: windows-11-arm, arch: ARM64 }
           - { os: windows-2025, arch: x64 }
-          - { os: windows-2022, arch: x64 }
     steps:
       - uses: actions/checkout@v7
       # The kits of the last run that built them (mat-probe.yml).
