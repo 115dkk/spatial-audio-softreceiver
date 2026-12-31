@@ -56,6 +56,20 @@ class ClientVmTests(unittest.TestCase):
         for path in ("/missing", "/../secret", "/..%2fsecret", "/", "/.."):
             self.assertEqual(self.ask("GET", path), (404, b""), path)
 
+    def test_a_frozen_machine_says_which_driver_each_processor_is_in(self):
+        drivers = host.read_drivers("fffff80200000000 ntoskrnl.exe\nfffff80312340000 ours.sys\n")
+        registers = (
+            "\nCPU#0\nRAX=0000000000000000 RBX=0000000000000000 RCX=0000000000000000 RDX=0000000000000000\n"
+            "RIP=fffff80312341234 RFL=00000046 [---Z-P-] CPL=0 II=0 A20=1 SMM=0 HLT=0\n"
+            "\nCPU#1\nRIP=fffff80200000010 RFL=00000246 [---Z-P-] CPL=0 II=0 A20=1 SMM=0 HLT=1\n"
+            "\nCPU#2\nRIP=00007ff600001000 RFL=00000246 [---Z-P-] CPL=3 II=0 A20=1 SMM=0 HLT=0\n"
+        )
+        self.assertEqual(host.processors(registers, drivers), [
+            "processor 0 in ours.sys+0x1234, ring 0",
+            "processor 1 in ntoskrnl.exe+0x10, ring 0, halted",
+            "processor 2 in 0x7ff600001000, ring 3",
+        ])
+
     def test_a_setup_that_stopped_is_restarted_once(self):
         frozen = host.Frozen()
         self.assertFalse(any(frozen.see(bytes([minute])) for minute in range(9)))

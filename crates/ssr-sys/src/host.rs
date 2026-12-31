@@ -1285,48 +1285,6 @@ mod tests {
         );
     }
 
-    /// What one way of looking costs the audio service (never merged).
-    #[test]
-    #[ignore]
-    fn cost() {
-        use windows::Media::Audio::SpatialAudioDeviceConfiguration;
-        let phase = std::env::var("SSR_COST").unwrap();
-        let _com = ComGuard::new().unwrap();
-        let (_, device) = our_render_devices().unwrap().remove(0);
-        let id = wasapi::Device::from_immdevice(device.clone())
-            .unwrap()
-            .get_id()
-            .unwrap();
-        let path = windows::core::HSTRING::from(
-            crate::app_device_id::wrap(&DeviceId(id.clone())).unwrap(),
-        );
-        let kept = SpatialAudioDeviceConfiguration::GetForDeviceId(&path).unwrap();
-        println!(
-            "COST active {}",
-            kept.ActiveSpatialAudioFormat().unwrap().to_string_lossy()
-        );
-        for _ in 0..200 {
-            match phase.as_str() {
-                "nothing" => {}
-                "our devices" => drop(our_render_devices().unwrap()),
-                "all rows" => drop(endpoint_formats().unwrap()),
-                "format of a kept device" => drop(read_device_format(&device).unwrap()),
-                "device by id and its format" => {
-                    let enumerator: IMMDeviceEnumerator =
-                        create_instance(&MMDeviceEnumerator).unwrap();
-                    // SAFETY: a live enumerator and a NUL-terminated id.
-                    let device =
-                        unsafe { enumerator.GetDevice(PCWSTR(wide(&id).as_ptr())) }.unwrap();
-                    drop(read_device_format(&device).unwrap());
-                }
-                "spatial sound" => drop(no_active_spatial_format(&id)),
-                "spatial sound, kept" => drop(kept.ActiveSpatialAudioFormat().unwrap()),
-                other => panic!("{other}"),
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
-    }
-
     #[test]
     fn architecture_names_map_to_arch() {
         assert_eq!(arch_named("AMD64"), Arch::X64);
