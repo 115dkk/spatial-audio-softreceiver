@@ -20,10 +20,8 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ui.ps1')
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
-$answer = [ordered]@{ skin = $Skin; said = @(); offered = $false; pressed = $null; gone = $null; before = @(); heard = @(); running = $null; error = $null }
+$answer = [ordered]@{ skin = $Skin; said = @(); offered = $false; pressed = $null; gone = $null; silenced = $null; running = $null; error = $null }
 $as = "$Skin$(if ($Look) { '-look' } elseif ($Tone) { '-engine' })"
-# What an input that receives sound says: "48 kHz, 2 channels".
-function Get-Heard($window) { @(Find-Ui $window 'kHz.*channels' | ForEach-Object { $_.Current.Name } | Select-Object -Unique) }
 $button = '^Restore the format$'
 $state = Join-Path $env:LOCALAPPDATA 'Spatial SoftReceiver'
 try {
@@ -37,14 +35,13 @@ try {
         if (-not $on) { throw 'the app has no button to turn it on' }
         $null = Use-Ui $on
         if (-not (Wait-Ui $window '^Turn off$' 'Button' 40)) { throw 'the app did not turn on' }
-        $null = & (Join-Path $PSScriptRoot 'device-format.ps1') -Endpoint 0 -Set mat21
+        $answer.silenced = & (Join-Path $PSScriptRoot 'silence.ps1') -SsrLive (Join-Path (Split-Path $App) 'ssr-live.exe') -OutDir $OutDir
     }
     # The app asks about the formats every two seconds.
     $restore = Wait-Ui $window $button 'Button' 30
     Start-Sleep -Seconds 1
     Save-Picture "app-$as"
     Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$as.txt")
-    $answer.before = Get-Heard $window
     $answer.said = @(Find-Ui $window 'no sound arrives|Dolby' | ForEach-Object { $_.Current.Name } | Select-Object -Unique)
     $answer.offered = [bool]$restore
     if ($restore -and -not $Look) {
@@ -59,7 +56,6 @@ try {
     if ($Tone) {
         $player = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-NonInteractive', '-Command', "(New-Object Media.SoundPlayer '$Tone').PlaySync()"
         Start-Sleep -Seconds 6
-        $answer.heard = Get-Heard $window
         Save-Picture "app-$as-tone"
         Get-UiTree $window | Set-Content -Encoding UTF8 (Join-Path $OutDir "app-$as-tone.txt")
         if (-not $player.WaitForExit(16000)) { $player.Kill() }

@@ -65,8 +65,8 @@ try {
     Start-Sleep -Seconds 2
     $page = Get-Page $sound
     $list = [Win]::GetDlgItem($page, 1000)
-    # Focus on the list, then its first item: endpoint 0 stands first, and the
-    # title of the next dialog says whether it was that one.
+    # Focus on the list, then its first item. The title of the next dialog says
+    # whether it was endpoint 0; if not, the one below it is tried.
     $null = [Win]::PostMessage($sound, 0x0028, $list, [IntPtr]1)          # WM_NEXTDLGCTL
     Start-Sleep -Milliseconds 500
     foreach ($key in 0x23, 0x24) {                                         # END, HOME
@@ -77,8 +77,21 @@ try {
     Save-Picture 'panel-outputs'
     $properties = [Win]::GetDlgItem($page, 1003)
     if (-not [Win]::IsWindowEnabled($properties)) { throw 'no output is selected in the list' }
-    $null = [Win]::PostMessage($properties, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
-    $dialog = Wait-Dialog '^Spatial SoftReceiver Properties$'
+    $dialog = $null
+    for ($down = 0; $down -lt 8; $down++) {
+        $null = [Win]::PostMessage($properties, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)   # BM_CLICK
+        $dialog = Wait-Dialog '^.+ Properties$'
+        if ([Win]::Text($dialog) -match '^Spatial SoftReceiver Properties$') { break }
+        $null = [Win]::PostMessage($dialog, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)       # WM_CLOSE
+        $dialog = $null
+        Start-Sleep -Seconds 1
+        $null = [Win]::PostMessage($sound, 0x0028, $list, [IntPtr]1)
+        Start-Sleep -Milliseconds 400
+        $null = [Win]::PostMessage($list, 0x0100, [IntPtr]0x28, [IntPtr]1)                # DOWN
+        $null = [Win]::PostMessage($list, 0x0101, [IntPtr]0x28, [IntPtr]1)
+        Start-Sleep -Milliseconds 400
+    }
+    if (-not $dialog) { throw 'the list has no Spatial SoftReceiver' }
     Start-Sleep -Seconds 1
     # General, Supported Formats, Levels, Advanced, Spatial sound on build
     # 26300. The pages have no title of their own, so the one with sample

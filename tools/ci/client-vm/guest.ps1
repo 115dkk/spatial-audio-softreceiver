@@ -152,7 +152,7 @@ function Test-Silence([string] $label) {
     $row = Get-Silence
     $state = Get-Content -Raw (Join-Path $Out "spatial-$label.json") | ConvertFrom-Json
     $one = @($state.endpoints | Where-Object { $_.ours -eq 0 })[0]
-    $encoded = $row.device_format.subformat -match '0cea-0010-8000-00aa00389b71'
+    $encoded = $one.device_format.subformat -match '0cea-0010-8000-00aa00389b71'
     $expected = $encoded -and $one.spatial_supported -and $one.active -eq 'none'
     "${label}: our programs say silent $($row.silent); device format encoded $encoded, active spatial format $($one.active), spatial sound supported $($one.spatial_supported)"
     if ($row.silent -ne $expected) { throw "silent is $($row.silent), and should be $expected" }
@@ -220,29 +220,35 @@ Step 'The output that the app plays to' {
     $script:speaker | ConvertTo-Json -Compress
 }
 function Use-App([string] $skin, [switch] $look, [string] $tone) {
-    $more = if ($look) { @('-Look') } elseif ($tone) { @('-Tone', $tone) } else { @() }
+    # Typed, or one word would be passed letter by letter.
+    [string[]] $more = if ($look) { '-Look' } elseif ($tone) { '-Tone', $tone }
     $said = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $ci 'use-app.ps1') -App (Join-Path (Split-Path $script:live) 'spatial-softreceiver.exe') `
         -OutDir $Out -Skin $skin -OutputId $script:speaker.id -OutputName $script:speaker.name @more
     Get-ChildItem $Out -Filter "app-$skin*.txt" | ForEach-Object { Send $_.FullName }
+    if (-not $said) { throw "the app in $skin`: use-app.ps1 said nothing" }
     $answer = $said | ConvertFrom-Json
     if ($answer.error) { throw "the app in $skin`: $($answer.error)" }
     $answer
 }
-# What Dolby Access writes to its log while something runs: Windows wakes it to
-# ask about a format. The app looks every two seconds while the format is an
-# encoded one, and that must not wake it each time.
-function Get-DolbyLines {
-    $folder = @(Get-ChildItem "$env:LOCALAPPDATA\Packages\DolbyLaboratories.DolbyAccess_*" -Directory)[0]
-    if (-not $folder) { return 0 }
-    $lines = 0
-    foreach ($log in Get-ChildItem $folder.FullName -Recurse -Filter *.log) { $lines += @(Get-Content -LiteralPath $log.FullName).Count }
-    $lines
-}
+# The app looks at the format every two seconds while it is an encoded one, and
+# that must not wake Dolby Access each time. Its programs that start meanwhile
+# are counted; asking it outright (dolby-answers.ps1) shows that they are seen.
 function Watch-Dolby([string] $label, [scriptblock] $work) {
-    $before = Get-DolbyLines
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    & $work
-    "${label}: Dolby Access logged $((Get-DolbyLines) - $before) lines in $([int]$clock.Elapsed.TotalSeconds) s"
+    $null = Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier ssr-starts
+    try {
+        Start-Sleep -Seconds 1
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        & $work
+        $seconds = [int]$clock.Elapsed.TotalSeconds
+        Start-Sleep -Seconds 2
+        $started = @(Get-Event -SourceIdentifier ssr-starts -ErrorAction SilentlyContinue | ForEach-Object { $_.SourceEventArgs.NewEvent.ProcessName })
+        $woken = @($started -match 'backgroundTaskHost|Dolby').Count
+        $script:woken = $woken
+        "${label}: $woken starts of Dolby Access or a background task in $seconds s ($($started.Count) programs in all)"
+    } finally {
+        Unregister-Event -SourceIdentifier ssr-starts
+        Remove-Event -SourceIdentifier ssr-starts -ErrorAction SilentlyContinue
+    }
 }
 
 # `early` asks before Dolby Access has answered; `person` does what a person
@@ -276,6 +282,9 @@ if ($script:early) {
         Watch-Dolby 'nothing running' { Start-Sleep -Seconds 40 }
         Watch-Dolby 'the app' { $script:answer = Use-App 'standard' -look }
         Watch-Dolby 'twenty readings' { foreach ($i in 1..20) { $null = Get-Silence; Start-Sleep -Seconds 1 } }
+        $byReading = $script:woken
+        Watch-Dolby 'asked outright' { $null = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $ci 'dolby-answers.ps1') }
+        if ($script:woken -and $byReading -ge 10) { throw 'looking at the format wakes Dolby Access every time' }
         $script:answer | ConvertTo-Json -Compress
         if ($script:answer.offered) { throw 'the app offers to restore the format of working home theater' }
         Test-Silence 'early'
@@ -316,9 +325,8 @@ foreach ($way in @($ways.Keys)) {
         } finally {
             Shot "way-$way"
             Get-ChildItem $folder -Include *.json, *.txt -Recurse | ForEach-Object { Send $_.FullName "$way-$($_.Name)" }
-            Save-State $way
-            Test-Silence $way
-            & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
+            try { Save-State $way; Test-Silence $way }
+            finally { & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset }
         }
     }
 }
@@ -327,11 +335,9 @@ foreach ($way in @($ways.Keys)) {
 # its button brings the sound back. The state is the one the Format list leaves.
 if ($mode -eq 'person') {
     Step 'No sound comes through, and restore-format brings it back' {
-        & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Set mat21
-        Start-Sleep -Seconds 3
+        & (Join-Path $ci 'silence.ps1') -SsrLive $script:live -OutDir $Out
         Save-State 'silent'
         Test-Silence 'silent'
-        if (-not (Get-Silence).silent) { throw 'the format was set, and our programs do not call it silent' }
         $without = Measure-Tone 'silent'
         & $script:live host restore-format --endpoint 0
         if ($LASTEXITCODE) { throw "restore-format exited $LASTEXITCODE" }
@@ -350,8 +356,7 @@ if ($mode -eq 'person') {
     }
     foreach ($skin in 'standard', 'pedal', 'console', 'playground') {
         Step "The app tells it and puts it right ($skin)" {
-            $null = & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Set mat21
-            Start-Sleep -Seconds 2
+            & (Join-Path $ci 'silence.ps1') -SsrLive $script:live -OutDir $Out
             $answer = Use-App $skin
             $answer | ConvertTo-Json -Compress
             if (-not $answer.offered) { throw 'the app did not offer to restore the format' }
@@ -363,12 +368,18 @@ if ($mode -eq 'person') {
     Step 'The same with the engine on, and a tone reaches it afterwards' {
         $null = & (Join-Path $ci 'device-format.ps1') -Endpoint 0 -Reset
         $tone = @(Get-ChildItem $Out -Recurse -Filter tone.wav)[0].FullName
+        $log = "$env:LOCALAPPDATA\Spatial SoftReceiver\app.log"
+        $known = @(Get-Content $log).Count
         $answer = Use-App 'standard' -tone $tone
         $answer | ConvertTo-Json -Compress
+        # The app logs what an input carries when that changes. The tone is the
+        # only thing played.
+        $scenes = @(Get-Content $log | Select-Object -Skip $known | Where-Object { $_ -match 'scene: endpoint 0' })
+        $scenes
         if (-not $answer.offered) { throw 'the app did not offer to restore the format' }
         if (-not $answer.gone) { throw 'the button was pressed and is still there' }
         if (-not $answer.running) { throw 'the engine is no longer on' }
-        if ($answer.before -or -not $answer.heard) { throw 'the tone did not come back to the running engine' }
+        if (-not ($scenes -match 'scene: endpoint 0: pcm')) { throw 'the tone did not come back to the running engine' }
     }
     Step 'What the app logged' { Get-Content -Tail 60 "$env:LOCALAPPDATA\Spatial SoftReceiver\app.log" }
 }
