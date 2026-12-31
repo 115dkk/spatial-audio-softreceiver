@@ -4,7 +4,7 @@
 
 ## 배경
 
-Windows 11 26H2에서는 Dolby Access가 우리 출력에 "Dolby Atmos for home theater"를 허용하지 않습니다(이슈 #150, `docs/testing/test-signed-pc.md` 3절). 그런데 Windows의 형식 목록에는 그 이름이 있고, 선택하면 장치 형식만 MAT로 바뀝니다. 공간 음향은 꺼져 있어 렌더러가 스트림을 열지 못하고, 그 출력에서는 아무 소리도 오지 않습니다. Windows도 앱도 이유를 알리지 않습니다.
+Windows 11 26H2에서는 Dolby Access가 우리 출력에 "Dolby Atmos for home theater"를 허용하지 않습니다(이슈 #150, `docs/testing/test-signed-pc.md` 3절). 그런데 Windows의 형식 목록에는 그 이름이 있고, 선택하면 장치 형식만 MAT로 바뀝니다. 공간 음향은 꺼져 있어 렌더러가 스트림을 열지 못하고, 그 출력에서는 아무 소리도 오지 않습니다. 기본 출력으로 재생하던 프로그램의 소리가 다른 출력으로 가기도 합니다. 26H2 가상 머신에서 `System.Media.SoundPlayer`로 재생하니 게임 출력에는 0바이트, PASS 출력에는 3.85 MB가 도착했습니다(2026-12-31). Windows도 앱도 이유를 알리지 않습니다.
 
 드라이버가 할 수 있는 일은 없습니다. Dolby Access는 답하는 동안 드라이버에 아무것도 묻지 않습니다.
 

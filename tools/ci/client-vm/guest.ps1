@@ -157,7 +157,10 @@ function Test-Silence([string] $label) {
     "${label}: our programs say silent $($row.silent); device format encoded $encoded, active spatial format $($one.active), spatial sound supported $($one.spatial_supported)"
     if ($row.silent -ne $expected) { throw "silent is $($row.silent), and should be $expected" }
 }
-# What of a ten-second tone reaches the driver, in bytes.
+# What of a ten-second tone reaches each of our outputs, in bytes by endpoint.
+# By endpoint, because a player that cannot open the default output may go on to
+# another one: with endpoint 0 silent the tone arrived at endpoint 2
+# (2026-12-31). The recorder reports every second, so the last one may be missing.
 function Measure-Tone([string] $label) {
     $dump = Join-Path $Out "tone-$label.ssrdump"
     $tone = @(Get-ChildItem $Out -Recurse -Filter tone.wav)[0].FullName
@@ -169,8 +172,13 @@ function Measure-Tone([string] $label) {
     if (-not $player.WaitForExit(16000)) { $player.Kill() }
     if (-not $ring.WaitForExit(30000)) { $ring.Kill(); throw 'the recorder did not end' }
     if ($ring.ExitCode) { throw "the recorder exited $($ring.ExitCode): $(Get-Content -Raw "$dump.err")" }
-    (Get-Item $dump).Length
     Remove-Item $dump
+    $bytes = @{}
+    foreach ($line in Get-Content "$dump.err") {
+        if ($line -match 'endpoint (\d+): (\d+) payload bytes') { $bytes[[int] $Matches[1]] = [long] $Matches[2] }
+    }
+    if (-not $bytes.ContainsKey(0)) { throw "the recorder said nothing about endpoint 0: $(Get-Content -Raw "$dump.err")" }
+    $bytes
 }
 Step 'The endpoint as installed' { Save-State 'installed'; Test-Silence 'installed'; Shot 'desktop' }
 
@@ -234,22 +242,34 @@ function Use-App([string] $skin, [switch] $look, [string] $tone) {
 # Windows may ask Dolby Access each time. What that costs the audio service and
 # Dolby Access is measured as processor time, against nothing running and
 # against asking Dolby Access outright (dolby-answers.ps1).
-function Get-AudioCpu {
-    $service = (Get-CimInstance Win32_Service -Filter "Name='Audiosrv'").ProcessId
+# Dolby Access answers in processes that come and go, so they are looked at twice
+# a second and what one had used when last seen still counts after it ended.
+$script:lookAtAudio = {
+    param([int] $service, $stop)
+    $first = @{}; $last = @{}; $start = $true
+    do {
+        foreach ($process in Get-Process) {
+            if ($process.Id -ne $service -and $process.Name -notmatch 'backgroundTaskHost|Dolby|audiodg') { continue }
+            try { $key = "$($process.Name) $($process.Id) $($process.StartTime.Ticks)"; $used = $process.TotalProcessorTime.TotalSeconds } catch { continue }
+            if (-not $first.ContainsKey($key)) { $first[$key] = if ($start) { $used } else { 0.0 } }
+            $last[$key] = $used
+        }
+        $start = $false
+    } until ($stop.WaitOne(500))
     $seconds = 0.0
-    foreach ($process in Get-Process) {
-        if ($process.Id -ne $service -and $process.Name -notmatch 'backgroundTaskHost|Dolby|audiodg') { continue }
-        $time = try { $process.TotalProcessorTime } catch { $null }
-        if ($time) { $seconds += $time.TotalSeconds }
-    }
-    $seconds
+    foreach ($key in $last.Keys) { $seconds += $last[$key] - $first[$key] }
+    [pscustomobject]@{ seconds = $seconds; processes = @($last.Keys | ForEach-Object { ($_ -split ' ')[0] } | Sort-Object -Unique) }
 }
 function Watch-Audio([string] $label, [scriptblock] $work) {
-    $before = Get-AudioCpu
+    $service = (Get-CimInstance Win32_Service -Filter "Name='Audiosrv'").ProcessId
+    $stop = New-Object Threading.ManualResetEvent $false
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $null = & $work
-    $script:load = 100 * ((Get-AudioCpu) - $before) / $clock.Elapsed.TotalSeconds
-    '{0}: {1:N2} % of one processor for the audio service and Dolby Access, over {2:N0} s' -f $label, $script:load, $clock.Elapsed.TotalSeconds
+    $job = Start-ThreadJob $script:lookAtAudio -ArgumentList $service, $stop
+    try { $null = & $work } finally { $null = $stop.Set() }
+    $seen = $job | Receive-Job -Wait -AutoRemoveJob
+    if ($seen.processes -notcontains 'svchost') { throw 'the processor time of the audio service could not be read' }
+    $script:load = 100 * $seen.seconds / $clock.Elapsed.TotalSeconds
+    '{0}: {1:N2} % of one processor for the audio service and Dolby Access, over {2:N0} s ({3})' -f $label, $script:load, $clock.Elapsed.TotalSeconds, ($seen.processes -join ', ')
 }
 
 # `early` asks before Dolby Access has answered; `person` does what a person
@@ -346,9 +366,10 @@ if ($mode -eq 'person') {
         Save-State 'restored'
         Test-Silence 'restored'
         $with = Measure-Tone 'restored'
-        "bytes recorded while a tone plays: $without silent, $with restored"
-        # A second of 48 kHz stereo in 16 bits is 192000 bytes.
-        if ($with -lt 960000 -or $without -gt $with / 10) { throw 'the tone does not come back with the format' }
+        foreach ($i in 0..2) { "bytes that arrive at endpoint $i while a tone plays: $($without[$i]) silent, $($with[$i]) restored" }
+        # Endpoint 0 comes back as 48 kHz, 7.1, 32 bits: 1536000 bytes a second.
+        if ($without[0]) { throw 'the tone arrives although the format is the silent one' }
+        if ($with[0] -lt 5 * 1536000) { throw 'the tone does not come back with the format' }
     }
     Step 'The app says nothing while the format is right' {
         $answer = Use-App 'standard' -look

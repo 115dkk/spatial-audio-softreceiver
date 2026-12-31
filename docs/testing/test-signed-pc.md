@@ -387,7 +387,7 @@ Windows가 우리 출력에 "Dolby Atmos for home theater"를 켜 주는지, 켜
 - **Dolby Access:** Windows가 물으면 Dolby Access는 우리 출력 셋 모두에 홈 시어터 라이선스는 있지만(`Sku: Retail`) 이 출력은 할 수 없다고(`IsAudioRendererCapable: False`) 답합니다. `Setup`을 누르면 로그에 `DolbyAtmosForHomeTheater is not supported on this endpoint`가 남습니다. 정확한 기준은 모르고, 지금까지 확인한 것은 아래에 따로 적었습니다.
 - **형식 목록:** 설정과 옛 제어판은 둘 다 장치 형식만 MAT 2.1 Profile 4로 바꾸고 홈 시어터 인코더는 요청하지 않습니다. 옛 제어판은 오히려 공간 음향을 끄라는 요청(`SpatialEnabled` 0)을 함께 보냅니다. 오디오 서비스는 공간 음향이 꺼져 있다고 보고(`GetSpatialFormatForAudioFormatDisableInMAT`), 렌더러는 인코더 없이 PCM을 MAT로 바꾸려다 `0x887C0077`로 실패합니다. 드라이버에는 0바이트가 옵니다.
 
-형식 목록에서 골라 소리가 끊기면 앱이 상태 화면에서 어느 출력인지와 이유를 알리고, **원래 형식으로 되돌리기** 단추를 보입니다([ADR 0051](../adr/0051-tell-when-home-theater-is-refused.md)). 단추를 누르면 드라이버가 정한 형식으로 돌아가고 소리가 다시 옵니다. 앱 없이 되돌리려면 `ssr-live.exe host restore-format --endpoint 0`을 실행하십시오. `ssr-live.exe host formats`의 `silent`가 `true`인 엔드포인트가 이 상태입니다.
+형식 목록에서 골라 소리가 끊기면 앱이 상태 화면에서 어느 출력인지와 이유를 알리고, **원래 형식으로 되돌리기** 단추를 보입니다([ADR 0051](../adr/0051-tell-when-home-theater-is-refused.md)). 단추를 누르면 드라이버가 정한 형식으로 돌아가고 소리가 다시 옵니다. 앱 없이 되돌리려면 `ssr-live.exe host restore-format --endpoint 0`을 실행하십시오. `ssr-live.exe host formats`의 `silent`가 `true`인 엔드포인트가 이 상태입니다. 이때 일부 프로그램의 소리는 다른 출력에서 나올 수 있으니, 어디선가 소리가 들린다고 정상으로 판단하지 마십시오.
 
 Dolby Access의 답과 별개로 다음도 확인했습니다.
 
