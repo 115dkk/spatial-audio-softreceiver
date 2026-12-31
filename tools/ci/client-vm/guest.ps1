@@ -243,9 +243,11 @@ function Use-App([string] $skin, [switch] $look, [string] $tone) {
 # costs them is counted in processor cycles, because the times of a process move
 # in steps of 15.6 ms. Dolby Access answers in processes that come and go, so
 # they are looked at four times a second, and what one had used when last seen
-# still counts after it ended.
+# still counts after it ended. Every app's background tasks run in a
+# backgroundTaskHost, so the package says which are Dolby Access's: a new
+# Windows has tasks of its own (1.6 % with nothing running, 2026-12-31).
 Add-Type -TypeDefinition @'
-using System; using System.Runtime.InteropServices;
+using System; using System.Runtime.InteropServices; using System.Text;
 public static class Cpu {
     [DllImport("kernel32")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
     [DllImport("kernel32")] static extern bool CloseHandle(IntPtr handle);
@@ -259,24 +261,39 @@ public static class Cpu {
         CloseHandle(handle);
         return ok ? (double)cycles : -1;
     }
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern int GetPackageFullName(IntPtr handle, ref uint length, StringBuilder name);
+    // Empty for a program that is in no package.
+    public static string Package(int id) {
+        IntPtr handle = OpenProcess(0x1000, false, id);
+        if (handle == IntPtr.Zero) return "";
+        uint length = 256;
+        var name = new StringBuilder((int)length);
+        int error = GetPackageFullName(handle, ref length, name);
+        CloseHandle(handle);
+        return error == 0 ? name.ToString() : "";
+    }
 }
 '@
 $script:lookAtAudio = {
     param([int] $service, $stop)
-    $first = @{}; $last = @{}; $start = $true
+    $first = @{}; $last = @{}; $names = @{}; $start = $true
     do {
         foreach ($process in Get-Process) {
             if ($process.Id -ne $service -and $process.Name -notmatch 'backgroundTaskHost|Dolby|audiodg') { continue }
             $used = [Cpu]::Cycles($process.Id)
             if ($used -lt 0) { continue }
             $key = "$($process.Name) $($process.Id)"
-            if (-not $first.ContainsKey($key)) { $first[$key] = if ($start) { $used } else { 0.0 } }
+            if (-not $first.ContainsKey($key)) {
+                $first[$key] = if ($start) { $used } else { 0.0 }
+                $names[$key] = if ($process.Id -eq $service) { 'audio service' } elseif ($process.Name -eq 'audiodg') { 'audiodg' }
+                elseif ("$($process.Name) $([Cpu]::Package($process.Id))" -match 'Dolby') { 'Dolby Access' } else { 'others' }
+            }
             $last[$key] = $used
         }
         $start = $false
     } until ($stop.WaitOne(250))
     $sums = @{}
-    foreach ($key in $last.Keys) { $sums[($key -split ' ')[0]] += $last[$key] - $first[$key] }
+    foreach ($key in $last.Keys) { $sums[$names[$key]] += $last[$key] - $first[$key] }
     $sums
 }
 function Watch-Audio([string] $label, [scriptblock] $work) {
@@ -289,10 +306,10 @@ function Watch-Audio([string] $label, [scriptblock] $work) {
     $seconds = $clock.Elapsed.TotalSeconds
     $sums = $job | Wait-Job | Receive-Job
     Remove-Job $job
-    if (-not $sums.ContainsKey('svchost')) { throw 'the processor time of the audio service could not be read' }
+    if (-not $sums.ContainsKey('audio service')) { throw 'the processor time of the audio service could not be read' }
     $parts = foreach ($name in $sums.Keys | Sort-Object) { '{0} {1:N3} %' -f $name, (100 * $sums[$name] / $hertz / $seconds) }
-    $script:load = 100 * ($sums.Values | Measure-Object -Sum).Sum / $hertz / $seconds
-    '{0}: {1:N3} % of one processor over {2:N0} s ({3})' -f $label, $script:load, $seconds, ($parts -join ', ')
+    $script:load = 100 * ([double]$sums['audio service'] + [double]$sums['audiodg'] + [double]$sums['Dolby Access']) / $hertz / $seconds
+    '{0}: {1:N3} % of one processor over {2:N0} s, without the others ({3})' -f $label, $script:load, $seconds, ($parts -join ', ')
 }
 
 # What stays while the app is open, without its start, which has work of its own.
