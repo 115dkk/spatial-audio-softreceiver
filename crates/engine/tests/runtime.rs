@@ -3866,6 +3866,9 @@ fn asrc_eof_fades_through_the_real_tail_and_stays_silent() {
         stay_open: false,
     };
     let mut runtime = lockstep_config(ClockPreference::Asrc, Arc::clone(&lockstep));
+    // This fixture finishes all 32 blocks and the chain tail before
+    // allowing any output period. Leave room for both in the crossing.
+    runtime.capacity_ms = 400.0;
     runtime.target_ms = 0.0;
     let engine = start_with(
         runtime,
